@@ -64,3 +64,12 @@
   from the OS keychain. See [agent credentials](https://flow-atelier.andesprit.com/docs/configuration/agent-logins/#optional-ai-harnesses)
   for the exact copy and write-back behavior.
 <!-- --8<-- [end:privacy-0-15-0] -->
+
+### Added
+
+- `atelier demo` runs a fix-and-review workflow with simulated agents. It needs
+  no login and works in its own project under `~/.atelier/demo`.
+- `atelier run --open` and `atelier serve --open` show the dashboard in your
+  browser. When no server can load the run, `run --open` starts one that stops
+  itself after 10 idle minutes.
+- `atelier --help` groups the commands by what they are for.

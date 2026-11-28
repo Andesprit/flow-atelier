@@ -1,6 +1,9 @@
 # Commands
 
 ```
+# start here
+atelier demo [--open]                                  # a real run with simulated agents; needs no login
+
 # authoring
 atelier init
 atelier create <name> [--description <text>] [--template hello|code-review|fix-loop]
@@ -62,7 +65,7 @@ atelier schedule service status
 atelier schedule service uninstall
 
 # HTTP + WebSocket server
-atelier serve [--host 127.0.0.1] [--port 8000] \
+atelier serve [--host 127.0.0.1] [--port 8000] [--open] \
               [--reload-interval 30] [--cors-origin URL]* \
               [--log-level INFO] [--idle-exit MINUTES] [--no-scheduler]
 

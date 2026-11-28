@@ -81,7 +81,7 @@ def _usage_error(exc: UsageError) -> typer.Exit:
 
 # The root --help: panels, and the commands in each, in reading order.
 HELP_PANELS = {
-    "Start here": ("init", "run", "ask", "serve"),
+    "Start here": ("demo", "init", "run", "ask", "serve"),
     "Build": (
         "create", "compose", "check", "plan", "list", "show", "schema", "save-recipe", "harness",
     ),
@@ -280,6 +280,7 @@ from flow_atelier.cli.commands import (  # noqa: E402, F401
     compare,
     compose,
     create,
+    demo,
     diagnose,
     errors,
     experiment,

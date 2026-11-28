@@ -390,3 +390,19 @@ def test_check_warns_when_a_step_runs_after_an_approval_gate_whatever_the_answer
     result = CliRunner().invoke(app, ["check", "guarded", "--json"])
     assert result.exit_code == 0, result.stdout
     assert "warnings" not in json.loads(result.stdout)[0]
+
+
+def test_run_warns_that_a_plain_gate_dependency_ignores_no(workdir):
+    """`run` repeats the approval warning that `check` gives, before the gate asks."""
+    path = workdir / ".atelier" / "conduits" / "gate" / "conduit.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "name: gate\ndescription: g\ntasks:\n"
+        "  - name: approve\n    description: a\n    tool: tool:hitl\n"
+        "    task: Ship it?\n    inputs:\n      answer: yes or no\n"
+        "  - name: ship\n    description: s\n    tool: tool:bash\n"
+        "    task: echo shipped\n    depends_on: [approve]\n"
+    )
+    result = CliRunner().invoke(app, ["run", "gate"], input="no\n")
+    assert "whatever the answer" in " ".join(result.stdout.split())
+    assert result.stdout.index("whatever the") < result.stdout.index("Ship it?") or "Ship it?" not in result.stdout

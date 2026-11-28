@@ -17,6 +17,10 @@ GUIDE = ROOT / "docs" / "loop-agents-graph.md"
 def _project(tmp_path: Path) -> Project:
     project = Project(tmp_path)
     project.extras["codex"] = {"turns": [{"chunks": ["I expect TESTS PASSED."]}]}
+    project.extras["claude-code"] = {"modes": {
+        "current": "default",
+        "available": [{"id": m, "name": m} for m in ("default", "plan", "bypassPermissions")],
+    }}
     project.apply_agents()
     subprocess.run(["git", "init", "-q"], cwd=project.work, check=True)
     (project.work / "check.sh").write_text(

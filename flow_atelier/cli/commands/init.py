@@ -9,11 +9,14 @@ from tempfile import NamedTemporaryFile
 
 import yaml
 from pydantic import ValidationError
+from rich.markup import escape
 
 from flow_atelier.cli._shared import console
 from flow_atelier.cli.commands._legacy_starters import STOCK_STARTER_SHA256
 from flow_atelier.cli.commands.create import starter_conduit_yaml
 from flow_atelier.cli.main import app
+from flow_atelier.core.atelier import Atelier
+from flow_atelier.modules.engine import resolve_executor
 from flow_atelier.schemas.conduit import Conduit
 
 # Both AI starters need a harness that can enforce read-only permissions.
@@ -88,6 +91,18 @@ def installed_harnesses() -> list[str]:
     :returns: harness names such as ``claude-code``.
     """
     return [harness for cli, harness in READ_ONLY_CLIS if shutil.which(cli)]
+
+
+def _launch_problem(harness: str) -> str:
+    """Return why ``harness`` cannot start here, or an empty string.
+
+    The agent's own CLI can be installed without the launcher that connects it
+    to Atelier, which is usually ``npx``.
+
+    :param harness: a harness name such as ``claude-code``.
+    """
+    executor = resolve_executor(Atelier().executors, f"harness:{harness}")
+    return executor.is_available()[1] if executor else ""
 
 
 def explain_conduit_yaml(harnesses: list[str]) -> str:
@@ -257,6 +272,15 @@ def init_cmd() -> None:
         console.print(f"[green]initialized[/green] {conduits.parent}")
     if harnesses:
         if unsafe_starter:
+            return
+        problem = _launch_problem(harnesses[0])
+        if problem:
+            fix = "install Node.js, then run atelier init again" if "npx" in problem else ""
+            console.print(
+                f"[yellow]{harnesses[0]} cannot start yet:[/yellow] {escape(problem)}\n"
+                + (f"[dim]{fix}[/dim]\n" if fix else "")
+                + "until then, try: [bold]atelier run hello --input name=world[/bold]"
+            )
             return
         console.print(
             f"Have {harnesses[0]} explain this project:\n"

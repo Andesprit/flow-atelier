@@ -52,10 +52,10 @@ review. Nothing runs at creation time — you get an ordinary YAML file to
 read, run, and edit.
 
 ```bash
-atelier harness check claude-code   # confirms the agent starts and you're logged in
+atelier harness check claude-code   # confirms the agent starts (some agents also check login)
 atelier harness check claude-code --prompt   # also sends a one-line prompt (a few tokens)
 atelier create my-review --template code-review
-atelier check my-review             # validates it and confirms the harness is usable
+atelier check my-review             # validates it and finds a missing launcher
 atelier plan my-review              # prints the two waves, runs nothing
 git add -p                          # stage the changes you want reviewed
 atelier run my-review
@@ -69,9 +69,9 @@ prerequisites). The review covers **only what is staged** — `git diff
 `git add` them, and an empty index skips the review step instead of
 calling the agent.
 
-The workflow only reads your repository: it never stages, commits, or
-edits anything for you. The prompt tells the agent to analyse rather than
-act, which is an instruction to the agent, not a sandbox around it.
+The review step asks the agent for `permissions: read-only`. Use it on a
+repository you trust: the agent enforces that mode and its own settings and
+hooks still apply. See [agent permissions](../configuration/security.md#agent-permissions).
 
 If a run fails, `atelier status latest` and `atelier logs latest` say which
 step broke and what it printed. `latest` means the most recently started
@@ -86,20 +86,19 @@ overlap. To change the prompt, the harness, or the diff range, edit
 no YAML to write. Each `--step` is one agent; by default each hands its
 result to the next.
 
-Every line below gates the next with `|| exit 1`, so a logged-out agent or a
-name already taken stops here instead of running something else:
+Every line below runs only if the line before it worked, so an agent that cannot
+start or a name already taken stops here instead of running something else:
 
 ```bash
-atelier harness check claude-code || exit 1
-atelier harness check codex || exit 1
+atelier harness check claude-code &&
+atelier harness check codex &&
 atelier compose triage --permissions read-only \
   -s "claude-code=Propose one concrete fix. Say what you would change and why." \
-  -s "codex=Review the proposal above. Name what breaks, or say it is sound." \
-  || exit 1
-atelier check triage || exit 1
-atelier run triage --input brief="The nightly billing job is late." --json > triage.json || exit 1
-flow_id=$(python3 -c 'import json; print(json.load(open("triage.json"))["flow_id"])') || exit 1
-atelier outputs "$flow_id" --task step_2 || exit 1
+  -s "codex=Review the proposal above. Name what breaks, or say it is sound." &&
+atelier check triage &&
+atelier run triage --input brief="The nightly billing job is late." --json > triage.json &&
+flow_id=$(python3 -c 'import json; print(json.load(open("triage.json"))["flow_id"])') &&
+atelier outputs "$flow_id" --task step_2
 ```
 
 `harness check` opens a session and closes it without sending a prompt, so it

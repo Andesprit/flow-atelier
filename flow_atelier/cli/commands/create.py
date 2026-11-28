@@ -104,6 +104,7 @@ _CODE_REVIEW = {
             "description": "review the staged patch",
             "task": REVIEW_PROMPT,
             "tool": "harness:claude-code",
+            "permissions": "read-only",
             # Nothing staged means an empty patch: skip the agent rather than
             # spend a turn reviewing nothing.
             "depends_on": [r"diff.output.match(\S)"],
@@ -185,6 +186,7 @@ _FIX_LOOP = {
             "review_correctness": {
                 "description": "review correctness after tests pass",
                 "tool": "harness:claude-code",
+                "permissions": "read-only",
                 "depends_on": ["fix_until_green"],
                 "task": (
                     "Inspect the working tree diff for correctness against {{inputs.goal}}.\n"
@@ -197,6 +199,7 @@ _FIX_LOOP = {
             "review_maintainability": {
                 "description": "review maintainability after tests pass",
                 "tool": "harness:claude-code",
+                "permissions": "read-only",
                 "depends_on": ["fix_until_green"],
                 "task": (
                     "Inspect the working tree diff for maintainability against {{inputs.goal}}.\n"
@@ -209,6 +212,7 @@ _FIX_LOOP = {
             "verdict": {
                 "description": "combine the two reviews",
                 "tool": "harness:claude-code",
+                "permissions": "read-only",
                 "depends_on": ["review_correctness", "review_maintainability"],
                 "task": (
                     "Combine these reviews into a verdict.\n"

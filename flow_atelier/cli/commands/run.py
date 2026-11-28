@@ -33,6 +33,7 @@ from flow_atelier.cli._shared import (
     parse_worktrees_option,
     seconds_since_activity,
 )
+from flow_atelier.cli.commands.check import _approval_gate_warnings
 from flow_atelier.cli.commands.recipe_diagnostics import RecipeSource, validation_errors
 from flow_atelier.cli.main import AtelierCommand, app
 from flow_atelier.cli.rendering.render import (
@@ -722,6 +723,8 @@ def run_cmd(
 
     if not json_mode:
         console.print(_render_orchestration_msg(f'loading conduit "{conduit_name}"'))
+        for warning in _approval_gate_warnings(conduit):
+            console.print(f"[yellow]⚠ {escape(warning)}[/yellow]")
     drive_flow(
         lambda **callbacks: atelier.run_conduit(
             conduit_name,

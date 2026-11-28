@@ -12,6 +12,9 @@ evidence. A fresh reviewer opens the cited sources and writes the decision
 memo. Both need only read access. This Bash exercise uses Git, Python 3 and
 two logged-in agents with read-only support.
 
+Run `bash` first. A failed line then closes that inner shell and leaves your
+terminal open. Type `exit` when you finish.
+
 ```bash
 atelier harness check claude-code || exit 1
 atelier harness check codex || exit 1

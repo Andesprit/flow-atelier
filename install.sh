@@ -10,6 +10,9 @@ set -euo pipefail
 
 REPO="Andesprit/flow-atelier"
 INSTALL_DIR="$HOME/.atelier/bin"
+# The release API allows 60 requests an hour per address; these links have no such limit.
+RELEASE_URL="https://github.com/${REPO}/releases/latest/download"
+PYTHON_HINT="With Python 3.13 or newer and uv, run: uv tool install flow-atelier"
 
 # --- Detect platform ---
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
@@ -21,40 +24,23 @@ case "${OS}-${ARCH}" in
     darwin-x86_64)
         echo "Intel macOS (x86_64) is not supported: only an arm64 build is" >&2
         echo "published, and Rosetta 2 cannot run arm64 binaries on Intel." >&2
+        echo "$PYTHON_HINT" >&2
         exit 1 ;;
-    *) echo "Unsupported platform: ${OS}-${ARCH}" >&2; exit 1 ;;
+    *)
+        echo "Unsupported platform: ${OS}-${ARCH}" >&2
+        echo "$PYTHON_HINT" >&2
+        exit 1 ;;
 esac
-
-# --- Fetch latest release tag ---
-echo "Fetching latest release info..."
-RELEASE_JSON="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest")"
-TAG="$(echo "$RELEASE_JSON" | grep '"tag_name"' | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
-
-if [ -z "$TAG" ]; then
-    echo "ERROR: could not determine latest release tag." >&2
-    exit 1
-fi
-
-echo "Latest release: ${TAG}"
-
-# --- Extract download URLs ---
-ASSET_URL="$(echo "$RELEASE_JSON" | grep '"browser_download_url"' | grep -F "/${ASSET}\"" | head -1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
-SUMS_URL="$(echo "$RELEASE_JSON" | grep '"browser_download_url"' | grep -F '/SHA256SUMS"' | head -1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
-
-if [ -z "$ASSET_URL" ] || [ -z "$SUMS_URL" ]; then
-    echo "ERROR: could not find download URLs for ${ASSET}." >&2
-    exit 1
-fi
 
 # --- Download binary + checksums ---
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
 echo "Downloading ${ASSET}..."
-curl -fsSL -o "${TMPDIR}/${ASSET}" "$ASSET_URL"
+curl -fsSL -o "${TMPDIR}/${ASSET}" "${RELEASE_URL}/${ASSET}"
 
 echo "Downloading SHA256SUMS..."
-curl -fsSL -o "${TMPDIR}/SHA256SUMS" "$SUMS_URL"
+curl -fsSL -o "${TMPDIR}/SHA256SUMS" "${RELEASE_URL}/SHA256SUMS"
 
 # --- Verify SHA-256 ---
 EXPECTED="$(grep "  ${ASSET}$" "${TMPDIR}/SHA256SUMS" | awk '{print $1}')"
@@ -126,7 +112,7 @@ if [ -n "$FOUND" ] && [ "$FOUND" != "${INSTALL_DIR}/atelier" ]; then
 fi
 
 echo ""
-echo "Installed atelier ${TAG} to ${INSTALL_DIR}/atelier"
+echo "Installed atelier to ${INSTALL_DIR}/atelier"
 case ":${PATH}:" in
     *":${INSTALL_DIR}:"*) ;;
     *)

@@ -51,6 +51,9 @@ workflow](multi-agent-workflow.md) first.
 One agent you are logged into. The guide uses `claude-code`; any name from
 `atelier list harnesses` works if you change it in both places below.
 
+Run `bash` first. A failed line then closes that inner shell and leaves your
+terminal open. Type `exit` when you finish.
+
 ```bash
 atelier --version || exit 1
 ```

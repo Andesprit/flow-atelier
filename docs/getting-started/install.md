@@ -29,6 +29,12 @@ Prebuilt binaries are published for **Linux x86_64**, **macOS arm64
 (no Rosetta fallback exists for an arm64 binary). Open a new terminal
 after installing on Windows so the updated `PATH` takes effect.
 
+Shell steps run in Bash. On Windows, install Git for Windows (Git Bash) or WSL
+first; `atelier run hello` needs it.
+
+Claude Code and Codex steps start through `npx`, so they also need
+[Node.js](https://nodejs.org/). On Linux arm64 and Intel Macs, install with uv.
+
 ## Install with uv (for Python users)
 
 If you have Python 3.13+ and [uv](https://docs.astral.sh/uv/), you can

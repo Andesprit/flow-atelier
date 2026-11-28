@@ -8,6 +8,9 @@ This Bash exercise needs Git, Python 3 and three logged-in harnesses.
 The reviewer needs a read-only mode. Substitute another supported harness
 if needed. Start by checking each connection.
 
+Run `bash` first. A failed line then closes that inner shell and leaves your
+terminal open. Type `exit` when you finish.
+
 ```bash
 atelier --version || exit 1
 git --version || exit 1

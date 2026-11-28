@@ -32,6 +32,13 @@
   schedules firing without an open terminal, run
   `atelier schedule service install` once. It starts the scheduler at login
   on macOS, Linux and Windows. See [Running on a schedule](https://flow-atelier.andesprit.com/docs/guides/schedules/#starting-the-scheduler-at-login).
+- The review steps that `atelier create --template code-review` and `fix-loop`
+  write now ask for `permissions: read-only`. A review step swapped to an agent
+  without a read-only or asking mode stops with an error. Conduits created
+  earlier keep their settings.
+- Git packages are cached per URL. Before, installing a package could return
+  files from another repository with the same name. Reinstall any package whose
+  repository shares its name with another one you installed.
 <!-- --8<-- [end:upgrade-0-15-0] -->
 
 <!-- --8<-- [start:privacy-0-15-0] -->

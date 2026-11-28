@@ -11,40 +11,11 @@ $ErrorActionPreference = "Stop"
 $Repo = "Andesprit/flow-atelier"
 $InstallDir = Join-Path (Join-Path $env:USERPROFILE ".atelier") "bin"
 $BinaryName = "atelier.exe"
+# The release API allows 60 requests an hour per address; these links have no such limit.
+$ReleaseUrl = "https://github.com/$Repo/releases/latest/download"
 
 # --- Detect platform ---
 $AssetName = "atelier-windows-x86_64.exe"
-
-# --- Fetch latest release info ---
-Write-Host "Fetching latest release info..."
-$ReleaseUrl = "https://api.github.com/repos/$Repo/releases/latest"
-$Release = Invoke-RestMethod -Uri $ReleaseUrl -Headers @{ "User-Agent" = "flow-atelier-installer" }
-$Tag = $Release.tag_name
-
-if (-not $Tag) {
-    Write-Error "Could not determine latest release tag."
-    exit 1
-}
-
-Write-Host "Latest release: $Tag"
-
-# --- Extract download URLs ---
-$AssetUrl = $null
-$SumsUrl = $null
-
-foreach ($asset in $Release.assets) {
-    if ($asset.name -eq $AssetName) {
-        $AssetUrl = $asset.browser_download_url
-    }
-    elseif ($asset.name -eq "SHA256SUMS") {
-        $SumsUrl = $asset.browser_download_url
-    }
-}
-
-if (-not $AssetUrl -or -not $SumsUrl) {
-    Write-Error "Could not find download URLs for $AssetName."
-    exit 1
-}
 
 # --- Download binary + checksums ---
 $TmpDir = Join-Path $env:TEMP "atelier-install-$(Get-Random)"
@@ -52,11 +23,11 @@ New-Item -ItemType Directory -Path $TmpDir -Force | Out-Null
 try {
     Write-Host "Downloading $AssetName..."
     $BinaryPath = Join-Path $TmpDir $AssetName
-    Invoke-WebRequest -Uri $AssetUrl -OutFile $BinaryPath
+    Invoke-WebRequest -Uri "$ReleaseUrl/$AssetName" -OutFile $BinaryPath
 
     Write-Host "Downloading SHA256SUMS..."
     $SumsPath = Join-Path $TmpDir "SHA256SUMS"
-    Invoke-WebRequest -Uri $SumsUrl -OutFile $SumsPath
+    Invoke-WebRequest -Uri "$ReleaseUrl/SHA256SUMS" -OutFile $SumsPath
 
     # --- Verify SHA-256 ---
     $SumsContent = Get-Content $SumsPath -Raw
@@ -119,7 +90,7 @@ try {
     }
 
     Write-Host ""
-    Write-Host "Installed atelier $Tag to $DestPath"
+    Write-Host "Installed atelier to $DestPath"
 }
 finally {
     Remove-Item -Recurse -Force $TmpDir -ErrorAction SilentlyContinue

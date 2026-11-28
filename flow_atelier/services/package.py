@@ -7,6 +7,7 @@ discovery, with a warning, when the manifest is absent).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -36,7 +37,7 @@ class PackageSource:
     :param raw: the original source string the user passed.
     :param is_git: True for a git URL / shorthand, False for a local path.
     :param location: the git URL or absolute local path to fetch from.
-    :param cache_name: directory name to use under the cache root.
+    :param cache_name: path to use under the cache root.
     """
 
     raw: str
@@ -54,6 +55,21 @@ def _git_basename(url: str) -> str:
     return tail[:-4] if tail.endswith(".git") else tail
 
 
+def _git_source(raw: str, url: str) -> PackageSource:
+    """Return a git source cached per URL, so same-named repos never share a clone.
+
+    The cache path still ends in the repo name, which names packages that have
+    no manifest.
+
+    :param raw: the source string the user passed.
+    :param url: the git URL to fetch.
+    """
+    digest = hashlib.sha256(url.encode()).hexdigest()[:16]
+    return PackageSource(
+        raw=raw, is_git=True, location=url, cache_name=f"{digest}/{_git_basename(url)}"
+    )
+
+
 def resolve_source(raw: str) -> PackageSource:
     """Classify an install source as a git URL, ``owner/repo``, or local path.
 
@@ -63,7 +79,7 @@ def resolve_source(raw: str) -> PackageSource:
     """
     s = raw.strip()
     if s.startswith(("https://", "http://", "git@", "ssh://")) or s.endswith(".git"):
-        return PackageSource(raw=raw, is_git=True, location=s, cache_name=_git_basename(s))
+        return _git_source(raw, s)
     path = Path(s).expanduser()
     if path.exists():
         resolved = path.resolve()
@@ -71,13 +87,7 @@ def resolve_source(raw: str) -> PackageSource:
             raw=raw, is_git=False, location=str(resolved), cache_name=resolved.name
         )
     if _OWNER_REPO_RE.match(s):
-        owner, repo = s.split("/")
-        return PackageSource(
-            raw=raw,
-            is_git=True,
-            location=f"https://github.com/{owner}/{repo}.git",
-            cache_name=repo,
-        )
+        return _git_source(raw, f"https://github.com/{s}.git")
     raise PackageError(
         f"cannot resolve source: {raw!r} "
         "(expected a git URL, owner/repo, or an existing path)"

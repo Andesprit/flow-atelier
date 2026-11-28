@@ -1,4 +1,7 @@
 """Package service tests (source resolution, fetch, manifest parse)."""
+import subprocess
+from pathlib import Path
+
 import pytest
 
 from flow_atelier.schemas.package import PackageManifest
@@ -64,7 +67,7 @@ def test_resolve_owner_repo_to_github_url():
     assert src.location == (
         "https://github.com/goldenguille/autonomous-projects.git"
     )
-    assert src.cache_name == "autonomous-projects"
+    assert Path(src.cache_name).name == "autonomous-projects"
 
 
 def test_resolve_git_url_keeps_url_and_derives_cache_name():
@@ -72,7 +75,7 @@ def test_resolve_git_url_keeps_url_and_derives_cache_name():
     src = resolve_source("https://github.com/owner/repo.git")
     assert src.is_git is True
     assert src.location == "https://github.com/owner/repo.git"
-    assert src.cache_name == "repo"
+    assert Path(src.cache_name).name == "repo"
 
 
 def test_resolve_local_path(tmp_path):
@@ -118,6 +121,24 @@ def test_fetch_git_without_git_on_path_raises(tmp_path, monkeypatch):
     src = resolve_source("owner/repo")
     with pytest.raises(PackageError, match="git is required"):
         fetch_source(src, tmp_path / "cache")
+
+
+def test_same_named_git_repos_do_not_share_a_cache(tmp_path):
+    """Fetching bob/tools after alice/tools returns Bob's files, not Alice's clone."""
+    cache = tmp_path / "cache"
+    for owner in ("alice", "bob", "alice"):
+        repo = tmp_path / owner / "tools.git"
+        if not repo.exists():
+            repo.mkdir(parents=True)
+            (repo / "OWNER").write_text(owner)
+            for args in (
+                ["init", "-q"], ["add", "."],
+                ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "x"],
+            ):
+                subprocess.run(["git", "-C", str(repo), *args], check=True)
+        dest = fetch_source(resolve_source(str(repo)), cache)
+        assert (dest / "OWNER").read_text() == owner
+        assert dest.name == "tools"
 
 
 def test_read_package_declared_manifest(tmp_path):

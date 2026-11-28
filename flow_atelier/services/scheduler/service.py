@@ -301,7 +301,7 @@ class TaskScheduler:
     def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path) -> None:
         """Register the task, replacing an earlier one, and start it now."""
         _log_path(store_dir).parent.mkdir(parents=True, exist_ok=True)
-        self._run(["schtasks", "/End", "/TN", self.definition])
+        self._stop()
         with tempfile.TemporaryDirectory() as tmp:
             definition = Path(tmp) / "task.xml"
             # schtasks reads task XML as UTF-16; Python writes the byte order mark.
@@ -315,7 +315,7 @@ class TaskScheduler:
         """Stop and delete the task. Return whether it was installed."""
         if not self._installed():
             return False
-        self._run(["schtasks", "/End", "/TN", self.definition])
+        self._stop()
         _check(self._run, ["schtasks", "/Delete", "/TN", self.definition, "/F"])
         return True
 
@@ -330,6 +330,17 @@ class TaskScheduler:
             ])
             running = result.returncode == 0 and result.stdout.strip() == "Running"
         return ServiceStatus(self.definition, installed, running)
+
+    def _stop(self) -> None:
+        """Stop the task's process tree. ``schtasks /End`` alone ends only the console host."""
+        self._run([
+            "powershell", "-NoProfile", "-NonInteractive", "-Command",
+            f"$a = (Get-ScheduledTask -TaskName '{self.definition}').Actions[0].Arguments; "
+            "if ($a) { Get-CimInstance Win32_Process -Filter \"Name='conhost.exe'\" | "
+            "Where-Object { $_.CommandLine -and $_.CommandLine.Contains($a) } | "
+            "ForEach-Object { taskkill /T /F /PID $_.ProcessId } }",
+        ])
+        self._run(["schtasks", "/End", "/TN", self.definition])
 
     def _installed(self) -> bool:
         return self._run(["schtasks", "/Query", "/TN", self.definition]).returncode == 0

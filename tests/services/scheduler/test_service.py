@@ -182,7 +182,8 @@ def test_systemd_status_and_uninstall(tmp_path):
     assert unit.uninstall() is False
 
 
-def test_platform_selection(tmp_path):
+def test_platform_selection(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "getuid", lambda: 501, raising=False)
     assert isinstance(scheduler_service("darwin", {}, tmp_path), Launchd)
     linux = scheduler_service("linux", {"XDG_CONFIG_HOME": str(tmp_path / "xdg")}, tmp_path)
     assert isinstance(linux, Systemd)
@@ -235,13 +236,16 @@ def test_task_install_registers_from_utf16_xml_and_starts_it(tmp_path):
 
     assert seen["xml"].startswith(b"\xff\xfe")
     ET.fromstring(seen["xml"].decode("utf-16"))
-    assert [c[:4] for c in manager.calls] == [
+    assert manager.calls[0][0] == "powershell"
+    assert "taskkill /T /F" in manager.calls[0][-1]
+    schtasks = manager.calls[1:]
+    assert [c[:4] for c in schtasks] == [
         ["schtasks", "/End", "/TN", TASK_NAME],
         ["schtasks", "/Create", "/TN", TASK_NAME],
         ["schtasks", "/Run", "/TN", TASK_NAME],
     ]
-    assert manager.calls[1][-1] == "/F"
-    assert not Path(manager.calls[1][5]).exists()
+    assert schtasks[1][-1] == "/F"
+    assert not Path(schtasks[1][5]).exists()
     assert (tmp_path / "store").is_dir()
 
 

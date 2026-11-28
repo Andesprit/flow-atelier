@@ -129,7 +129,9 @@ async def test_service_daemon_watches_the_named_store_and_logs_to_a_file(tmp_pat
             named.acquire_daemon_lease().close()
             raise AssertionError("daemon does not hold the named store's lease")
         except SchedulerAlreadyRunning as exc:
-            assert exc.pid == proc.pid
+            # A Windows virtualenv launcher runs Python in a child with its own PID.
+            if os.name != "nt":
+                assert exc.pid == proc.pid
         assert not configured.exists()
     finally:
         if os.name == "nt":

@@ -79,8 +79,32 @@ def _usage_error(exc: UsageError) -> typer.Exit:
     )
 
 
+# The root --help: panels, and the commands in each, in reading order.
+HELP_PANELS = {
+    "Start here": ("init", "run", "ask", "serve"),
+    "Build": (
+        "create", "compose", "check", "plan", "list", "show", "schema", "save-recipe", "harness",
+    ),
+    "Inspect and recover": (
+        "status", "logs", "outputs", "diagnose", "wait", "stop", "compare", "timing", "history",
+    ),
+    "Schedule": ("schedule",),
+    "Share packages": ("install", "update", "uninstall"),
+    "Integrations": ("runner", "serve-hooks", "errors", "notify", "meetings-intake"),
+    "Maintain": ("self-update", "rm", "prune", "migrate"),
+}
+
+
 class AtelierGroup(TyperGroup):
     """Report inaccessible paths for leaf commands and group defaults alike."""
+
+    def list_commands(self, ctx: typer.Context) -> list[str]:
+        """List the root's commands in panel order; other groups keep their own."""
+        names = super().list_commands(ctx)
+        if ctx.parent is not None:
+            return names
+        order = [name for panel in HELP_PANELS.values() for name in panel]
+        return sorted(names, key=lambda n: order.index(n) if n in order else len(order))
 
     def invoke(self, ctx: typer.Context) -> object:
         try:
@@ -283,3 +307,7 @@ from flow_atelier.cli.commands import (  # noqa: E402, F401
     timing,
     wait,
 )
+
+_panel_of = {name: panel for panel, names in HELP_PANELS.items() for name in names}
+for _entry in (*app.registered_commands, *app.registered_groups):
+    _entry.rich_help_panel = _panel_of.get(_entry.name, "Commands")

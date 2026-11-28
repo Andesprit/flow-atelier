@@ -40,17 +40,11 @@ starter for proposals with review. When upgrading from 0.14.1, run
 `atelier init` again to update stock `pair` and `explain` starters. If Atelier
 warns that an edited starter has writable agent tasks, add or set
 `permissions: read-only` on every agent task in that file before running it.
-In one terminal, open the dashboard for this project.
+Check the agents can start, then ask for a proposal. `--open` shows the draft,
+review and revision live in your browser.
 
 ```bash
-atelier serve --no-scheduler
-```
-
-In a second terminal in the same directory, check the agents can start, then
-ask for a proposal. Follow the run-page link to see the draft, review and revision.
-
-```bash
-atelier check pair --probe && atelier run pair
+atelier check pair --probe && atelier run pair --open
 ```
 
 ## Choose the smallest workflow

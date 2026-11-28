@@ -21,8 +21,12 @@ driving the CLI can hand the link to you. The page loads only while
 `atelier serve` runs from the same project directory as the run. Set
 `ATELIER_SERVE_URL` when you serve on another host or port. If the server is absent,
 unresponsive, or serves another project, the CLI gives an instruction instead:
-run `atelier serve --port 0 --no-scheduler` from this project, then open `/runs/<flow_id>` at
-the address it prints. Port 0 chooses a free port.
+run `atelier serve --port 0 --no-scheduler --open` from this project. Port 0 chooses a free
+port, and `--open` shows the dashboard in your browser.
+
+`atelier run <conduit> --open` does this for you. It opens the run's page in your browser and,
+when no server can load the run, starts one in the background that stops itself after 10 idle
+minutes. Later runs in the same project use that server again.
 
 A server started only to show a run page does not need to live forever.
 `atelier serve --no-scheduler --idle-exit 30` skips scheduling and stops itself after 30 minutes with no open page,

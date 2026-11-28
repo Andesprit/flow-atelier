@@ -158,7 +158,7 @@ def test_init_writes_one_read_only_look(workdir, monkeypatch, clis, reader):
     look, = conduit.tasks
     assert (look.name, look.tool, look.permissions) == ("look", f"harness:{reader}", "read-only")
     assert "atelier run explain" in result.stdout
-    assert "atelier serve --no-scheduler" in result.stdout
+    assert "atelier run explain --open" in result.stdout
 
 
 def test_init_adds_explain_to_an_existing_setup(workdir, monkeypatch):

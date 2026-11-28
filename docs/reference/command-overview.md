@@ -19,8 +19,9 @@ atelier schema                                         # print the conduit.yaml 
 # <flow_id> below accepts a unique prefix, or 'latest' for the most recently started flow
 # running
 atelier run <conduit> [--input key=value ...] [--input-file key=path ...]
-                      [--show-steps/--hide-steps] [--json]
+                      [--show-steps/--hide-steps] [--json] [--open]
                                                        # --input-file loads a UTF-8 text file into one input
+                                                       # --open shows the run in your browser
 atelier ask <query> --path <directory> [--harness <name>] [--permissions <level>]   # interactive agent session (default: claude-code)
 atelier ask <query> --path <directory> --json [--timeout <seconds>]   # one bounded turn
 atelier ask <flow_id> --json [--answer <text> --request-id <id> | --cancel]

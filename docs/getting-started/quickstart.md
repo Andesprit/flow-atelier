@@ -28,9 +28,9 @@ starter has writable agent tasks, Atelier keeps the file and prints
 `warning .atelier/conduits/<name>/conduit.yaml has writable agent tasks.`
 It follows with `Add or set 'permissions: read-only' on every agent task in this file.`
 
-For the first agent run, start `atelier serve --no-scheduler` in one
-terminal. In another terminal in the same project, run
-`atelier check pair --probe && atelier run pair`. Follow the printed run-page link.
+For the first agent run, use
+`atelier check pair --probe && atelier run pair --open`. `--open` shows the run
+live in your browser.
 
 Give one agent its skills, a goal and one checkable result. Split for clean
 context, parallel work, an independent test or review, or a different permission

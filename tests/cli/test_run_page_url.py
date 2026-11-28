@@ -11,6 +11,7 @@ import time
 from unittest.mock import Mock
 
 import pytest
+from typer.main import get_command
 from typer.testing import CliRunner
 
 from flow_atelier.cli import app
@@ -156,16 +157,13 @@ def test_all_run_modes_check_page_availability(workdir, monkeypatch, mode, onlin
     else:
         assert "· run page http://" not in result.stdout
         assert "atelier serve --port 0" in result.stdout
-        assert "printed address" in result.stdout
 
 
 def test_offline_run_has_one_unwrapped_actionable_hint(workdir):
     result = CliRunner().invoke(app, ["run", NAME])
     assert result.exit_code == 0, result.stdout
     hint = next(line for line in result.stdout.splitlines() if "run page" in line)
-    assert "no atelier serve for this project" in hint
-    assert "atelier serve --port 0" in hint
-    assert "printed address" in hint
+    assert "atelier serve --port 0 --no-scheduler --open" in hint
     assert "http://127.0.0.1:8000/runs/" not in hint
 
 
@@ -220,3 +218,49 @@ def test_page_probe_has_total_deadline_even_if_connection_stalls(monkeypatch):
     finally:
         release.set()
         assert closed.wait(5)
+
+
+@pytest.mark.parametrize("started_before", [False, True])
+def test_open_starts_one_viewer_per_project_and_reuses_it(workdir, monkeypatch, started_before):
+    """--open shows the run on the project's own viewer, starting it only once."""
+    run_module = importlib.import_module("flow_atelier.cli.commands.run")
+    base = "http://127.0.0.1:45678"
+    started, opened = [], []
+
+    def start(log):
+        started.append(log)
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(f"atelier serve running at {base}, stops after 10 idle minutes\n")
+        return base
+
+    monkeypatch.setattr(run_module, "_start_viewer", start)
+    monkeypatch.setattr(run_module.webbrowser, "open", opened.append)
+    monkeypatch.setattr(
+        run_module, "_run_page_available",
+        lambda url, *_: started_before and bool(started) and url == base,
+    )
+    runner = CliRunner()
+    for _ in range(2):
+        result = runner.invoke(app, ["run", NAME, "--open"])
+        assert result.exit_code == 0, result.stdout
+        assert opened[-1] == f"{base}/runs/{_flow_id(result.stdout)}"
+    assert len(started) == (1 if started_before else 2)
+    assert started[0].parent == workdir / "global" / "viewers"
+
+
+def test_open_reports_a_viewer_that_does_not_start(workdir, monkeypatch):
+    """A run still succeeds when its page cannot be shown."""
+    run_module = importlib.import_module("flow_atelier.cli.commands.run")
+    monkeypatch.setattr(run_module, "_start_viewer", lambda log: None)
+    result = CliRunner().invoke(app, ["run", NAME, "--open"])
+    assert result.exit_code == 0, result.stdout
+    assert "could not start the run page" in result.stdout
+
+
+def test_help_lists_every_command_in_a_named_panel():
+    """A new command must be given a place in the grouped help."""
+    from flow_atelier.cli.main import HELP_PANELS
+
+    group = get_command(app)
+    placed = [name for names in HELP_PANELS.values() for name in names]
+    assert sorted(placed) == sorted(n for n, c in group.commands.items() if not c.hidden)

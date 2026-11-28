@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 import time
+import webbrowser
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -65,7 +66,7 @@ class _IdleClock:
 
 @app.command(
     "serve",
-    help="Run the FastAPI HTTP + WebSocket server with the embedded scheduler.",
+    help="Start the dashboard server, with the embedded scheduler.",
 )
 def serve_cmd(
     host: str = typer.Option("127.0.0.1", "--host", help="Bind host."),
@@ -89,6 +90,9 @@ def serve_cmd(
     no_scheduler: bool = typer.Option(
         False, "--no-scheduler", help="Serve the dashboard and API without firing schedules."
     ),
+    open_browser: bool = typer.Option(
+        False, "--open", help="Open the dashboard in your browser."
+    ),
     exit_with_stdin: bool = typer.Option(False, "--exit-with-stdin", hidden=True),
     idle_exit: float = typer.Option(
         0.0, "--idle-exit", min=0, metavar="MINUTES",
@@ -106,6 +110,7 @@ def serve_cmd(
         empty, only pages this server serves may.
     :param log_level: logging level for uvicorn and the daemon.
     :param no_scheduler: disable the embedded scheduler.
+    :param open_browser: open the dashboard once the server is up.
     :param idle_exit: minutes of idleness before the server stops itself;
         0 never stops.
     """
@@ -359,6 +364,9 @@ def serve_cmd(
         )
         typer.echo(f"Project store: {settings.atelier_dir.resolve()}")
         typer.echo(scheduler_status)
+        if open_browser and server.started:
+            page_host = "127.0.0.1" if wildcard_bind else f"[{host}]" if ":" in host else host
+            webbrowser.open(f"http://{page_host}:{actual}")
         await serve_task
         if exit_with_stdin:
             loop.remove_reader(fd)

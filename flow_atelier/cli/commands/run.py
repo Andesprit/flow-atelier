@@ -4,14 +4,20 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import difflib
+import hashlib
 import http.client
 import json
+import os
+import re
 import shlex
+import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TextIO
 from urllib.parse import quote, urlsplit
 
@@ -71,6 +77,9 @@ HEARTBEAT_SECONDS = 30.0
 # run (128 + SIGTERM, as a shell reports it).
 STOPPED_EXIT_CODE = 143
 
+# How long `--open` waits for the server it starts.
+_VIEWER_START_SECONDS = 15.0
+
 # How often the heartbeat wakes to check for silence.
 _HEARTBEAT_TICK_SECONDS = 1.0
 
@@ -115,6 +124,64 @@ def _run_page_available(base: str, flow_id: str, token: str) -> bool:
         return not worker.is_alive() and result[0]
     except Exception:  # noqa: BLE001 — even thread exhaustion must not break a run
         return False
+
+
+def _viewer_address(log: Path) -> str | None:
+    """Return the base URL a viewer printed to its log, if it has one yet."""
+    if not log.is_file():
+        return None
+    text = log.read_text(encoding="utf-8", errors="replace")
+    found = re.search(r"running at (http://127\.0\.0\.1:\d+)", text)
+    return found.group(1) if found else None
+
+
+def _start_viewer(log: Path) -> str | None:
+    """Start a dashboard server that stops itself when idle, and return its address.
+
+    It is detached, so the page outlives this run. Its log names the port the
+    server chose.
+
+    :param log: file that receives the server's output.
+    :returns: the server's base URL, or ``None`` when it did not start in time.
+    """
+    launcher = (
+        [sys.executable] if getattr(sys, "frozen", False)
+        else [sys.executable, "-m", "flow_atelier.main"]
+    )
+    detach = (
+        {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+        if os.name == "nt" else {"start_new_session": True}
+    )
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("wb") as output:
+        proc = subprocess.Popen(
+            [*launcher, "serve", "--port", "0", "--no-scheduler", "--idle-exit", "10"],
+            stdin=subprocess.DEVNULL, stdout=output, stderr=output, **detach,
+        )
+    deadline = time.monotonic() + _VIEWER_START_SECONDS
+    while time.monotonic() < deadline and proc.poll() is None:
+        if base := _viewer_address(log):
+            return base
+        time.sleep(0.1)
+    return None
+
+
+def _open_run_page(base: str, flow_id: str, settings: AtelierSettings) -> None:
+    """Open the run's page in the browser, starting a server when none serves it."""
+    project = hashlib.sha256(str(settings.atelier_dir.resolve()).encode()).hexdigest()[:16]
+    log = settings.global_atelier_dir / "viewers" / f"{project}.log"
+    for known in (base, _viewer_address(log)):
+        if known and _run_page_available(known, flow_id, settings.api_token):
+            base = known
+            break
+    else:
+        base = _start_viewer(log)
+    if base is None:
+        console.print("[yellow]could not start the run page; try: atelier serve --open[/yellow]")
+        return
+    url = f"{base}/runs/{quote(flow_id)}"
+    console.print(_render_orchestration_msg(f"run page {url}"), soft_wrap=True)
+    webbrowser.open(url)
 
 
 def _probe_run_page(base: str, flow_id: str, token: str) -> bool:
@@ -234,6 +301,7 @@ def drive_flow(
     flow_id: str | None = None,
     resume_hint: bool = True,
     machine: _RunResult | None = None,
+    open_page: bool = False,
 ) -> str:
     """Run one flow to completion on the terminal and return its id.
 
@@ -249,6 +317,7 @@ def drive_flow(
         its id from the engine and announces it.
     :param resume_hint: print ``atelier run --resume <id>`` after a failure.
     :param machine: stream for the completion record when running with ``--json``.
+    :param open_page: open the run's page in the browser, starting a server if needed.
     :returns: the flow id the engine returned.
     """
     collected: list[TaskEvent] = []
@@ -258,6 +327,7 @@ def drive_flow(
     running = _RunningTasks()
     settings = AtelierSettings()
     page_base = settings.serve_url.rstrip("/")
+    opener: threading.Thread | None = None
 
     def _task_label(name: str) -> str:
         parents = [
@@ -267,13 +337,19 @@ def drive_flow(
         return " > ".join((*parents, name))
 
     def _announce_page(fid: str) -> None:
+        nonlocal opener
+        if open_page:
+            opener = threading.Thread(
+                target=_open_run_page, args=(page_base, fid, settings), daemon=True
+            )
+            opener.start()
+            return
         if _run_page_available(page_base, fid, settings.api_token):
             message = f"run page {page_base}/runs/{fid}"
         else:
             message = (
-                f"run page: no atelier serve for this project at {page_base}; "
-                "start one here with: atelier serve --port 0 --no-scheduler; "
-                f"open /runs/{fid} at its printed address"
+                "run page: not running; open it with: "
+                "atelier serve --port 0 --no-scheduler --open"
             )
         # soft_wrap keeps the URL on one line when the output is piped to a
         # log, where Rich would otherwise wrap at 80 columns.
@@ -341,7 +417,12 @@ def drive_flow(
         on_task_starting=_on_task_starting,
     )
     try:
-        result = asyncio.run(_with_heartbeat(coro, running))
+        try:
+            result = asyncio.run(_with_heartbeat(coro, running))
+        finally:
+            # A short run can end before its page's server is up.
+            if opener is not None:
+                opener.join(timeout=_VIEWER_START_SECONDS + 1)
     except (asyncio.CancelledError, KeyboardInterrupt) as exc:
         interrupted = isinstance(exc, KeyboardInterrupt)
         if interrupted and not machine:
@@ -493,6 +574,7 @@ def _collect_missing_inputs(conduit: Conduit, inputs: dict[str, str], *, json_mo
 @app.command(
     "run",
     cls=_RunCommand,
+    short_help="Start, resume or repeat a run of a conduit.",
     help=(
         "Start a new flow for the named conduit. "
         "Use --input key=value to pass inputs, or --input-file key=path to "
@@ -564,6 +646,10 @@ def run_cmd(
     json_mode: bool = typer.Option(
         False, "--json", help="Write flow_id and final status as JSON. Stream progress to stderr.",
     ),
+    open_page: bool = typer.Option(
+        False, "--open",
+        help="Open the run in your browser. Starts a server that stops itself if none is running.",
+    ),
 ) -> None:
     """Start a new flow, resume a failed one, or re-run a past one.
 
@@ -581,6 +667,7 @@ def run_cmd(
     :param again_from: flow id (or unique prefix) of a past run to re-run from
         scratch, reusing its saved inputs (overridable via ``--input``).
     :param json_mode: write one completion record on stdout and progress on stderr.
+    :param open_page: open the run's page in the browser.
     """
     machine = ctx.obj if json_mode else None
     atelier = Atelier()
@@ -639,6 +726,7 @@ def run_cmd(
             flow_id=flow_id,
             resume_hint=False,
             machine=machine,
+            open_page=open_page,
         )
         return
 
@@ -665,6 +753,7 @@ def run_cmd(
             ),
             total_tasks=len(conduit.tasks) if conduit is not None else 0,
             machine=machine,
+            open_page=open_page,
         )
         return
 
@@ -737,4 +826,5 @@ def run_cmd(
         ),
         total_tasks=len(conduit.tasks),
         machine=machine,
+        open_page=open_page,
     )

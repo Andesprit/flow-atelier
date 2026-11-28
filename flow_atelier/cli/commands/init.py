@@ -284,10 +284,9 @@ def init_cmd() -> None:
             return
         console.print(
             f"Have {harnesses[0]} explain this project:\n"
-            "  [bold]atelier serve --no-scheduler[/bold]  # in a second terminal, to watch live\n"
-            "  [bold]atelier run explain[/bold]\n"
+            "  [bold]atelier run explain --open[/bold]  # --open shows it live in your browser\n"
             "then watch agents answer and review each other:\n"
-            "  [bold]atelier run pair[/bold]"
+            "  [bold]atelier run pair --open[/bold]"
         )
     else:
         console.print(

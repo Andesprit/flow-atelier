@@ -1,5 +1,13 @@
 # Quickstart
 
+See a run first. `atelier demo --open` needs no AI login. Its agents are
+simulated shell scripts, but the loop, the failing test and the parallel reviews
+are real. It works in `~/.atelier/demo`, not in your project.
+
+![The demo's run page with each task's result](../img/run.jpg)
+
+Then try it in your own project:
+
 ```bash
 atelier init                                # creates .atelier/conduits/hello/ (and explain/, pair/)
 atelier run hello --input name=world        # runs it

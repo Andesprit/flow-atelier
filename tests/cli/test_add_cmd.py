@@ -201,4 +201,4 @@ def test_add_and_remove_aliases_still_work(env):
     assert CliRunner().invoke(app, ["add", str(env["pkg"]), "--no-project"]).exit_code == 0
     result = CliRunner().invoke(app, ["remove", "demo-pkg"])
     assert result.exit_code == 0, result.output
-    assert "add" not in CliRunner().invoke(app, ["--help"]).output.split("Commands")[1]
+    assert "│ add " not in CliRunner().invoke(app, ["--help"]).output

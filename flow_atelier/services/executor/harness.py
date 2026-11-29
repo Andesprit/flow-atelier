@@ -56,6 +56,7 @@ from flow_atelier.services.executor.interaction import InteractionRouter
 from flow_atelier.services.executor.prompt_sink import (
     AskQuestion,
     AskTurnSink,
+    PipedAskSink,
     PromptSink,
     TerminalPromptSink,
 )
@@ -2270,21 +2271,15 @@ class AcpHarnessExecutor(ExecutorBase):
             if resp.stop_reason != "end_turn":
                 break
             if isinstance(self.sink, AskTurnSink):
-                if not turn_text.strip():
-                    raise RuntimeError("agent returned no answer or follow-up question")
-                if not client.can_continue:
-                    self.sink.error_code = "session_unsupported"
-                    raise RuntimeError("agent asked a question but cannot resume or load sessions")
-                return AskQuestion(
-                    question=turn_text.strip(), output=buffer_text, stdout=buffer_text,
-                    steps=client.steps, usage=_usage_from_client(client),
-                )
+                return self._pending_question(client, turn_text, buffer_text)
             try:
                 if client.router is None:
                     user_reply = await self.sink.request_input(turn_text)
                 else:
                     user_reply = await client.router.resolve("question", turn_text)
             except (EOFError, KeyboardInterrupt) as exc:
+                if isinstance(exc, EOFError) and isinstance(self.sink, PipedAskSink):
+                    return self._pending_question(client, turn_text, buffer_text)
                 return ExecutionResult(
                     exit_code=1,
                     stdout=buffer_text,
@@ -2306,6 +2301,29 @@ class AcpHarnessExecutor(ExecutorBase):
             output=buffer_text,
             steps=client.steps,
             usage=_usage_from_client(client),
+        )
+
+    def _pending_question(
+        self, client: _BufferingClient, turn_text: str, buffer_text: str
+    ) -> AskQuestion:
+        """Build the result of an ask that stops at the agent's question.
+
+        :param client: buffering client holding the steps and usage.
+        :param turn_text: the agent's last turn, which is the question.
+        :param buffer_text: everything the agent said in this process.
+        :returns: the question for the engine to save.
+        :raises RuntimeError: when there is no question, or the agent cannot
+            reopen this session to hear the answer.
+        """
+        if not turn_text.strip():
+            raise RuntimeError("agent returned no answer or follow-up question")
+        if not client.can_continue:
+            if isinstance(self.sink, AskTurnSink):
+                self.sink.error_code = "session_unsupported"
+            raise RuntimeError("agent asked a question but cannot resume or load sessions")
+        return AskQuestion(
+            question=turn_text.strip(), output=buffer_text, stdout=buffer_text,
+            steps=client.steps, usage=_usage_from_client(client),
         )
 
     @staticmethod

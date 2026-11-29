@@ -11,6 +11,8 @@ atelier ask "Use your code-review skill on the last commit. Give one regression 
 ```
 
 Enter submits a reply. Alt+Enter, or Escape then Enter, inserts a newline.
+Without a terminal, a question nobody can answer is saved, and Atelier prints
+the command that answers it.
 Atelier records the conversation as a flow. If the adapter cannot enforce
 read-only access under the default policy, the task fails before the prompt.
 

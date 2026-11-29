@@ -36,6 +36,13 @@
   write now ask for `permissions: read-only`. A review step swapped to an agent
   without a read-only or asking mode stops with an error. Conduits created
   earlier keep their settings.
+- `atelier ask` without a terminal no longer fails when the agent asks a question
+  and no piped line is left. It saves the question, prints the command that
+  answers it, and exits with 0 instead of 1, as `--json` does. A script that
+  reads exit 0 as a final answer should use `--json` and check `status`, or look
+  for the `request_id:` line. A turn the agent refuses for usage now fails at once
+  there instead of waiting for the reset. Piped answers work as before, and a
+  terminal conversation is unchanged.
 - Git packages are cached per URL. Before, installing a package could return
   files from another repository with the same name. Reinstall any package whose
   repository shares its name with another one you installed.

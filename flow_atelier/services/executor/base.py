@@ -23,6 +23,11 @@ PUBLISHER_ENV = frozenset({
     "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
     "GH_CONFIG_DIR", "SSH_AUTH_SOCK", "SSH_ASKPASS", "GIT_ASKPASS", "GIT_SSH_COMMAND",
 })
+# How many Atelier runs this process is already inside, handed to every agent
+# and shell step. It stops runs that start runs by accident; a step can change
+# its own environment, so it is not a security boundary.
+DELEGATION_DEPTH_ENV = "ATELIER_DELEGATION_DEPTH"
+MAX_DELEGATION_DEPTH = 5
 _dropped_credential_env: ContextVar[frozenset[str]] = ContextVar(
     "dropped_credential_env", default=frozenset(),
 )
@@ -38,14 +43,42 @@ def drop_credential_env(*names: str) -> Iterator[None]:
         _dropped_credential_env.reset(token)
 
 
+def delegation_depth() -> int:
+    """Return how many Atelier runs started this process, one inside the other."""
+    try:
+        return max(0, int(os.environ.get(DELEGATION_DEPTH_ENV, "0")))
+    except ValueError:
+        return 0
+
+
+class DelegationLimitError(RuntimeError):
+    """A run was started too many runs deep."""
+
+
+def check_delegation_depth() -> None:
+    """Refuse to start a run inside too many others.
+
+    :raises DelegationLimitError: at :data:`MAX_DELEGATION_DEPTH` runs deep.
+    """
+    if delegation_depth() >= MAX_DELEGATION_DEPTH:
+        raise DelegationLimitError(
+            f"delegation limit reached: this is already inside {delegation_depth()} Atelier "
+            f"runs that started each other (the limit is {MAX_DELEGATION_DEPTH}). Check for an "
+            f"agent or shell step that starts itself again. If this is intended, unset "
+            f"{DELEGATION_DEPTH_ENV} for the command"
+        )
+
+
 def child_environ(source: Mapping[str, str] | None = None) -> dict[str, str]:
     """Return the environment an agent or shell step inherits.
 
-    :returns: this process's environment minus private and context-excluded credentials.
+    :returns: this process's environment minus private and context-excluded credentials,
+        one run deeper.
     """
     excluded = PRIVATE_ENV | _dropped_credential_env.get()
     source = os.environ if source is None else source
-    return {k: v for k, v in source.items() if k not in excluded}
+    env = {k: v for k, v in source.items() if k not in excluded}
+    return {**env, DELEGATION_DEPTH_ENV: str(delegation_depth() + 1)}
 
 
 @dataclass

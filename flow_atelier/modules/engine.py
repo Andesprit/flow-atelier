@@ -82,7 +82,11 @@ from flow_atelier.schemas.progress import (
     TaskStatus,
     Workspaces,
 )
-from flow_atelier.services.executor.base import ExecutorBase, FlowContext
+from flow_atelier.services.executor.base import (
+    ExecutorBase,
+    FlowContext,
+    check_delegation_depth,
+)
 from flow_atelier.services.executor.bash import to_bash_path
 from flow_atelier.services.executor.prompt_sink import AskQuestion
 from flow_atelier.services.store.base import StoreBase
@@ -642,6 +646,7 @@ class Engine:
         :returns: the new flow id on success
         :raises ConduitValidationError: DAG is invalid (cycle, unknown dep, bad regex)
         :raises ConduitCycleError: nested conduits form a cycle or exceed depth
+        :raises DelegationLimitError: this process is inside too many other runs
         :raises ValueError: required inputs are missing
         :raises Exception: first task failure propagates after fail-fast cancel
         """
@@ -674,6 +679,8 @@ class Engine:
         *,
         locks: contextlib.ExitStack,
     ) -> str:
+        if parent_flow_id is None:
+            check_delegation_depth()
         # Guard nested tool:conduit recursion before any flow dir is created:
         # a self- or mutually-referential conduit would otherwise recurse
         # until the host exhausts the stack or the disk fills.

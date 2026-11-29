@@ -67,6 +67,9 @@
 
 ### Added
 
+- A run that an agent or a shell step starts with the CLI can be at most five
+  runs deep, so a step that keeps starting Atelier again stops with a clear
+  error. [How the limit works](https://flow-atelier.andesprit.com/docs/configuration/security/#agent-and-shell-processes)
 - `atelier demo` runs a fix-and-review workflow with simulated agents. It needs
   no login and works in its own project under `~/.atelier/demo`.
 - `atelier run --open` and `atelier serve --open` show the dashboard in your

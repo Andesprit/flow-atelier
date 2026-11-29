@@ -679,7 +679,7 @@ class Engine:
         *,
         locks: contextlib.ExitStack,
     ) -> str:
-        if parent_flow_id is None:
+        if not ancestor_conduits:
             check_delegation_depth()
         # Guard nested tool:conduit recursion before any flow dir is created:
         # a self- or mutually-referential conduit would otherwise recurse

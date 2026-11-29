@@ -14,6 +14,7 @@ from flow_atelier.core.atelier import Atelier
 from flow_atelier.services.executor.base import (
     DELEGATION_DEPTH_ENV,
     MAX_DELEGATION_DEPTH,
+    DelegationLimitError,
     child_environ,
 )
 from flow_atelier.services.store.filesystem import FilesystemStore
@@ -134,3 +135,16 @@ def test_ask_at_the_limit_starts_no_agent(tmp_path, monkeypatch, extra):
     assert not started.exists()
     if extra:
         assert json.loads(result.stderr)["error"]["code"] == "delegation_limit"
+
+
+async def test_a_run_grouped_under_another_flow_is_counted(tmp_path, monkeypatch):
+    """A step's own command can record its runs under the flow that called it."""
+    monkeypatch.chdir(tmp_path)
+    _write(tmp_path, "one", "echo hi")
+    atelier = Atelier()
+    parent = await atelier.run_conduit("one", {})
+    monkeypatch.setenv(DELEGATION_DEPTH_ENV, str(MAX_DELEGATION_DEPTH))
+    with pytest.raises(DelegationLimitError):
+        await atelier.engine.run(
+            atelier.store.read_conduit("one"), {}, working_dir=tmp_path, parent_flow_id=parent,
+        )

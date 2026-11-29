@@ -53,7 +53,7 @@ def projects(atelier: Atelier = Depends(get_atelier)) -> list[str]:
 async def project_conduits(
     project: str, atelier: Atelier = Depends(get_atelier),
 ) -> list[ConduitDTO]:
-    return await list_conduits(_project(atelier, project))
+    return await list_conduits(atelier=_project(atelier, project))
 
 
 class MobileLaunch(RunMessage):

@@ -87,3 +87,5 @@
   waiting on, and can answer or cancel it.
 - Stopping `atelier serve` saves the runs it stopped as failed. A run started
   from a phone or an editor was left as running and shown as crashed.
+- The dashboard lists a conduit whose file does not load, with the error
+  `atelier check` gives, instead of leaving it out.

@@ -6,6 +6,10 @@ open a conduit to edit its tasks and dependencies.
 
 ![Flow Atelier Designer](../img/designer.jpg)
 
+A conduit whose file does not load is listed below the others with the error
+`atelier check` gives. It cannot be run until the file is fixed; reload the
+page then.
+
 ## Runs outlive the page
 
 A run you start or resume in the dashboard or on the board belongs to the

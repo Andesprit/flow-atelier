@@ -57,6 +57,17 @@ export interface ConduitTask {
   position?: { x: number; y: number };
 }
 
+/** A conduit whose file does not load, with what `atelier check` says about it. */
+export interface BrokenConduit {
+  name: string;
+  error: string;
+}
+
+export interface ConduitList {
+  conduits: Conduit[];
+  broken: BrokenConduit[];
+}
+
 export interface CreateConduitRequest {
   name: string;
   description: string;

@@ -8,7 +8,7 @@ and startup reports that the scheduler is disabled.
 
 | Method   | Path                  | Notes                                     |
 | -------- | --------------------- | ----------------------------------------- |
-| `GET`    | `/conduits`           | List conduits                             |
+| `GET`    | `/conduits`           | List conduits; `?broken=true` adds `{name, error}` for each file that does not load |
 | `GET`    | `/conduits/:name`     | Read one                                  |
 | `POST`   | `/conduits`           | Create (201 on success, 409 on collision) |
 | `PATCH`  | `/conduits/:name`     | Partial update                            |

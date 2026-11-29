@@ -47,7 +47,7 @@ const SLOW: Conduit = {
   ],
 };
 vi.mock("@/services/ConduitProvider", () => ({
-  useConduits: () => ({ conduits: [SLOW, { ...SLOW, name: "late" }], loading: false, error: null, refresh: () => {} }),
+  useConduits: () => ({ conduits: [SLOW, { ...SLOW, name: "late" }], broken: [], loading: false, error: null, refresh: () => {} }),
   getConduitSync: (name: string, list: Conduit[]) => list.find((c) => c.name === name),
 }));
 const fetchFlows = vi.fn(() => Promise.resolve([]));

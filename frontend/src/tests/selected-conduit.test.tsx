@@ -7,8 +7,8 @@ import { SELECTED_CONDUIT_STORAGE_KEY as KEY } from "@/constants/dashboard";
 import type { Conduit } from "@/types/conduit";
 
 const mk = (name: string): Conduit => ({ name, description: "", inputs: {}, tasks: [] });
-const LOADED = { conduits: [mk("alpha"), mk("beta")], loading: false, error: null, refresh: () => {} };
-const LOADING = { conduits: [], loading: true, error: null, refresh: () => {} };
+const LOADED = { conduits: [mk("alpha"), mk("beta")], broken: [], loading: false, error: null, refresh: () => {} };
+const LOADING = { conduits: [], broken: [], loading: true, error: null, refresh: () => {} };
 let ctx = LOADED;
 
 vi.mock("@/services/ConduitProvider", () => ({

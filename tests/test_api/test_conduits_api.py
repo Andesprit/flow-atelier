@@ -1,12 +1,16 @@
 """/conduits CRUD round-trip tests."""
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 from pathlib import Path
 
 import httpx
 import pytest
+from typer.testing import CliRunner
 
+from flow_atelier.cli import app as cli
 from flow_atelier.core.atelier import Atelier
 from flow_atelier.core.settings import AtelierSettings
 from flow_atelier.services.api.app import FastApiServer
@@ -130,6 +134,37 @@ async def test_list_skips_a_broken_conduit_and_logs_why(client, tmp_path, caplog
     assert record.levelno == logging.WARNING
     assert broken in record.getMessage()
     assert _BROKEN_CONDUITS[broken][1] in record.getMessage()
+
+
+@pytest.mark.parametrize("broken", [*sorted(_BROKEN_CONDUITS), "is_dir"])
+async def test_list_shows_a_broken_conduit_when_asked(client, tmp_path, monkeypatch, broken):
+    """Verify ?broken=true adds each broken conduit with the text `atelier check` gives.
+
+    Only when asked: other clients read the list as conduits they can run.
+
+    :param client: httpx client fixture.
+    :param tmp_path: pytest temp directory fixture.
+    :param monkeypatch: pytest monkeypatch fixture.
+    :param broken: key of the broken conduit to write.
+    """
+    await client.post("/conduits", json=_payload())
+    if broken == "is_dir":
+        (tmp_path / ".atelier" / "conduits" / "is_dir" / "conduit.yaml").mkdir(parents=True)
+    else:
+        _write_broken(tmp_path, broken)
+    monkeypatch.chdir(tmp_path)
+    checked = await asyncio.to_thread(CliRunner().invoke, cli, ["check", broken, "--json"])
+    [row] = json.loads(checked.stdout)
+
+    plain = (await client.get("/conduits")).json()
+    listed = (await client.get("/conduits?broken=true")).json()
+    by_name = {item["name"]: item for item in listed}
+
+    assert by_name.pop(broken) == {"name": broken, "error": row["error"]}
+    assert list(by_name.values()) == plain
+    assert "error" not in plain[0]
+    project = (await client.get("/mobile/conduits", params={"project": str(tmp_path)})).json()
+    assert [item["name"] for item in project] == ["release_notes"]
 
 
 @pytest.mark.parametrize("broken", sorted(_BROKEN_CONDUITS))

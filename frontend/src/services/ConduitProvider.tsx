@@ -1,10 +1,12 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from "react";
 import { fetchConduits, clearConduitCache } from "@/services/conduits";
 import { USE_MOCK } from "@/services/client";
-import type { Conduit } from "@/types/conduit";
+import type { BrokenConduit, Conduit } from "@/types/conduit";
 
 interface ConduitsCtx {
   conduits: Conduit[];
+  /** Conduits whose file does not load: shown, never run. */
+  broken: BrokenConduit[];
   loading: boolean;
   error: string | null;
   refresh: () => void;
@@ -12,6 +14,7 @@ interface ConduitsCtx {
 
 const Ctx = createContext<ConduitsCtx>({
   conduits: [],
+  broken: [],
   loading: true,
   error: null,
   refresh: () => {},
@@ -19,6 +22,7 @@ const Ctx = createContext<ConduitsCtx>({
 
 export function ConduitProvider({ children }: { children: ReactNode }) {
   const [conduits, setConduits] = useState<Conduit[]>([]);
+  const [broken, setBroken] = useState<BrokenConduit[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Tracks whether a fetch has ever succeeded, so the retry timer can stop
@@ -32,7 +36,8 @@ export function ConduitProvider({ children }: { children: ReactNode }) {
     setError(null);
     fetchConduits()
       .then((data) => {
-        setConduits(data);
+        setConduits(data.conduits);
+        setBroken(data.broken);
         setError(null);
         loadedRef.current = true;
       })
@@ -63,8 +68,8 @@ export function ConduitProvider({ children }: { children: ReactNode }) {
   }, [load]);
 
   const value = useMemo(
-    () => ({ conduits, loading, error, refresh }),
-    [conduits, loading, error, refresh],
+    () => ({ conduits, broken, loading, error, refresh }),
+    [conduits, broken, loading, error, refresh],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

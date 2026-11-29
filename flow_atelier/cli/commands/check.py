@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 import typer
-import yaml
 from pydantic import ValidationError
 from rich.markup import escape
 
@@ -25,12 +24,13 @@ from flow_atelier.cli._shared import (
 )
 from flow_atelier.cli.commands.recipe_diagnostics import (
     RecipeSource,
+    diagnostic,
+    load_source,
+    recipe_error,
     semantic_error,
     unforwarded_inputs,
-    validation_errors,
 )
 from flow_atelier.cli.main import app
-from flow_atelier.cli.rendering.render import format_conduit_error
 from flow_atelier.core.atelier import Atelier
 from flow_atelier.modules.binding import child_bindings
 from flow_atelier.modules.conditions import (
@@ -82,35 +82,6 @@ _PROBE_COST = (
 
 class _NestedProblem(Exception):
     """A failure found below the root, already formatted with its call chain."""
-
-
-def _recipe_source(path: str | None, name: str) -> RecipeSource | None:
-    """Read source positions when a real, parseable recipe file is available."""
-    if path is None:
-        return None
-    try:
-        return RecipeSource(path, name)
-    except (OSError, UnicodeDecodeError, ValueError, yaml.YAMLError):
-        return None
-
-
-def _diagnostic(e: Exception, where: str) -> str:
-    """Render one expected failure as the text a conduit author has to act on.
-
-    :param e: the caught failure.
-    :param where: file path (or name) to blame for an I/O failure.
-    :returns: a non-empty one-line-or-more diagnostic.
-    """
-    if isinstance(e, ValidationError):
-        # The shared renderer, which prefixes the field path (`tasks[1].foo`).
-        # Without it a rejected unknown field reads only as "Extra inputs are
-        # not permitted" — true, and useless for finding the typo in `path`.
-        # A failure always carries text: `or type(e).__name__` is the last
-        # resort, because a blank diagnostic reads like a checker bug.
-        return format_conduit_error(e) or "ValidationError"
-    if isinstance(e, OSError | UnicodeDecodeError):
-        return f"cannot read {where} — {e}"
-    return str(e) or type(e).__name__
 
 
 def _chain(hops: list[tuple[str, str]], target: str | None = None) -> str:
@@ -548,7 +519,7 @@ def _load_child(
         raise _NestedProblem(f"{chain} — conduit not found") from e
     except _EXPECTED as e:
         where = f" ({path})" if path else ""
-        raise _NestedProblem(f"{chain}{where} — {_diagnostic(e, path or name)}") from e
+        raise _NestedProblem(f"{chain}{where} — {diagnostic(e, path or name)}") from e
     cache[name] = (child, path)
     return child, path
 
@@ -658,7 +629,7 @@ def _walk_calls(
         problems = atelier.tool_readiness(child)
         if problems:
             raise _NestedProblem(f"{chain} ({path}) — {'; '.join(problems)}")
-        child_source = source if parse_inline_conduit_name(target) else _recipe_source(path, target)
+        child_source = source if parse_inline_conduit_name(target) else load_source(path, target)
         _check_bindings(child, path, task, chain, source)
         if task.tasks is None:
             prefix = f"{_chain(hops, conduit.name)}." if hops else ""
@@ -734,7 +705,7 @@ def _check_one(
         warnings += _authoring_warnings(effective.tasks, "", agents or {})
         problems = atelier.tool_readiness(effective)
         if problems:
-            recipe_source = _recipe_source(path, name)
+            recipe_source = load_source(path, name)
             error = "\n".join(
                 semantic_error(problem, recipe_source, list(atelier.executors))
                 if recipe_source else problem for problem in problems
@@ -743,7 +714,7 @@ def _check_one(
             if team is not None:
                 team.extend(_team_of(effective, []))
             if recursive:
-                recipe_source = _recipe_source(path, name)
+                recipe_source = load_source(path, name)
                 _walk_calls(
                     atelier, effective, 0, frozenset({name}), [],
                     {} if cache is None else cache, set(), warnings, team, agents, recipe_source,
@@ -756,18 +727,12 @@ def _check_one(
             )
     except _NestedProblem as e:
         if "~inline~" in str(e) and "references unknown task" in str(e):
-            recipe_source = recipe_source or _recipe_source(path, name)
+            recipe_source = recipe_source or load_source(path, name)
             error = (semantic_error(str(e), recipe_source) if recipe_source else str(e))
         else:
             error = str(e)
-    except ValidationError as e:
-        recipe_source = recipe_source or _recipe_source(path, name)
-        error = ("\n".join(validation_errors(e, recipe_source))
-                 if recipe_source else _diagnostic(e, path or name))
     except _EXPECTED as e:
-        recipe_source = recipe_source or _recipe_source(path, name)
-        error = (semantic_error(_diagnostic(e, path or name), recipe_source)
-                 if recipe_source else _diagnostic(e, path or name))
+        error = recipe_error(e, recipe_source or load_source(path, name), path or name)
     row = {
         "name": name,
         "source": source,

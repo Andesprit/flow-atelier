@@ -8,7 +8,7 @@ interface Props {
 }
 
 export function ConduitPicker({ selected, onSelect }: Props) {
-  const { conduits } = useConduits();
+  const { conduits, broken } = useConduits();
 
   return (
     <div>
@@ -19,7 +19,7 @@ export function ConduitPicker({ selected, onSelect }: Props) {
           middle of the page, it captured the wheel: scrolling toward the run
           button moved the list instead of the page, and the page appeared not
           to respond. The list scrolls with the document now. */}
-      {conduits.length === 0 ? (
+      {conduits.length === 0 && broken.length === 0 ? (
         <div
           data-testid="conduit-picker"
           className="border border-border bg-card/60 py-12 text-center"
@@ -38,7 +38,7 @@ export function ConduitPicker({ selected, onSelect }: Props) {
             build one in the designer
           </Link>
         </div>
-      ) : (
+      ) : conduits.length > 0 && (
         <div data-testid="conduit-picker" className="border border-border bg-card/60">
           {conduits.map((c) => (
             <ConduitRow
@@ -49,6 +49,29 @@ export function ConduitPicker({ selected, onSelect }: Props) {
             />
           ))}
         </div>
+      )}
+      {broken.length > 0 && (
+        <ul
+          data-testid="broken-conduits"
+          aria-label="Conduits that cannot run"
+          className="mt-3 border border-destructive/60 bg-card/60"
+        >
+          {broken.map((c) => (
+            <li key={c.name} className="border-b border-border/50 px-4 py-3.5 last:border-b-0 sm:px-5">
+              <div className="flex items-baseline justify-between gap-4">
+                <span className="min-w-0 break-words font-mono text-data leading-tight text-muted-foreground">
+                  {c.name}
+                </span>
+                <span className="shrink-0 font-mono text-mini uppercase tracking-[0.14em] text-destructive">
+                  cannot run
+                </span>
+              </div>
+              <p className="mt-1 whitespace-pre-wrap break-words font-mono text-mini leading-relaxed text-foreground">
+                {c.error}
+              </p>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

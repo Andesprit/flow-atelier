@@ -8,7 +8,6 @@ the collected map exactly like the stdin executor.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from typing import Any
 
 import yaml
@@ -43,9 +42,9 @@ class WsHitlExecutor(ExecutorBase):
         self.broker = broker
         self.flow_id = flow_id
         self.request_timeout = request_timeout
-        # An answer names no task, so with two approvals open a yes meant for
-        # one could approve the other.
-        self._approval_lock = asyncio.Lock()
+        # An answer names no task, so with two gates open a yes meant for one
+        # could approve the other.
+        self._answer_lock = asyncio.Lock()
 
     async def execute(
         self,
@@ -66,7 +65,7 @@ class WsHitlExecutor(ExecutorBase):
         if inputs_descriptor and resolved_command.strip():
             first = inputs_descriptor[0]
             first["description"] = f"{resolved_command.strip()}\n\n{first['description']}"
-        async with self._approval_lock if task.approval else contextlib.nullcontext():
+        async with self._answer_lock:
             await self.broker.send(
                 {
                     "type": "hitl_request",

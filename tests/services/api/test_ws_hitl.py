@@ -143,10 +143,12 @@ async def test_ws_approval_rejects_everything_else(store, answers):
     assert ctx.inputs == store.read_input(flow_id) == {}
 
 
-async def test_ws_parallel_approvals_are_asked_one_at_a_time(store):
-    """An answer names no task, so a yes meant for one must not approve another.
+@pytest.mark.parametrize("approval", [True, False])
+async def test_ws_parallel_gates_are_asked_one_at_a_time(store, approval):
+    """An answer names no task, so a yes meant for another gate must not approve.
 
     :param store: filesystem store fixture.
+    :param approval: whether the gate asked first is an approval too.
     """
     flow_id = store.create_flow("hello", {})
     asked: list[str] = []
@@ -159,12 +161,13 @@ async def test_ws_parallel_approvals_are_asked_one_at_a_time(store):
     broker.register_flow(flow_id)
     executor = WsHitlExecutor(broker, flow_id)
 
-    def start(name: str) -> asyncio.Task:
-        """Open one approval gate."""
+    def start(name: str, approval: bool = True) -> asyncio.Task:
+        """Open one gate."""
         ctx = FlowContext(flow_id=flow_id, store=store, inputs={})
-        return asyncio.create_task(executor.execute(_approval(name), "Ship it?", ctx))
+        task = _approval(name).model_copy(update={"approval": approval})
+        return asyncio.create_task(executor.execute(task, "Ship it?", ctx))
 
-    legal, security = start("legal"), start("security")
+    legal, security = start("legal", approval), start("security")
     await asyncio.sleep(0.01)
     assert asked == ["legal"]
     await broker.deliver_hitl_answer(flow_id, {"ok": "yes"})

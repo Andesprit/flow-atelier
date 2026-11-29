@@ -89,3 +89,5 @@
   from a phone or an editor was left as running and shown as crashed.
 - The dashboard lists a conduit whose file does not load, with the error
   `atelier check` gives, instead of leaving it out.
+- The Designer inserts an input into a shell step as `"$INPUT_<NAME>"`, the safe
+  form `atelier check` asks for, instead of `{{inputs.<name>}}`.

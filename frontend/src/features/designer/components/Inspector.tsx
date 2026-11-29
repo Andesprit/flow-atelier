@@ -4,6 +4,7 @@ import type { Conduit, ConduitTask, InputSpec } from "@/types/conduit";
 import { hintStr, slugifyTaskName } from "@/types/conduit";
 import { Badge } from "@/components/ui/badge";
 import { withoutCondition } from "@/utils/conditions";
+import { inputRef } from "@/utils/input-ref";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { TOOL_META, toolColor } from "@/constants/tools";
 
@@ -105,19 +106,19 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
   };
 
   const handleInsertInput = (inputName: string) => {
-    const ref = `{{inputs.${inputName}}}`;
     const textarea = taskRef.current;
     if (textarea) {
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
       const text = draft.task;
+      const ref = inputRef(draft.tool, inputName, text.substring(0, start));
       commit({ task: text.substring(0, start) + ref + text.substring(end) });
       setTimeout(() => {
         textarea.selectionStart = textarea.selectionEnd = start + ref.length;
         textarea.focus();
       }, 0);
     } else {
-      commit({ task: draft.task + ref });
+      commit({ task: draft.task + inputRef(draft.tool, inputName, draft.task) });
     }
     setInputsOpen(false);
   };

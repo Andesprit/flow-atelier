@@ -94,6 +94,34 @@ describe("designer loop and harness fields", () => {
     expect(update).toHaveBeenCalledWith("fix", { tool: "harness:my-agent:model/v2:xhigh" });
   });
 
+  it("turns a human gate into an approval, and keeps it through the wire", () => {
+    const update = vi.fn();
+    const gate: ConduitTask = {
+      name: "approve", tool: "tool:hitl", description: "ask", task: "Ship?", dependsOn: [], inputs: { ok: "Ship it?" },
+    };
+    const inspect = (task: ConduitTask) => (
+      <Inspector task={task} conduit={conduit} conduits={[]} onUpdateTask={update} conduitInputs={conduit.inputs} onAddInput={vi.fn()} />
+    );
+    const { rerender } = render(inspect(gate));
+    const box = () => screen.getByRole("checkbox", { name: /Approval/ }) as HTMLInputElement;
+    expect(box().checked).toBe(false);
+    fireEvent.click(box());
+    expect(update).toHaveBeenCalledWith("approve", { approval: true });
+
+    rerender(inspect({ ...gate, approval: true, inputs: { ok: "Ship it?", reason: "Why?" } }));
+    expect(box().checked).toBe(true);
+    expect(screen.getByText(/exactly one input/)).toBeTruthy();
+    fireEvent.click(box());
+    expect(update).toHaveBeenLastCalledWith("approve", { approval: false });
+
+    const wire = toSnakeCase(toWireTasks([{ ...gate, approval: true }])) as ConduitTask[];
+    expect(wire[0].approval).toBe(true);
+    expect(fromWireTasks(toCamelCase<ConduitTask[]>(wire))[0].approval).toBe(true);
+
+    rerender(inspect(body[1]));
+    expect(screen.queryByRole("checkbox", { name: /Approval/ })).toBeNull();
+  });
+
   it("shows the loop condition and amber exhaustion marker on the canvas node", () => {
     const props = { id: loop.name, data: { idx: 2, name: loop.name, tool: loop.tool, task: loop.task, description: loop.description, repeat: 4, until: loop.until, onExhaust: "complete" }, selected: false } as unknown as React.ComponentProps<typeof TaskNode>;
     render(<ReactFlowProvider><TaskNode {...props} /></ReactFlowProvider>);

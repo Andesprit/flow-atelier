@@ -148,3 +148,38 @@ async def test_agent_questions_wait_for_a_nonempty_answer_and_are_withdrawn_on_c
     assert inputs.pending() == []
     with pytest.raises(KeyError):
         inputs.answer("20261122_abcd_demo", request.request_id, InputAnswer(answer="late"))
+
+
+@pytest.mark.parametrize(("answer", "status"), [("yes", "completed"), ("no", "failed"), ("", "failed")])
+def test_interactive_launch_continues_past_an_approval_only_on_yes(tmp_path: Path, answer, status):
+    server = Atelier(base_dir=tmp_path / "server" / ".atelier")
+    project = tmp_path / "work"
+    recipe = project / ".atelier/conduits/gate/conduit.yaml"
+    recipe.parent.mkdir(parents=True)
+    recipe.write_text(
+        "name: gate\ndescription: test\ntasks:\n"
+        "  - name: ask\n    tool: tool:hitl\n    description: ask\n    approval: true\n"
+        "    task: Approve the release?\n    inputs: {approve: release 1.0}\n"
+        "  - name: write\n    tool: tool:bash\n    description: write\n    depends_on: [ask]\n"
+        "    task: echo shipped > result\n"
+    )
+    with TestClient(FastApiServer().create_app(server), base_url="http://localhost") as client:
+        flow_id = client.post("/mobile/runs", json={
+            "conduit_name": "gate", "run_path": str(project), "inputs": {},
+            "confirmed_folder": str(project), "interactive": True,
+        }).json()["flow_id"]
+        [request] = _wait(lambda: client.get("/mobile/inputs").json(), "the form")
+        assert request["fields"][0]["description"].startswith("release 1.0")
+        assert "y or yes approves" in request["fields"][0]["description"]
+        url = f"/mobile/runs/{flow_id}/inputs/{request['request_id']}"
+        assert client.post(url, json={"answers": {"approve": answer}}).status_code == 204
+        _wait(lambda: server.store.read_progress(flow_id).finished_at, "the run to end")
+        assert server.store.read_progress(flow_id).status.value == status
+        assert (project / "result").exists() is (status == "completed")
+        if status == "failed":
+            [failure] = client.get(f"/flows/{flow_id}/summary").json()["failures"]
+            assert failure["kind"] == "approval_rejected"
+            assert failure["reason"].startswith("approval rejected: ")
+            log = client.get(f"/flows/{flow_id}/tasks/ask/log").json()
+            assert any(line["text"].startswith("approval rejected: ")
+                       for line in log["rounds"][0]["lines"])

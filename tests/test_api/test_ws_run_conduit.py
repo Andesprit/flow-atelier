@@ -654,3 +654,40 @@ def test_ws_failed_run_streams_its_logs_before_flow_failed(env, tmp_path):
     assert entry["exit_code"] == 3
     assert "before-the-crash" in entry["stdout"]
     assert "it-broke" in entry["stderr"]
+
+
+@pytest.mark.parametrize(("answer", "ends"), [("Yes", "flow_complete"), ("no", "flow_failed")])
+def test_ws_approval_continues_only_on_yes(env, tmp_path, answer, ends):
+    """A rejected approval ends the run before its dependents, and says so.
+
+    :param env: env fixture providing (atelier, app).
+    :param tmp_path: pytest temp directory fixture.
+    :param answer: what the person types.
+    :param ends: the envelope that ends the run.
+    """
+    atelier, app = env
+    recipe = atelier.store.global_dir / "conduits" / "gated" / "conduit.yaml"
+    recipe.parent.mkdir(parents=True)
+    recipe.write_text(
+        "name: gated\ndescription: g\ntasks:\n"
+        "  - name: approve\n    description: a\n    tool: tool:hitl\n    approval: true\n"
+        "    task: Ship it?\n    inputs: {ok: release 1.0}\n"
+        "  - name: ship\n    description: s\n    tool: tool:bash\n"
+        "    task: echo shipped > result\n    depends_on: [approve]\n"
+    )
+    with TestClient(app, base_url="http://127.0.0.1", headers={"host": "127.0.0.1"}) as client:
+        with client.websocket_connect("/ws/run-conduit") as ws:
+            ws.send_text(json.dumps({
+                "type": "run", "conduit_name": "gated", "inputs": {}, "run_path": str(tmp_path),
+            }))
+            flow_id = _drain_until(ws, lambda e: e["type"] == "hitl_request")[-1]["flow_id"]
+            ws.send_text(json.dumps({
+                "type": "hitl_answer", "flow_id": flow_id, "answers": {"ok": answer},
+            }))
+            end = _drain_until(
+                ws, lambda e: e["type"] in ("flow_complete", "flow_failed")
+            )[-1]
+    assert end["type"] == ends
+    assert (tmp_path / "result").exists() is (ends == "flow_complete")
+    if ends == "flow_failed":
+        assert end["error"] == "task 'approve' failed: approval rejected: answered 'no'"

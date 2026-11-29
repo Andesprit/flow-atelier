@@ -88,6 +88,7 @@ from flow_atelier.services.executor.base import (
     check_delegation_depth,
 )
 from flow_atelier.services.executor.bash import to_bash_path
+from flow_atelier.services.executor.hitl import ApprovalRejected
 from flow_atelier.services.executor.prompt_sink import AskQuestion
 from flow_atelier.services.store.base import StoreBase
 
@@ -648,6 +649,7 @@ class Engine:
         :raises ConduitCycleError: nested conduits form a cycle or exceed depth
         :raises DelegationLimitError: this process is inside too many other runs
         :raises ValueError: required inputs are missing
+        :raises ApprovalRejected: a person did not approve a step
         :raises Exception: first task failure propagates after fail-fast cancel
         """
         with contextlib.ExitStack() as locks:
@@ -1307,6 +1309,7 @@ class Engine:
                             # attempt, should it fail for good, as a try.
                             countable = not is_hitl
                             nested = None
+                            rejected = False
                             try:
                                 # Grace margin: executors that self-enforce
                                 # ctx.timeout (bash, harness) return a graceful
@@ -1328,6 +1331,7 @@ class Engine:
                                     stderr=f"engine timeout after {effective_timeout}s",
                                 )
                             except Exception as exc:  # noqa: BLE001
+                                rejected = isinstance(exc, ApprovalRejected)
                                 nested = (
                                     latest_nested_failure(
                                         self.store, flow_id, t.name, since=started
@@ -1340,7 +1344,7 @@ class Engine:
                                 # is a recipe error, and a tool:hitl step in
                                 # it is a human's answer: neither is a try.
                                 if t.tool == ToolType.conduit and (
-                                    nested is None or nested.hitl
+                                    nested is None or nested.hitl or rejected
                                 ):
                                     countable = False
                                 result = ExecutionResult(
@@ -1348,6 +1352,7 @@ class Engine:
                                     stdout=nested.output if nested else "",
                                     stderr=(
                                         nested.summary if nested else
+                                        str(exc) if rejected else
                                         f"{type(exc).__name__}: {exc}"
                                     ),
                                     child_flow_id=nested.flow_id if nested else None,
@@ -1391,6 +1396,8 @@ class Engine:
                             if nested is not None and nested.hitl:
                                 # So a loop that calls this run sees it too.
                                 attempt_extra = {**attempt_extra, "hitl_failed": True}
+                            if rejected:
+                                attempt_extra = {**attempt_extra, "approval_rejected": True}
                             await self.store.append_log(
                                 flow_id,
                                 LogEntry(
@@ -1458,23 +1465,24 @@ class Engine:
                                 )
                                 continue
                             emit_event(t, iteration, result, duration)
-                            if attempt < max_attempts:
+                            # A rejected approval is an answer: retrying the
+                            # call around it would only ask again.
+                            if attempt < max_attempts and not rejected:
                                 await asyncio.sleep(t.retry_backoff)
                                 continue
                             if failed_try:
                                 break
-                            reason = (
-                                f"exit={result.exit_code} "
-                                f"stderr={result.stderr.strip()[:200]}"
-                            )
+                            reason = result.stderr.strip()[:200]
+                            if not rejected:
+                                reason = f"exit={result.exit_code} stderr={reason}"
                             if result.usage_limit is not None and not ancestor_conduits:
                                 reason = _usage_limit_reason(result, limit_waited)
                             mark_failed(t.name, reason)
                             if not failed:
                                 failed = True
-                                failure_error = RuntimeError(
-                                    f"task {t.name!r} failed: {reason}"
-                                )
+                                failure_error = (
+                                    ApprovalRejected if rejected else RuntimeError
+                                )(f"task {t.name!r} failed: {reason}")
                             return
                         previous_output = last_output
                         last_output = _try_text(result, iteration, t.repeat)

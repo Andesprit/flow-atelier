@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from typing import Any
 
 import yaml
 
@@ -14,6 +15,50 @@ from flow_atelier.services.executor.base import ExecutorBase, FlowContext
 # so nothing else serializes two ready HITL tasks. There is exactly one stdin;
 # this process-wide lock keeps at most one prompt session owning the terminal.
 _STDIN_LOCK = asyncio.Lock()
+
+
+class ApprovalRejected(RuntimeError):
+    """A person did not approve a ``tool:hitl`` task with ``approval: true``.
+
+    Raised for the gate itself and for each run it ends, so a caller can tell
+    a "no" from a crash.
+    """
+
+
+def gate_questions(task: TaskDefinition) -> dict[str, Any]:
+    """Return what a gate asks, saying so when only a yes continues.
+
+    :param task: the ``tool:hitl`` task.
+    :returns: input name to description, as every client shows it.
+    """
+    if not task.approval:
+        return task.inputs
+    return {
+        name: f"{description} [y or yes approves, anything else rejects]"
+        for name, description in task.inputs.items()
+    }
+
+
+def gate_answers(task: TaskDefinition, answers: dict[str, Any]) -> dict[str, Any]:
+    """Return the answers a gate saves, the one place that decides an approval.
+
+    A value gate takes any answer. An approval takes ``y`` or ``yes`` and saves
+    ``yes``, so a condition on its output never depends on the spelling. A
+    rejected answer is not saved: a resume asks again and cannot read it back.
+
+    :param task: the ``tool:hitl`` task.
+    :param answers: what the person answered, by input name.
+    :returns: the answers to save.
+    :raises ApprovalRejected: the approval was not given.
+    """
+    if not task.approval:
+        return answers
+    name = next(iter(task.inputs))
+    answer = str(answers.get(name) or "").strip()
+    if answer.lower() not in ("y", "yes"):
+        said = f"answered {answer!r}" if answer else "no answer"
+        raise ApprovalRejected(f"approval rejected: {said}")
+    return {name: "yes"}
 
 
 class HitlExecutor(ExecutorBase):
@@ -39,6 +84,7 @@ class HitlExecutor(ExecutorBase):
         :param context: runtime :class:`FlowContext`; inputs are written to
             ``input.yaml`` and appended to ``context.inputs``
         :returns: :class:`ExecutionResult` with a YAML dump of the collected map
+        :raises ApprovalRejected: the task is an approval and the answer is no yes
         """
         collected: dict[str, str] = {}
         preamble_lines: list[str] = []
@@ -55,11 +101,14 @@ class HitlExecutor(ExecutorBase):
 
         async with _STDIN_LOCK:
             print(preamble_text, file=sys.stdout, flush=True)
-            for name, description in task.inputs.items():
+            for name, description in gate_questions(task).items():
                 prompt = f"  {name} ({description}): "
                 try:
+                    if sys.stdin is None:  # started with stdin closed
+                        raise EOFError
                     response = await multiline_input(prompt, hint=SUBMIT_HINT)
                 except EOFError:
+                    gate_answers(task, {})
                     # Input stream ran dry (e.g. a scripted run that didn't
                     # supply enough answers). Mirror the harness's friendly
                     # report instead of dying with a bare EOFError traceback.
@@ -74,6 +123,7 @@ class HitlExecutor(ExecutorBase):
                 # terminal session instead of two prompts smashed together.
                 if not sys.stdin.isatty():
                     print(response, file=sys.stdout, flush=True)
+                response = gate_answers(task, {name: response})[name]
                 collected[name] = response
                 context.store.append_input(context.flow_id, name, response)
                 context.inputs[name] = response

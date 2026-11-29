@@ -126,8 +126,9 @@ class TaskReport(BaseModel):
     #: ``before_prompt`` any other agent failure its log proves came before a
     #: prompt was sent, ``timeout`` the executor recorded its own time limit,
     #: ``unclear_stage``
-    #: a harness task that saved nothing to place its failure by, ``task`` the
-    #: work ran and returned nonzero.
+    #: a harness task that saved nothing to place its failure by,
+    #: ``approval_rejected`` a person did not approve it, ``task`` the work ran
+    #: and returned nonzero.
     kind: str | None = None
     excerpt: Excerpt | None = None
     #: the task's own Git worktree when the run gave it one (``--worktree``):
@@ -443,8 +444,10 @@ def _failure_kind(report: TaskReport, last: LogEntry | None) -> str:
     :param report: the task report so far, for its attribution and exit code.
     :param last: the task's last log entry, when it has one.
     :returns: ``timeout``, ``agent_session``, ``agent_auth``, ``before_prompt``,
-        ``unclear_stage`` or ``task``.
+        ``unclear_stage``, ``approval_rejected`` or ``task``.
     """
+    if last is not None and last.extra.get("approval_rejected"):
+        return "approval_rejected"
     # stderr and the saved reason only: those are where an executor and a
     # harness explain themselves. A task's own output can discuss a login
     # without that being what happened to it.

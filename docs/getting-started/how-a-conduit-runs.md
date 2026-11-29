@@ -14,7 +14,7 @@ You write a conduit YAML file and put it in
     | Tool                  | What it runs                                                         |
     | --------------------- | -------------------------------------------------------------------- |
     | `tool:bash`           | a shell command                                                      |
-    | `tool:hitl`           | prompts a human on the terminal for one or more named answers        |
+    | `tool:hitl`           | asks a human for named answers, or for approval to continue          |
     | `tool:conduit`        | another conduit, as a nested run                                     |
     | `harness:claude-code` | Claude Code (via the [ACP](https://agentclientprotocol.com) adapter) |
     | `harness:codex`       | OpenAI Codex (via the ACP adapter)                                   |

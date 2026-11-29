@@ -1,13 +1,14 @@
 """HitlExecutor tests."""
 import asyncio
 import builtins
+import io
 
 import pytest
 import yaml
 
 from flow_atelier.schemas.conduit import TaskDefinition, ToolType
 from flow_atelier.services.executor.base import FlowContext
-from flow_atelier.services.executor.hitl import HitlExecutor
+from flow_atelier.services.executor.hitl import ApprovalRejected, HitlExecutor
 from flow_atelier.services.store.filesystem import FilesystemStore
 
 
@@ -196,3 +197,65 @@ async def test_concurrent_hitl_prompts_do_not_interleave(store, monkeypatch):
     boundary = next(i for i, e in enumerate(events) if not e.startswith(first_tag))
     assert all(e.startswith(first_tag) for e in events[:boundary])
     assert all(not e.startswith(first_tag) for e in events[boundary:])
+
+
+def _approval() -> TaskDefinition:
+    """Build a HITL TaskDefinition that asks for an approval."""
+    return TaskDefinition(
+        name="approve", description="d", task="Ship it?", tool=ToolType.hitl,
+        approval=True, inputs={"ok": "deploy to production"},
+    )
+
+
+@pytest.mark.parametrize("answer", ["y", "Y", "yes", "YES", "  Yes \t"])
+async def test_approval_accepts_only_y_or_yes(store, monkeypatch, answer):
+    """Case and surrounding spaces do not matter, and the saved answer is ``yes``.
+
+    :param store: filesystem store fixture.
+    :param monkeypatch: pytest monkeypatch fixture.
+    :param answer: what the person types.
+    """
+    ctx = FlowContext(flow_id=store.create_flow("hello", {}), store=store, inputs={})
+    prompts: list[str] = []
+
+    def respond(prompt=""):
+        """Record the prompt and give the scripted answer."""
+        prompts.append(prompt)
+        return answer
+
+    monkeypatch.setattr(builtins, "input", respond)
+    result = await HitlExecutor().execute(_approval(), "Ship it?", ctx)
+    assert (result.exit_code, result.output) == (0, "ok: 'yes'")
+    assert ctx.inputs == store.read_input(ctx.flow_id) == {"ok": "yes"}
+    assert "deploy to production" in prompts[0] and "y or yes approves" in prompts[0]
+
+
+@pytest.mark.parametrize("answer", [
+    "no", "n", "", "   ", "yes please", "yep", "ok", "true", "1", "yesyes", "y\nno",
+])
+async def test_approval_rejects_everything_else(store, monkeypatch, answer):
+    """A rejected answer is not saved, so a resume cannot read it back.
+
+    :param store: filesystem store fixture.
+    :param monkeypatch: pytest monkeypatch fixture.
+    :param answer: what the person types.
+    """
+    ctx = FlowContext(flow_id=store.create_flow("hello", {}), store=store, inputs={})
+    monkeypatch.setattr(builtins, "input", lambda prompt="": answer)
+    with pytest.raises(ApprovalRejected, match="^approval rejected: "):
+        await HitlExecutor().execute(_approval(), "Ship it?", ctx)
+    assert ctx.inputs == store.read_input(ctx.flow_id) == {}
+
+
+@pytest.mark.parametrize("stdin", ["empty", "missing"])
+async def test_approval_rejects_without_an_input_stream(store, monkeypatch, stdin):
+    """Closed stdin is a rejection too, never a crash and never a yes.
+
+    :param store: filesystem store fixture.
+    :param monkeypatch: pytest monkeypatch fixture.
+    :param stdin: an ended stream, or no stream at all (``atelier run <&-``).
+    """
+    ctx = FlowContext(flow_id=store.create_flow("hello", {}), store=store, inputs={})
+    monkeypatch.setattr("sys.stdin", io.StringIO("") if stdin == "empty" else None)
+    with pytest.raises(ApprovalRejected, match="^approval rejected: no answer$"):
+        await HitlExecutor().execute(_approval(), "Ship it?", ctx)

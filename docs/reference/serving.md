@@ -85,7 +85,9 @@ Each request has a `kind` of `form` (a `tool:hitl` step, with its `fields`)
 or `question` (an agent's question, in `prompt`). `flow_id` is the run as
 `GET /flows` lists it; `sub_flow_id` names a nested conduit's run when that
 is where the question came from. An answer to a request that is no longer
-waiting returns 404, and a form answer without every field returns 422.
+waiting returns 404, and a form answer without every field returns 422. A gate
+with `approval: true` fails the run on any answer but `y` or `yes`, here and
+over the WebSocket; its question says so.
 Waiting requests live in the server's memory, so they end with their run.
 
 See the [HTTP API reference](http-api.md) for the endpoint definitions and [Dashboard and run pages](../guides/dashboard.md) for the live run view.

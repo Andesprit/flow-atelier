@@ -71,6 +71,10 @@ _KIND_TEXT = {
         "place this failure: whether the session ever opened, or the work began "
         "and was cut off, cannot be settled from here"
     ),
+    "approval_rejected": (
+        "a person did not approve this step, so nothing that depends on it ran. "
+        "Nothing crashed, and a resume asks again"
+    ),
 }
 
 # Whether a cut-off task executed. Only its own saved records can say; where

@@ -45,6 +45,8 @@ class PlannedTask:
     # What an agent task may do without asking: ``full``, ``edits`` or
     # ``read-only``. ``None`` for a task that runs no agent.
     permissions: str | None = None
+    # A ``tool:hitl`` step that only a yes passes.
+    approval: bool = False
     plain_edges: list[PlannedEdge] = field(default_factory=list)
     conditional_edges: list[PlannedEdge] = field(default_factory=list)
     is_loop: bool = False
@@ -249,6 +251,7 @@ def build_plan(
                 if t.tool.startswith("harness:")
                 else None
             ),
+            approval=t.approval,
             plain_edges=plain_edges,
             conditional_edges=conditional_edges,
             is_loop=t.repeat > 1,

@@ -165,7 +165,7 @@ def _approval_gate_warnings(conduit: Conduit) -> list[str]:
     is yes, no or empty, so a plain dependency on it does not wait for an
     approval. Only gates that read like approvals (their name or one of
     their inputs mentions approve or confirm) are judged, so a gate that only
-    collects values stays quiet.
+    collects values stays quiet, and so does one that sets ``approval``.
 
     :param conduit: the conduit to scan, inline loop bodies included.
     :returns: one warning per dependent task and gate, in task order.
@@ -175,9 +175,10 @@ def _approval_gate_warnings(conduit: Conduit) -> list[str]:
         (f"{t.name}.", t.tasks) for t in conduit.tasks if t.tasks is not None
     ]:
         gates = {
-            t.name: next(iter(t.inputs), "answer")
+            t.name: "" if len(t.inputs) == 1 else " and leave it only the yes/no input"
             for t in tasks
             if t.tool == ToolType.hitl
+            and not t.approval
             and _APPROVAL_WORDS.search(
                 " ".join([t.name, *t.inputs, *map(str, t.inputs.values())])
             )
@@ -189,8 +190,8 @@ def _approval_gate_warnings(conduit: Conduit) -> list[str]:
                     warnings.append(
                         f"{prefix}{step.name}: runs after the human gate "
                         f"{parsed.task} whatever the answer, even 'no' or empty; "
-                        f"to run it only on approval, depend on "
-                        f"\"{parsed.task}.output.match({gates[parsed.task]}: 'yes')\""
+                        f"to stop the run unless a person answers yes, set "
+                        f"approval: true on {parsed.task}{gates[parsed.task]}"
                     )
     return warnings
 

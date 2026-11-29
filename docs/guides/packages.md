@@ -91,8 +91,8 @@ atelier run idea-to-product --input-file idea=/path/to/prd.md --input 'test_comm
 
 Codex drafts a spec with observable acceptance criteria and a test command.
 An explicit `test_command` overrides the proposal. Review the spec and the
-effective command, then type `APPROVE` to allow edits and test execution.
-Declining ends the run. In a new project, the builder creates the test entry
+effective command, then answer `yes` to allow edits and test execution.
+Any other answer ends the run. In a new project, the builder creates the test entry
 point named in the approved spec.
 
 Each of the three allowed attempts runs Claude Code as builder. A passing

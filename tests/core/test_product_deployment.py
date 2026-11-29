@@ -119,7 +119,7 @@ async def test_cloud_target_approval_and_source_binding(
         answers.append(prompt)
         assert not calls
         if len(answers) == 1:
-            return "APPROVE"
+            return "yes"
         if answer == "changed after approval":
             (target / "app.py").write_text("other source")
             return "DEPLOY"

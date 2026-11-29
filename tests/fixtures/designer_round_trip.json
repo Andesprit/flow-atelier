@@ -1,0 +1,192 @@
+{
+  "name": "every_field",
+  "description": "Uses every task field",
+  "timeout": 900,
+  "max_concurrency": 2,
+  "inputs": {
+    "goal": {
+      "description": "what to build",
+      "default": "a \"small\" fix"
+    },
+    "snake_case": {
+      "description": "no default",
+      "default": null
+    }
+  },
+  "tasks": [
+    {
+      "name": "plan",
+      "description": "plan it",
+      "task": "Plan {{inputs.goal}}",
+      "tool": "harness:claude-code:opus:high",
+      "depends_on": [],
+      "repeat": 1,
+      "until": null,
+      "while": null,
+      "on_exhaust": "complete",
+      "on_failed_try": "retry",
+      "stagnation_limit": null,
+      "retries": 2,
+      "retry_backoff": 1.5,
+      "timeout": 120,
+      "interactive": true,
+      "session": "main",
+      "permissions": "read-only",
+      "deny_cloud_config": true,
+      "different_harness_from": null,
+      "inputs": {},
+      "tasks": null
+    },
+    {
+      "name": "review",
+      "description": "review it",
+      "task": "Review {{plan.output}}",
+      "tool": "harness:codex",
+      "depends_on": [
+        "plan.output.match('READY|GO')"
+      ],
+      "repeat": 1,
+      "until": null,
+      "while": null,
+      "on_exhaust": "complete",
+      "on_failed_try": "retry",
+      "stagnation_limit": null,
+      "retries": 0,
+      "retry_backoff": 0.0,
+      "timeout": null,
+      "interactive": false,
+      "session": null,
+      "permissions": "edits",
+      "deny_cloud_config": false,
+      "different_harness_from": "plan",
+      "inputs": {},
+      "tasks": null
+    },
+    {
+      "name": "fix",
+      "description": "fix until green",
+      "task": "~inline~every_field~fix",
+      "tool": "tool:conduit",
+      "depends_on": [
+        "plan",
+        "review.output.not_match(APPROVED)"
+      ],
+      "repeat": 4,
+      "until": "output.match(TESTS PASSED)",
+      "while": null,
+      "on_exhaust": "fail",
+      "on_failed_try": "fail",
+      "stagnation_limit": 3,
+      "retries": 0,
+      "retry_backoff": 0.0,
+      "timeout": null,
+      "interactive": false,
+      "session": null,
+      "permissions": null,
+      "deny_cloud_config": false,
+      "different_harness_from": null,
+      "inputs": {
+        "snake_case": "{{inputs.snake_case}}",
+        "options": {
+          "maxRetries": 3,
+          "keep_this": [
+            1,
+            true,
+            {
+              "innerKey": "x"
+            }
+          ]
+        }
+      },
+      "tasks": [
+        {
+          "name": "edit",
+          "description": "edit the code",
+          "task": "Fix {{inputs.snake_case}}",
+          "tool": "harness:claude-code",
+          "depends_on": [],
+          "repeat": 1,
+          "until": null,
+          "while": null,
+          "on_exhaust": "complete",
+          "on_failed_try": "retry",
+          "stagnation_limit": null,
+          "retries": 1,
+          "retry_backoff": 0.0,
+          "timeout": null,
+          "interactive": false,
+          "session": null,
+          "permissions": "full",
+          "deny_cloud_config": false,
+          "different_harness_from": null,
+          "inputs": {},
+          "tasks": null
+        },
+        {
+          "name": "wait",
+          "description": "wait for the port",
+          "task": "curl \"$INPUT_SNAKE_CASE\"",
+          "tool": "tool:bash",
+          "depends_on": [
+            "edit"
+          ],
+          "repeat": 3,
+          "until": null,
+          "while": "output.match(refused)",
+          "on_exhaust": "complete",
+          "on_failed_try": "fail",
+          "stagnation_limit": null,
+          "retries": 0,
+          "retry_backoff": 0.0,
+          "timeout": null,
+          "interactive": false,
+          "session": null,
+          "permissions": null,
+          "deny_cloud_config": false,
+          "different_harness_from": null,
+          "inputs": {},
+          "tasks": null
+        }
+      ]
+    },
+    {
+      "name": "ask",
+      "description": "ask a person",
+      "task": "Ship it?",
+      "tool": "tool:hitl",
+      "depends_on": [
+        "fix"
+      ],
+      "repeat": 1,
+      "until": null,
+      "while": null,
+      "on_exhaust": "complete",
+      "on_failed_try": "retry",
+      "stagnation_limit": null,
+      "retries": 0,
+      "retry_backoff": 0.0,
+      "timeout": null,
+      "interactive": false,
+      "session": null,
+      "permissions": null,
+      "deny_cloud_config": false,
+      "different_harness_from": null,
+      "inputs": {
+        "approve": "yes or no",
+        "whyNot": "a reason"
+      },
+      "tasks": null
+    }
+  ],
+  "interaction": {
+    "questions": "hybrid",
+    "permissions": "hybrid",
+    "supervisor": {
+      "tool": "harness:codex",
+      "instructions": "Be brief",
+      "max_replies": 4,
+      "timeout": 60,
+      "max_context_chars": 1000
+    }
+  }
+}

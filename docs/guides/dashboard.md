@@ -2,7 +2,9 @@
 
 Start the dashboard with `atelier serve` and open the address it prints. Use
 `--no-scheduler` when you only want the dashboard and API. In the Designer,
-open a conduit to edit its tasks and dependencies.
+open a conduit to edit its tasks and dependencies. An agent task has a
+`permissions` choice, and a loop with a stop condition can fail at its first
+failed try. Saving keeps the fields the Designer has no control for.
 
 ![Flow Atelier Designer](../img/designer.jpg)
 

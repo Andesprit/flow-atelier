@@ -51,6 +51,12 @@ export interface ConduitTask {
   until?: string | null;
   while?: string | null;
   onExhaust?: "complete" | "fail";
+  onFailedTry?: "retry" | "fail";
+  stagnationLimit?: number | null;
+  retries?: number;
+  retryBackoff?: number;
+  timeout?: number | null;
+  session?: string | null;
   inputs?: Record<string, string>;
   /** Inline body of a tool:conduit task. */
   tasks?: ConduitTask[] | null;

@@ -7,16 +7,28 @@ in YAML. Each run keeps its inputs, task results and logs on your machine.
 
 [Documentation](https://flow-atelier.andesprit.com/docs/)
 
-## First run
+## See it work
 
-In your project directory on macOS (Apple Silicon) or Linux (x86_64), install
-Atelier and add it to the current shell. Windows and Python installs are in the
+On macOS (Apple Silicon) or Linux (x86_64), install Atelier and add it to the
+current shell. Windows and Python installs are in the
 [install guide](https://flow-atelier.andesprit.com/docs/getting-started/install/).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Andesprit/flow-atelier/main/install.sh | bash
 export PATH="$HOME/.atelier/bin:$PATH"
 ```
+
+```bash
+atelier demo --open
+```
+
+A test fails, a loop fixes the code until it passes, and two reviews run at once.
+The loop, the test and the parallel reviews are real. The agents are simulated
+shell scripts, so the demo needs no AI account. It works in `~/.atelier/demo`.
+
+![The demo's run page with each task's result](https://raw.githubusercontent.com/Andesprit/flow-atelier/main/docs/img/run.jpg)
+
+## Use it in your project
 
 ```bash
 atelier init
@@ -26,7 +38,18 @@ atelier run hello --input name=world
 Look for `hello world` and the final `flow_id:` line. This step uses Bash and
 needs no AI account. A **conduit** is the saved recipe. A **flow** is one run.
 
-## Try an agent
+With Claude Code or Codex installed, `init` also wrote `explain`. The agent reads
+the project, without changing it, and writes a brief for a newcomer. Agent steps
+need Node.js. Check that the agent can start, then watch the run in your browser.
+
+```bash
+atelier check explain --probe && atelier run explain --open
+```
+
+`pair` is the other starter: one agent proposes a change and another reviews it.
+Upgrading from 0.14? Read the [upgrade notes](https://flow-atelier.andesprit.com/docs/upgrading/).
+
+## Ask one agent
 
 For a single assignment, start with one agent. In a Git project with Codex
 and its code-review skill installed, ask for a result you can check.
@@ -35,22 +58,10 @@ and its code-review skill installed, ask for a result you can check.
 atelier ask "Use your code-review skill on the last commit. Give one regression with file, line and a way to reproduce it, or say no finding." --path . --harness codex --permissions read-only
 ```
 
-If `init` found Claude Code or Codex, it also created the read-only `pair`
-starter for proposals with review. When upgrading from 0.14.1, run
-`atelier init` again to update stock `pair` and `explain` starters. If Atelier
-warns that an edited starter has writable agent tasks, add or set
-`permissions: read-only` on every agent task in that file before running it.
-In one terminal, open the dashboard for this project.
+Open the dashboard to see every run.
 
 ```bash
 atelier serve --no-scheduler
-```
-
-In a second terminal in the same directory, check the agents can start, then
-ask for a proposal. Follow the run-page link to see the draft, review and revision.
-
-```bash
-atelier check pair --probe && atelier run pair
 ```
 
 ## Choose the smallest workflow

@@ -1,7 +1,7 @@
 [project]
 name = "flow-atelier"
 version = "0.15.0"
-description = "CLI tool and async workflow engine for running reproducible DAG workflows (conduits)."
+description = "CLI tool and async workflow engine for running repeatable DAG workflows (conduits)."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "licenses/frontend/*.txt"]

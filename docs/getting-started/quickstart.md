@@ -3,6 +3,14 @@
 See a run first. `atelier demo --open` needs no AI login. Its agents are
 simulated shell scripts, but the loop, the failing test and the parallel reviews
 are real. It works in `~/.atelier/demo`, not in your project.
+Each `atelier demo` rewrites its own recipe. To edit the recipe, copy it into
+your project and run the copy:
+
+```bash
+mkdir -p .atelier/conduits
+cp -R ~/.atelier/demo/.atelier/conduits/demo .atelier/conduits/
+atelier run demo
+```
 
 ![The demo's run page with each task's result](../img/run.jpg)
 

@@ -200,14 +200,20 @@ def test_readme_agent_and_shell_examples(guide_env, tmp_path):
     env["ATELIER_CLAUDE_LAUNCH_CMD"] = env["ATELIER_CODEX_LAUNCH_CMD"] = _launch(
         "No finding. [ATELIER_DONE]"
     )
-    _install, hello, ask, _serve, pair = _BASH_BLOCK.findall((_REPO_ROOT / "README.md").read_text())
+    readme = (_REPO_ROOT / "README.md").read_text()
+    _install, demo, hello, explain, ask, _serve = _BASH_BLOCK.findall(readme)
+    assert demo == "atelier demo --open\n"
+    assert explain.endswith("atelier run explain --open\n")
     first_ask, = _BASH_BLOCK.findall(_GUIDE.read_text().split("### Call from a script")[0])
     assert ask == first_ask
-    run = run_script("set -eu\n" + hello + ask + pair, tmp_path / "start.sh", tmp_path, env, 120)
+    # Without --open: no test may start a viewer or a browser.
+    script = "set -eu\n" + (demo + hello + explain + ask).replace(" --open", "")
+    run = run_script(script, tmp_path / "start.sh", tmp_path, env, 120)
     assert run.returncode == 0, run.stdout + run.stderr
+    assert "TESTS PASSED" in run.stdout
     assert "hello world" in run.stdout
     store = FilesystemStore(tmp_path / ".atelier", env["ATELIER_GLOBAL_ATELIER_DIR"])
-    for name in ("hello", "ask", "pair"):
+    for name in ("hello", "explain", "ask"):
         flow_id, = store.list_flows(name)
         assert store.read_progress(flow_id).status.value == "completed"
 

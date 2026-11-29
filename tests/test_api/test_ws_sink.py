@@ -4,8 +4,10 @@ from __future__ import annotations
 import asyncio
 
 from flow_atelier.modules.engine import _current_task_ctx
+from flow_atelier.schemas.api import InputAnswer
 from flow_atelier.schemas.log import IntermediateStep, StepKind
-from flow_atelier.services.api.ws_manager import WebSocketBroker
+from flow_atelier.services.api.run_inputs import RunInputs
+from flow_atelier.services.api.ws_manager import LiveRun, WebSocketBroker
 from flow_atelier.services.api.ws_sink import WsPromptSink
 
 
@@ -14,7 +16,7 @@ async def test_display_step_sends_step_envelope() -> None:
     sent: list[dict] = []
 
     class FakeBroker:
-        async def send(self, payload: dict) -> None:
+        def send(self, payload: dict) -> None:
             sent.append(payload)
 
     broker = FakeBroker()
@@ -41,7 +43,7 @@ async def test_display_step_reads_current_task_from_contextvar() -> None:
     sent: list[dict] = []
 
     class FakeBroker:
-        async def send(self, payload: dict) -> None:
+        def send(self, payload: dict) -> None:
             sent.append(payload)
 
     broker = FakeBroker()
@@ -63,7 +65,7 @@ async def test_display_step_reads_current_task_from_contextvar() -> None:
 async def test_display_streams_an_agent_message_envelope() -> None:
     """display should forward agent prose chunks as agent_message."""
     sent: list[dict] = []
-    broker = WebSocketBroker(send=_recorder(sent))
+    broker = _broker(sent)
     sink = WsPromptSink(broker=broker, flow_id="flow-123")
 
     token = _current_task_ctx.set("ask")
@@ -81,7 +83,7 @@ async def test_display_streams_an_agent_message_envelope() -> None:
 async def test_request_input_emits_request_and_awaits_the_answer() -> None:
     """request_input should emit agent_input_request and return the answer."""
     sent: list[dict] = []
-    broker = WebSocketBroker(send=_recorder(sent))
+    broker = _broker(sent)
     sink = WsPromptSink(broker=broker, flow_id="flow-123")
 
     token = _current_task_ctx.set("ask")
@@ -101,18 +103,14 @@ async def test_request_input_emits_request_and_awaits_the_answer() -> None:
         assert request["request_id"]
         assert not pending.done()
 
-        await broker.deliver_agent_input_answer(
-            "flow-123", request["request_id"], "blue"
-        )
+        broker.answer("flow-123", request["request_id"], InputAnswer(answer="blue"))
         assert await pending == "blue"
     finally:
         _current_task_ctx.reset(token)
 
     # Answered requests are cleaned up: the same id cannot be reused.
     try:
-        await broker.deliver_agent_input_answer(
-            "flow-123", request["request_id"], "again"
-        )
+        broker.answer("flow-123", request["request_id"], InputAnswer(answer="again"))
     except KeyError:
         pass
     else:  # pragma: no cover - only reached on a regression
@@ -122,7 +120,7 @@ async def test_request_input_emits_request_and_awaits_the_answer() -> None:
 async def test_request_input_cleans_up_when_cancelled() -> None:
     """A cancelled turn must not leave the request answerable."""
     sent: list[dict] = []
-    broker = WebSocketBroker(send=_recorder(sent))
+    broker = _broker(sent)
     sink = WsPromptSink(broker=broker, flow_id="flow-123")
 
     pending = asyncio.create_task(sink.request_input("your reply:"))
@@ -138,22 +136,17 @@ async def test_request_input_cleans_up_when_cancelled() -> None:
         pass
 
     try:
-        await broker.deliver_agent_input_answer("flow-123", request_id, "late")
+        broker.answer("flow-123", request_id, InputAnswer(answer="late"))
     except KeyError:
         return
     raise AssertionError("cancelled request was still answerable")
 
 
-def _recorder(sink: list[dict]):
-    """Build an async send callable that appends payloads to ``sink``.
+def _broker(sent: list[dict]) -> WebSocketBroker:
+    """Build a broker whose live run ``flow-123`` appends envelopes to ``sent``.
 
-    :param sink: list collecting the outbound envelopes.
+    :param sent: list collecting the outbound envelopes.
     """
-    async def _send(payload: dict) -> None:
-        """Record one outbound envelope.
-
-        :param payload: envelope dict to capture.
-        """
-        sink.append(payload)
-
-    return _send
+    broker = WebSocketBroker(RunInputs())
+    broker.open_run(LiveRun("flow-123", "hello", viewers={sent.append}))
+    return broker

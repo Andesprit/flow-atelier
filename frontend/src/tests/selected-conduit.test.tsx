@@ -19,6 +19,7 @@ vi.mock("@/services/ConduitProvider", () => ({
 // The dashboard opens a socket and fetches flows and schedules on mount; none
 // of that is under test here.
 const HOOK = {
+  attach: vi.fn(),
   run: vi.fn(),
   cancel: vi.fn(),
   resume: vi.fn(),

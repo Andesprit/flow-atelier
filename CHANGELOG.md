@@ -36,6 +36,12 @@
   write now ask for `permissions: read-only`. A review step swapped to an agent
   without a read-only or asking mode stops with an error. Conduits created
   earlier keep their settings.
+- Closing or reloading the dashboard no longer stops its runs, and the browser
+  no longer asks before you leave. Use **Cancel** to stop a run. A script that
+  closed the `/ws/run-conduit` socket to stop a run must send `cancel` instead.
+  Questions from these runs are also listed by `GET /mobile/inputs`, so the
+  VS Code extension can answer them, and an incomplete `hitl_answer` is
+  refused instead of failing the step.
 - Git packages are cached per URL. Before, installing a package could return
   files from another repository with the same name. Reinstall any package whose
   repository shares its name with another one you installed.
@@ -73,3 +79,11 @@
   browser. When no server can load the run, `run --open` starts one that stops
   itself after 10 idle minutes.
 - `atelier --help` groups the commands by what they are for.
+
+### Fixed
+
+- A run started or resumed in the dashboard or on the board goes on when the
+  page closes or reloads. The next page shows it live, with the questions it is
+  waiting on, and can answer or cancel it.
+- Stopping `atelier serve` saves the runs it stopped as failed. A run started
+  from a phone or an editor was left as running and shown as crashed.

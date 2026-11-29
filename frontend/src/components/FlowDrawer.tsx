@@ -223,8 +223,7 @@ export function FlowDrawer({
                 getText={() => flowId}
                 testId="flow-drawer-copy-id"
               />
-              {/* A new tab: leaving this page closes its socket, and the
-                  server cancels every run started over that socket. */}
+              {/* A new tab, so the controls of this run stay where they are. */}
               <a
                 href={`/runs/${encodeURIComponent(flowId)}`}
                 target="_blank"

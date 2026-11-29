@@ -6,6 +6,17 @@ open a conduit to edit its tasks and dependencies.
 
 ![Flow Atelier Designer](../img/designer.jpg)
 
+## Runs outlive the page
+
+A run you start or resume in the dashboard or on the board belongs to the
+server. Close the tab, reload it or go away: the run goes on. Open the
+dashboard again and the run is there, live, with any question it is waiting on.
+You can answer it or cancel it as before. Questions wait until someone answers
+them or the run is cancelled.
+
+Stopping `atelier serve` stops its runs. They are saved as failed, so you can
+resume them.
+
 ## Run pages
 
 Every run also has a page at `/runs/<flow_id>`: a map of its tasks with the

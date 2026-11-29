@@ -31,6 +31,8 @@ from flow_atelier.services.api.base import (
     require_token,
 )
 from flow_atelier.services.api.run_inputs import RunInputs
+from flow_atelier.services.api.server_runs import ServerRuns
+from flow_atelier.services.api.ws_manager import WebSocketBroker
 from flow_atelier.services.store.events import AmbiguousFlowId, RunRecordError
 from flow_atelier.services.store.retention import daily_cleanup
 from flow_atelier.services.web_push import WebPush
@@ -200,16 +202,18 @@ class FastApiServer(ApiServerBase):
                 atelier.settings.global_atelier_dir, atelier.settings.cleanup_period_days
             )
             try:
-                async with cleanup, create_task_group() as runs:
-                    app.state.mobile_runs = runs
+                async with cleanup, create_task_group() as background:
                     app.state.launch_lock = Lock()
                     app.state.launches = {}
                     if find_spec("pywebpush") is not None:
-                        runs.start_soon(WebPush(atelier.settings.global_atelier_dir).watch, atelier)
+                        background.start_soon(
+                            WebPush(atelier.settings.global_atelier_dir).watch, atelier
+                        )
                     try:
                         yield
                     finally:
-                        runs.cancel_scope.cancel()
+                        await app.state.server_runs.stop()
+                        background.cancel_scope.cancel()
             finally:
                 for chat in list(app.state.chats.values()):
                     await chat.close()
@@ -231,6 +235,8 @@ class FastApiServer(ApiServerBase):
         app.state.local_history = set(allowed_hosts).issubset(LOOPBACK_HOSTS)
         app.state.chats = {}
         app.state.run_inputs = RunInputs()
+        app.state.server_runs = ServerRuns()
+        app.state.live_runs = WebSocketBroker(app.state.run_inputs)
         app.state.atelier = atelier
         app.state.api_token = api_token or ""
         app.state.session_key = secrets.token_hex(32).encode()

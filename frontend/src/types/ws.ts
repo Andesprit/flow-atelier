@@ -2,16 +2,27 @@ import type { LogEntry } from "./task";
 
 // ── Client → Server ─────────────────────────────────────────────────────────
 
+/** The screen a run belongs to; a page that attaches gets only its own. */
+export type RunOrigin = "dashboard" | "kanban";
+
 export interface WsRunMessage {
   type: "run";
   conduitName: string;
   inputs: Record<string, string>;
   runPath: string;
+  origin?: RunOrigin;
+}
+
+/** Ask for the runs still going, and follow them from here. */
+export interface WsAttachMessage {
+  type: "attach";
+  origin?: RunOrigin;
 }
 
 export interface WsHitlAnswerMessage {
   type: "hitl_answer";
   flowId: string;
+  requestId?: string;
   answers: Record<string, string>;
 }
 
@@ -23,6 +34,7 @@ export interface WsCancelMessage {
 export interface WsResumeMessage {
   type: "resume";
   flowId: string;
+  origin?: RunOrigin;
 }
 
 /** Next turn for an interactive harness task, correlated by requestId. */
@@ -35,6 +47,7 @@ export interface WsAgentInputAnswerMessage {
 
 export type ClientWsMessage =
   | WsRunMessage
+  | WsAttachMessage
   | WsHitlAnswerMessage
   | WsCancelMessage
   | WsResumeMessage
@@ -42,12 +55,33 @@ export type ClientWsMessage =
 
 // ── Server → Client ─────────────────────────────────────────────────────────
 
-export interface WsStartedMessage {
+/** When a replayed message was first sent; live messages happen now. */
+interface Replayable {
+  at?: string;
+}
+
+export interface WsStartedMessage extends Replayable {
   type: "started";
   flowId: string;
   parentFlowId?: string;
   parentTask?: string;
   conduitName?: string;
+}
+
+/** A run still going, and the messages that tell its story so far. */
+export interface WsLiveRun {
+  flowId: string;
+  conduitName: string;
+  runPath: string;
+  inputs: Record<string, string>;
+  startedAt: string;
+  events: ServerWsMessage[];
+}
+
+/** Every run still going from the screen that asked. */
+export interface WsAttachedMessage {
+  type: "attached";
+  runs: WsLiveRun[];
 }
 
 export interface BackendTask {
@@ -86,7 +120,7 @@ export interface WsLogMessage {
   entry: BackendLogEntry | LogEntry;
 }
 
-export interface WsTaskStatusMessage {
+export interface WsTaskStatusMessage extends Replayable {
   type: "step_status";
   flowId: string;
   step: string;
@@ -108,12 +142,13 @@ export interface WsHitlRequestInput {
 export interface WsHitlRequestMessage {
   type: "hitl_request";
   flowId: string;
+  requestId?: string;
   task?: string;
   inputs?: WsHitlRequestInput[];
 }
 
 /** One chunk of an interactive agent's prose, streamed as it speaks. */
-export interface WsAgentMessageMessage {
+export interface WsAgentMessageMessage extends Replayable {
   type: "agent_message";
   flowId: string;
   task?: string;
@@ -127,6 +162,13 @@ export interface WsAgentInputRequestMessage {
   task?: string;
   requestId: string;
   prompt: string;
+}
+
+/** The question no longer waits: answered here or elsewhere, or the turn is over. */
+export interface WsInputClosedMessage {
+  type: "input_closed";
+  flowId: string;
+  requestId: string;
 }
 
 export interface WsFlowCompleteMessage {
@@ -148,12 +190,14 @@ export interface WsErrorMessage {
 
 export type ServerWsMessage =
   | WsStartedMessage
+  | WsAttachedMessage
   | WsLogMessage
   | WsTaskStatusMessage
   | WsTaskMessage
   | WsHitlRequestMessage
   | WsAgentMessageMessage
   | WsAgentInputRequestMessage
+  | WsInputClosedMessage
   | WsFlowCompleteMessage
   | WsFlowFailedMessage
   | WsErrorMessage;

@@ -459,8 +459,9 @@ How that next message reaches flow-atelier depends on where the run
 started. On the terminal it reads one line from stdin — typed at the
 `› ` cursor, or piped in for scripted runs. Under `atelier serve` the
 same conversation travels over `/ws/run-conduit`: the agent's prose is
-streamed to the client as it is written, and the client sends the reply
-back on the same socket.
+streamed to the client as it is written, and a client sends the reply
+back. The question waits if the page closes, and the page that opens next
+shows it again.
 
 Tool permission requests are automatically approved by default. Set
 `permissions` to limit them (see [Security](../configuration/security.md)), or add a

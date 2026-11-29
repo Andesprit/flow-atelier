@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from flow_atelier.schemas.conduit import TaskDefinition, ToolType
+from flow_atelier.services.api.run_inputs import RunInputs
 from flow_atelier.services.api.ws_hitl import WsHitlExecutor
 from flow_atelier.services.executor.base import FlowContext
 from flow_atelier.services.store.filesystem import FilesystemStore
@@ -35,12 +36,9 @@ class _FakeBroker:
 
     def __init__(self, answers: dict[str, Any]) -> None:
         self.answers = answers
-        self.sent: list[dict[str, Any]] = []
+        self.inputs = RunInputs()
 
-    async def send(self, payload: dict[str, Any]) -> None:
-        self.sent.append(payload)
-
-    async def await_hitl_answer(self, flow_id, timeout=None):
+    async def ask(self, request, envelope):
         return self.answers
 
 
@@ -75,23 +73,3 @@ async def test_ws_hitl_collects_complete_answers(store):
     on_disk = yaml.safe_load((store._flow_dir(flow_id) / "input.yaml").read_text())
     assert on_disk["confirm"] == "yes"
     assert on_disk["notes"] == "all good"
-
-
-async def test_ws_hitl_missing_input_fails_loud(store):
-    """An answer set omitting a declared input fails instead of under-resolving.
-
-    :param store: filesystem store fixture.
-    """
-    flow_id = store.create_flow("hello", {})
-    ctx = FlowContext(flow_id=flow_id, store=store, inputs={})
-    broker = _FakeBroker({"confirm": "yes"})  # 'notes' omitted
-
-    result = await WsHitlExecutor(broker, flow_id).execute(
-        _task(), "I need some details:", ctx
-    )
-
-    assert result.exit_code == 1
-    assert "notes" in result.stderr
-    assert result.output == ""
-    # Nothing should have been half-persisted from the incomplete answer set.
-    assert "confirm" not in ctx.inputs

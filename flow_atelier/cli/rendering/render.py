@@ -700,6 +700,8 @@ def _render_planned_task(task: PlannedTask, console: Console, indent: str = "") 
         head.append(f"  ⇄ --agent (recipe: {task.recipe_tool})", style="cyan")
     if task.permissions:
         head.append(f"  permissions: {task.permissions}", style="dim")
+    if task.approval:
+        head.append("  approval: only yes continues", style="yellow")
     if task.isolated:
         head.append("  ⌂ --worktree (own checkout)", style="green")
     if task.is_loop and task.loop_text:

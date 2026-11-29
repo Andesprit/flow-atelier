@@ -145,6 +145,10 @@ class TaskDefinition(BaseModel):
     different_harness_from: str | None = Field(
         default=None, description="Upstream task that must use a different harness."
     )
+    approval: bool = Field(
+        default=False,
+        description="For tool:hitl: only y or yes continues, any other answer fails the run.",
+    )
     inputs: dict[str, Any] = Field(default_factory=dict)
     tasks: list[TaskDefinition] | None = None
 
@@ -280,6 +284,19 @@ class TaskDefinition(BaseModel):
         """
         if self.permissions is not None and not self.tool.startswith("harness:"):
             raise ValueError("permissions requires a harness:<name> tool")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_approval(self) -> TaskDefinition:
+        """Allow ``approval`` only where one answer decides it.
+
+        :returns: the validated ``TaskDefinition`` instance.
+        """
+        if self.approval:
+            if self.tool != ToolType.hitl:
+                raise ValueError("approval requires tool:hitl")
+            if len(self.inputs) != 1:
+                raise ValueError("approval requires exactly one input, the question to approve")
         return self
 
     @model_validator(mode="after")

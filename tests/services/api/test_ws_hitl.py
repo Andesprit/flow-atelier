@@ -1,6 +1,7 @@
 """WsHitlExecutor tests."""
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -8,7 +9,9 @@ import yaml
 
 from flow_atelier.schemas.conduit import TaskDefinition, ToolType
 from flow_atelier.services.api.ws_hitl import WsHitlExecutor
+from flow_atelier.services.api.ws_manager import WebSocketBroker
 from flow_atelier.services.executor.base import FlowContext
+from flow_atelier.services.executor.hitl import ApprovalRejected
 from flow_atelier.services.store.filesystem import FilesystemStore
 
 
@@ -95,3 +98,79 @@ async def test_ws_hitl_missing_input_fails_loud(store):
     assert result.output == ""
     # Nothing should have been half-persisted from the incomplete answer set.
     assert "confirm" not in ctx.inputs
+
+
+def _approval(name: str = "approve") -> TaskDefinition:
+    """Build a HITL TaskDefinition that asks for an approval."""
+    return TaskDefinition(
+        name=name, description="d", task="Ship it?", tool=ToolType.hitl,
+        approval=True, inputs={"ok": "deploy to production"},
+    )
+
+
+async def test_ws_approval_accepts_a_yes_and_says_only_yes_continues(store):
+    """The dashboard shows the rule in the question it already displays.
+
+    :param store: filesystem store fixture.
+    """
+    flow_id = store.create_flow("hello", {})
+    ctx = FlowContext(flow_id=flow_id, store=store, inputs={})
+    broker = _FakeBroker({"ok": " YES "})
+
+    result = await WsHitlExecutor(broker, flow_id).execute(_approval(), "Ship it?", ctx)
+
+    assert (result.exit_code, result.output) == (0, "ok: 'yes'")
+    assert ctx.inputs["ok"] == "yes"
+    [field] = broker.sent[0]["inputs"]
+    assert field["name"] == "ok"
+    assert field["description"].startswith("Ship it?\n\ndeploy to production")
+    assert "y or yes approves" in field["description"]
+
+
+@pytest.mark.parametrize("answers", [
+    {"ok": "no"}, {"ok": ""}, {}, {"ok": None}, {"ok": True}, {"other": "yes"},
+])
+async def test_ws_approval_rejects_everything_else(store, answers):
+    """Nothing is saved, so a resume cannot read the old answer back.
+
+    :param store: filesystem store fixture.
+    :param answers: the answer map a client sent.
+    """
+    flow_id = store.create_flow("hello", {})
+    ctx = FlowContext(flow_id=flow_id, store=store, inputs={})
+    with pytest.raises(ApprovalRejected, match="^approval rejected: "):
+        await WsHitlExecutor(_FakeBroker(answers), flow_id).execute(_approval(), "Ship it?", ctx)
+    assert ctx.inputs == store.read_input(flow_id) == {}
+
+
+async def test_ws_parallel_approvals_are_asked_one_at_a_time(store):
+    """An answer names no task, so a yes meant for one must not approve another.
+
+    :param store: filesystem store fixture.
+    """
+    flow_id = store.create_flow("hello", {})
+    asked: list[str] = []
+
+    async def send(payload: dict[str, Any]) -> None:
+        """Record which task asked."""
+        asked.append(payload["task"])
+
+    broker = WebSocketBroker(send=send)
+    broker.register_flow(flow_id)
+    executor = WsHitlExecutor(broker, flow_id)
+
+    def start(name: str) -> asyncio.Task:
+        """Open one approval gate."""
+        ctx = FlowContext(flow_id=flow_id, store=store, inputs={})
+        return asyncio.create_task(executor.execute(_approval(name), "Ship it?", ctx))
+
+    legal, security = start("legal"), start("security")
+    await asyncio.sleep(0.01)
+    assert asked == ["legal"]
+    await broker.deliver_hitl_answer(flow_id, {"ok": "yes"})
+    assert (await legal).exit_code == 0
+    await asyncio.sleep(0.01)
+    assert asked == ["legal", "security"] and not security.done()
+    await broker.deliver_hitl_answer(flow_id, {"ok": "no"})
+    with pytest.raises(ApprovalRejected):
+        await security

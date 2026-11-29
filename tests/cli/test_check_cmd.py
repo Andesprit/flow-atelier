@@ -384,12 +384,53 @@ def test_check_warns_when_a_step_runs_after_an_approval_gate_whatever_the_answer
     assert result.exit_code == 0, result.stdout
     assert json.loads(result.stdout)[0]["warnings"] == [
         "deploy: runs after the human gate approve whatever the answer, even 'no' or "
-        "empty; to run it only on approval, depend on "
-        "\"approve.output.match(confirm: 'yes')\"",
+        "empty; to stop the run unless a person answers yes, set approval: true on approve",
     ]
-    result = CliRunner().invoke(app, ["check", "guarded", "--json"])
-    assert result.exit_code == 0, result.stdout
-    assert "warnings" not in json.loads(result.stdout)[0]
+    _write_conduit(
+        workdir,
+        "approval",
+        "name: approval\ndescription: d\ntasks:\n" + gate + "    approval: true\n"
+        + "  - name: deploy\n    description: d\n    tool: tool:bash\n"
+        "    depends_on: [approve]\n    task: echo deploy\n",
+    )
+    for name in ("guarded", "approval"):
+        result = CliRunner().invoke(app, ["check", name, "--json"])
+        assert result.exit_code == 0, result.stdout
+        assert "warnings" not in json.loads(result.stdout)[0]
+
+
+def test_check_tells_a_gate_with_more_questions_to_ask_only_one(workdir):
+    """``approval: true`` refuses several inputs, so the advice says it first."""
+    import json
+
+    _write_conduit(
+        workdir,
+        "plain",
+        "name: plain\ndescription: d\ntasks:\n"
+        "  - name: approve\n    description: a\n    tool: tool:hitl\n"
+        "    task: ship it?\n    inputs: {confirm: Type yes, notes: a reason}\n"
+        "  - name: deploy\n    description: d\n    tool: tool:bash\n"
+        "    depends_on: [approve]\n    task: echo deploy\n",
+    )
+    result = CliRunner().invoke(app, ["check", "plain", "--json"])
+    [warning] = json.loads(result.stdout)[0]["warnings"]
+    assert warning.endswith(
+        "set approval: true on approve and leave it only the yes/no input"
+    )
+
+
+def test_check_points_at_approval_on_a_step_that_asks_nobody(workdir):
+    """The field is refused where no person answers, with the line to fix."""
+    _write_conduit(
+        workdir,
+        "wrong",
+        "name: wrong\ndescription: d\ntasks:\n"
+        "  - name: deploy\n    description: d\n    tool: tool:bash\n"
+        "    approval: true\n    task: echo deploy\n",
+    )
+    result = CliRunner().invoke(app, ["check", "wrong"])
+    assert result.exit_code == 1
+    assert "approval requires tool:hitl" in " ".join(result.stdout.split())
 
 
 def test_run_warns_that_a_plain_gate_dependency_ignores_no(workdir):

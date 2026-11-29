@@ -690,3 +690,36 @@ async def test_a_full_definition_still_round_trips_through_create_and_patch(clie
     )
     assert patched.status_code == 200, patched.text
     assert patched.json()["tasks"][0]["while"] == "output.match(again)"
+
+
+async def test_approval_survives_create_read_list_and_update(client):
+    """The designer saves what it read, so no route may drop the field.
+
+    :param client: httpx client fixture.
+    """
+    gate = {
+        "name": "approve", "description": "d", "task": "Ship it?", "tool": "tool:hitl",
+        "approval": True, "inputs": {"ok": "Ship it?"}, "depends_on": [],
+    }
+    body = {"name": "work", "description": "d", "task": "~inline~gated~work",
+            "tool": "tool:conduit", "depends_on": [], "tasks": [gate]}
+    created = await client.post("/conduits", json={**_payload("gated"), "tasks": [gate, body]})
+    assert created.status_code == 201, created.text
+
+    def approvals(conduit):
+        """Read the field back from the gate and from its inline twin."""
+        return [conduit["tasks"][0]["approval"], conduit["tasks"][1]["tasks"][0]["approval"]]
+
+    assert approvals(created.json()) == [True, True]
+    read = (await client.get("/conduits/gated")).json()
+    assert approvals(read) == [True, True]
+    assert approvals((await client.get("/conduits")).json()[0]) == [True, True]
+    patched = await client.patch("/conduits/gated", json={"tasks": read["tasks"]})
+    assert patched.status_code == 200, patched.text
+    assert approvals((await client.get("/conduits/gated")).json()) == [True, True]
+
+    refused = await client.patch(
+        "/conduits/gated", json={"tasks": [{**_payload()["tasks"][0], "approval": True}]}
+    )
+    assert refused.status_code == 422
+    assert "approval requires tool:hitl" in refused.text

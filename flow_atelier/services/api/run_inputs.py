@@ -21,6 +21,7 @@ from flow_atelier.schemas.api import InputAnswer, InputField, InputRequest
 from flow_atelier.schemas.conduit import TaskDefinition
 from flow_atelier.schemas.log import ExecutionResult
 from flow_atelier.services.executor.base import ExecutorBase, FlowContext
+from flow_atelier.services.executor.hitl import gate_answers, gate_questions
 
 
 class RunInputs:
@@ -130,9 +131,9 @@ class ServerHitlExecutor(ExecutorBase):
         self, task: TaskDefinition, resolved_command: str, context: FlowContext,
     ) -> ExecutionResult:
         """Publish the step's form, wait for the answers, and save them."""
-        fields = [InputField(name=n, description=d) for n, d in task.inputs.items()]
+        fields = [InputField(name=n, description=d) for n, d in gate_questions(task).items()]
         request = self._scope.request("form", resolved_command.strip(), fields)
-        answers: dict[str, Any] = await self._scope.inputs.ask(request)
+        answers = gate_answers(task, await self._scope.inputs.ask(request))
         for name, value in answers.items():
             context.store.append_input(context.flow_id, name, value)
             context.inputs[name] = value

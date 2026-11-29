@@ -73,3 +73,10 @@
   browser. When no server can load the run, `run --open` starts one that stops
   itself after 10 idle minutes.
 - `atelier --help` groups the commands by what they are for.
+- `approval: true` on a `tool:hitl` step makes it an approval. Only `y` or
+  `yes` continues. Any other answer, an empty one, or no one to answer fails
+  the run with `approval rejected`, on the terminal, in the dashboard, through
+  the API and in scheduled runs. A resume asks again. A gate without it works
+  as before: it takes any answer, so a plain `depends_on` also runs after a
+  `no`. `atelier check` and `atelier run` warn about such a gate and now
+  suggest the new field. See [Asking for approval](https://flow-atelier.andesprit.com/docs/reference/conduit-yaml/#asking-for-approval).

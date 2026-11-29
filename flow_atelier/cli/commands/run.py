@@ -69,6 +69,7 @@ from flow_atelier.schemas.conduit import (
 from flow_atelier.schemas.flow import parse_flow_id
 from flow_atelier.schemas.log import TaskEvent
 from flow_atelier.schemas.progress import TaskStatus
+from flow_atelier.services.executor.hitl import ApprovalRejected
 
 # How long the run stream must stay silent before the heartbeat speaks up.
 HEARTBEAT_SECONDS = 30.0
@@ -91,8 +92,8 @@ class _RunResult:
     stdout: TextIO
     startup: contextlib.ExitStack
 
-    def emit(self, flow_id: str, status: str) -> None:
-        typer.echo(json.dumps({"flow_id": flow_id, "status": status}), file=self.stdout)
+    def emit(self, flow_id: str, status: str, **extra: str) -> None:
+        typer.echo(json.dumps({"flow_id": flow_id, "status": status, **extra}), file=self.stdout)
 
 
 class _RunCommand(AtelierCommand):
@@ -458,7 +459,10 @@ def drive_flow(
             if resume_hint:
                 console.print(f"[dim]→ atelier run --resume {captured_id}[/dim]")
             if machine:
-                machine.emit(captured_id, "failed")
+                rejected = isinstance(exc, ApprovalRejected)
+                machine.emit(
+                    captured_id, "failed", **({"reason": "approval_rejected"} if rejected else {})
+                )
         raise typer.Exit(code=1)
     render_run_footer(collected, console)
     for warning in unmet_loop_messages(Atelier().get_status(result)):

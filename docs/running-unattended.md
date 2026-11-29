@@ -120,6 +120,8 @@ Use `atelier run --json` in a job script to capture the exact flow it started.
 Progress and recovery hints stream to stderr. Stdout contains one JSON object
 with `flow_id` and `status`, including when a task fails. A completed run
 exits 0, a failed run exits 1, and a run stopped by `atelier stop` exits 143.
+With no one to answer, an [approval](reference/conduit-yaml.md#asking-for-approval)
+is rejected: the run fails and the object adds `"reason":"approval_rejected"`.
 If the command rejects the request before execution starts, stdout is empty
 and stderr carries a JSON error.
 

@@ -57,19 +57,13 @@ tasks:
 
         Exact command to run after building:
         {{select_test.output}}
+      approval: true
       inputs:
-        decision: Read the spec and select_test outputs. Type APPROVE to build or reject to stop.
-  - declined:
-      description: Stop when the human declines the spec
-      tool: tool:bash
-      depends_on: ['approval.output.not_match(^decision: APPROVE$)']
-      task: |
-        echo 'Spec approval declined.' >&2
-        exit 1
+        decision: Read the spec and the test command above. Build it?
   - reporting:
       description: Prepare the selected target's application reporting contract
       tool: tool:product-deployment
-      depends_on: ['approval.output.match(^decision: APPROVE$)']
+      depends_on: [approval]
       task: prepare
   - attempt:
       description: Build, test, and independently review the approved spec

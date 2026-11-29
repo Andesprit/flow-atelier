@@ -458,6 +458,16 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
                     + add input
                   </button>
                 )}
+                <label className="flex items-start gap-2 font-sans text-label text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={draft.approval ?? false}
+                    onChange={(e) => commit({ approval: e.target.checked })}
+                    className="mt-0.5"
+                  />
+                  <span>Approval: only y or yes continues</span>
+                </label>
+                {draft.approval && <p className="font-sans text-mini text-muted-foreground">Any other answer fails the run. Needs exactly one input, the question.</p>}
               </div>
             ) : draft.tool === "tool:conduit" ? (
               <span className="font-mono text-label text-muted-foreground">

@@ -45,6 +45,7 @@ export interface ConduitTask {
   conditions?: Record<string, TaskCondition>;
   interactive?: boolean;
   denyCloudConfig?: boolean;
+  approval?: boolean;
   permissions?: "full" | "edits" | "read-only";
   differentHarnessFrom?: string;
   repeat?: number;

@@ -53,6 +53,14 @@ describe("renderConduitYaml", () => {
     expect(yaml).toContain("permissions: read-only");
     expect(yaml).toContain("different_harness_from: build");
   });
+  it("exports an approval gate, and nothing for a value gate", () => {
+    const gate = { name: "approve", tool: "tool:hitl" as const, description: "", task: "Ship?",
+      dependsOn: [], inputs: { ok: "Ship it?" } };
+    expect(renderConduitYaml({ ...minimalConduit, tasks: [{ ...gate, approval: true }] }))
+      .toContain("    approval: true");
+    expect(renderConduitYaml({ ...minimalConduit, tasks: [{ ...gate, approval: false }] }))
+      .not.toContain("approval:");
+  });
   it("renders a minimal conduit with name and empty inputs/tasks", () => {
     const result = renderConduitYaml(minimalConduit);
     expect(result).toContain("name: test_flow");

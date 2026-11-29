@@ -336,3 +336,26 @@ class TerminalPromptSink:
         prefix.append(_render_step(step, task=task))
         self._console.print(prefix)
 
+
+class PipedAskSink(TerminalPromptSink):
+    """An ask with no terminal: piped lines answer its questions.
+
+    At the end of the input the question is saved as pending instead of
+    failing the turn.
+    """
+
+    async def request_input(self, prompt: str) -> str:
+        """Read the next piped line.
+
+        :param prompt: hint text shown above the answer.
+        :returns: the next line of stdin.
+        :raises EOFError: when stdin has no more lines, is closed, or cannot
+            be read (``nohup`` opens it for writing only).
+        """
+        if sys.stdin is None:
+            await self.display("\n")
+            raise EOFError
+        try:
+            return await super().request_input(prompt)
+        except OSError as exc:
+            raise EOFError from exc

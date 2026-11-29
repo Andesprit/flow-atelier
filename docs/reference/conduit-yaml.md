@@ -478,6 +478,8 @@ atelier ask "Help me write a specification" --path /absolute/path/to/project
 
 `--path` is required and becomes Claude's working directory. Claude's
 questions are read from stdin just like any other interactive harness task.
+Without a terminal, a question with no piped line left is saved instead of
+failing the turn; see [Ask from a script](../interaction.md#ask-from-a-script).
 Atelier records the conversation in the global history for that working directory. The agent runs with full permissions unless
 `--permissions edits` or `--permissions read-only` sets another level, or
 `ATELIER_AGENT_PERMISSIONS` (in the environment or in `.env`) does; see
@@ -488,7 +490,8 @@ atelier ask "Review the last commit" --path . --harness codex --permissions read
 ```
 
 `atelier run` and `atelier ask` exit with 0 when the run completed, 1 when it
-failed, and 143 when `atelier stop` or another SIGTERM stopped it.
+failed, and 143 when `atelier stop` or another SIGTERM stopped it. An `ask`
+that saved a pending question also exits with 0.
 `atelier stop` exits with 1 when the flow is still running after its 15
 second wait.
 

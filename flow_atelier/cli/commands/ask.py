@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import get_args
@@ -20,9 +21,15 @@ from flow_atelier.modules.liveness import display_status
 from flow_atelier.schemas.conduit import AgentPermissions, Conduit, TaskDefinition
 from flow_atelier.schemas.flow import new_flow_id, parse_flow_id
 from flow_atelier.schemas.harness import HARNESS_TOOL_PATTERN
-from flow_atelier.schemas.progress import FlowStatus, TaskStatus
+from flow_atelier.schemas.progress import FlowStatus, PendingAsk, TaskStatus
 from flow_atelier.services.executor.base import DelegationLimitError
-from flow_atelier.services.executor.prompt_sink import AskTurnSink
+from flow_atelier.services.executor.prompt_sink import AskTurnSink, PipedAskSink
+
+
+def _print_pending(flow_id: str, pending: PendingAsk) -> None:
+    typer.echo(f"request_id: {pending.request_id}")
+    typer.echo("The agent is waiting for an answer. Reply with:")
+    typer.echo(f'→ atelier ask {flow_id} --answer "TEXT" --request-id {pending.request_id}')
 
 
 def _result(atelier: Atelier, flow_id: str, json_mode: bool) -> None:
@@ -30,23 +37,33 @@ def _result(atelier: Atelier, flow_id: str, json_mode: bool) -> None:
     result = {"flow_id": flow_id, "status": display_status(progress)}
     if pending := progress.pending_ask:
         result.update(
-            status="needs_input", question=pending.question, request_id=pending.request_id
+            status="needs_input", question=pending.question, request_id=pending.request_id,
+            permissions=pending.permissions,
         )
     elif progress.status == FlowStatus.completed:
         result["answer"] = atelier.get_outputs(flow_id).get("chat", "")
+    if logs := atelier.store.read_logs(flow_id):
+        turn = logs[-1]
+        result["harness"] = turn.tool.removeprefix("harness:")
+        result["duration_seconds"] = turn.duration_seconds
+        if turn.usage:
+            result["usage"] = turn.usage.model_dump(exclude_none=True)
     typer.echo(
         json.dumps(result)
         if json_mode
         else result.get("question", result.get("answer", result["status"]))
     )
+    if pending and not json_mode:
+        typer.echo(f"flow_id: {flow_id}")
+        _print_pending(flow_id, pending)
 
 
 def _run_turn(
-    atelier: Atelier, sink: AskTurnSink | None, message: str, target: Path, tool: str,
-    permissions: AgentPermissions | None, timeout: int | None, json_mode: bool,
+    atelier: Atelier, sink: AskTurnSink | PipedAskSink | None, message: str, target: Path,
+    tool: str, permissions: AgentPermissions | None, timeout: int | None, json_mode: bool,
     resume_from: str | None = None,
 ) -> None:
-    """Drive one machine turn or the original terminal conversation."""
+    """Drive one machine turn, a conversation over piped lines, or the terminal one."""
     harness = tool.removeprefix("harness:")
     conduit = Conduit(
         name="ask", description=f"Interactive {harness} conversation.", max_concurrency=1,
@@ -61,22 +78,26 @@ def _run_turn(
     )
     if problems := atelier.tool_readiness(conduit):
         raise cli_error("harness_unavailable", "\n".join(problems), json_mode=json_mode)
-    if sink is None:
+    inputs = {"message": message} if sink else {}
+    if sink:
+        # A turn refused for usage may already have acted. Never resubmit its reply.
+        atelier.engine.usage_limit_max_wait = 0
+    if not isinstance(sink, AskTurnSink):
         console.print(_render_orchestration_msg(f'asking {harness} in "{target}"'))
-        drive_flow(
+        flow_id = drive_flow(
             lambda **callbacks: atelier.engine.run(
-                conduit, {}, working_dir=target, stoppable=True, **callbacks
+                conduit, inputs, working_dir=target, stoppable=True, **callbacks
             ),
             total_tasks=1, resume_hint=False,
         )
+        if pending := atelier.get_status(flow_id).pending_ask:
+            _print_pending(flow_id, pending)
         return
 
-    # A turn refused for usage may already have acted. Never resubmit its reply.
-    atelier.engine.usage_limit_max_wait = 0
     flow_id = resume_from or new_flow_id("ask")
     try:
         asyncio.run(atelier.engine.run(
-            conduit, {"message": message}, working_dir=target, flow_id=flow_id,
+            conduit, inputs, working_dir=target, flow_id=flow_id,
             resume_from=resume_from, stoppable=True,
         ))
     except DelegationLimitError as exc:
@@ -127,9 +148,11 @@ def ask_cmd(
 ) -> None:
     """Ask an agent in a directory, or read and answer a saved question.
 
-    With --path the conversation streams to your terminal. Add --json to return
-    after one turn. Read it again with atelier ask FLOW --json. Reply using
-    --answer TEXT --request-id ID, or end a pending conversation with --cancel.
+    With --path the conversation streams to your terminal. Without a terminal,
+    piped lines answer the agent's questions, and a question with no line left
+    is saved for later. Add --json to return after one turn. Read it again with
+    atelier ask FLOW --json. Reply using --answer TEXT --request-id ID, or end
+    a pending conversation with --cancel.
     """
     writing = answer is not None or cancel
     if answer is not None and (not answer.strip() or cancel):
@@ -137,9 +160,14 @@ def ask_cmd(
     if request_id and answer is None:
         raise typer.BadParameter("--request-id requires --answer")
 
-    sink = AskTurnSink() if json_mode or writing else None
+    machine = json_mode or writing
+    sink: AskTurnSink | PipedAskSink | None = None
+    if machine:
+        sink = AskTurnSink()
+    elif sys.stdin is None or not sys.stdin.isatty():
+        sink = PipedAskSink()
     atelier = Atelier(prompt_sink=sink)
-    if path is None and sink:
+    if path is None and machine:
         if harness is not None or permissions is not None or timeout is not None:
             raise typer.BadParameter("start a new ask with --path to set the harness or limits")
         flow_id = _resolve_flow_id(atelier, query, json_mode=json_mode)

@@ -299,11 +299,22 @@ def test_record_without_a_project_is_refused(env, tmp_path, monkeypatch, command
 def test_reinstall_replaces_a_record_without_a_project(env, tmp_path, monkeypatch):
     """The command the refusal prints gives the project its own record."""
     _legacy_record(env)
-    a = _project(tmp_path, monkeypatch, "a")
+    a = _project(tmp_path, monkeypatch, "a", own=True)
     assert _atelier("install", str(env["pkg"]), "--project", "--force").exit_code == 0
     assert _atelier("uninstall", "demo-pkg").exit_code == 0
     assert not a.exists()
     assert json.loads((env["global"] / "installed.json").read_text()) == {}
+
+
+def test_install_elsewhere_keeps_a_record_without_a_project(env, tmp_path, monkeypatch):
+    """Another project's install must not drop the record the first one still needs."""
+    _legacy_record(env, ref="v 1")
+    _project(tmp_path, monkeypatch, "b")
+    assert _atelier("install", str(env["pkg"]), "--project").exit_code == 0
+    _project(tmp_path, monkeypatch, "a", own=True)
+    result = _atelier("uninstall", "demo-pkg")
+    assert result.exit_code == 1, result.output
+    assert "--project --force --ref 'v 1'" in " ".join(result.output.split())
 
 
 def test_record_under_the_plain_name_with_a_project(env, tmp_path, monkeypatch):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import shlex
 import subprocess
 import sys
 from collections.abc import Container, Mapping, Sequence
@@ -1025,6 +1026,15 @@ class Atelier:
             entry.get("scope", "global") == "global" or entry.get("root") == root
         ):
             return name, entry
+        if entry is not None and not entry.get("root"):
+            command = ["atelier", "install", entry["source"], "--project", "--force"]
+            if entry.get("ref"):
+                command += ["--ref", entry["ref"]]
+            raise PackageError(
+                f"package {name} was installed into a project by an earlier version, "
+                "which did not record the project. In that project, first run "
+                f"`{shlex.join(command)}` (it replaces the package's conduits there)"
+            )
         elsewhere = [
             e["root"] for k, e in lock.items()
             if e.get("root") and k in (name, package_key(name, e["root"]))
@@ -1033,14 +1043,6 @@ class Atelier:
             raise PackageError(
                 f"package {name} is not installed here. It is installed in: "
                 f"{', '.join(elsewhere)}. Run this from that project"
-            )
-        if entry is not None:
-            ref = f" --ref {entry['ref']}" if entry.get("ref") else ""
-            raise PackageError(
-                f"package {name} was installed into a project by an earlier version, "
-                "which did not record the project. In that project, first run "
-                f"`atelier install {entry['source']}{ref} --project --force` "
-                "(it replaces the package's conduits there)"
             )
         raise PackageError(
             f"package not installed: {name} (install it with `atelier add`)"
@@ -1076,18 +1078,21 @@ class Atelier:
             self.settings.atelier_dir if project else self.settings.global_atelier_dir
         )
         conduit_root = conduit_base / "conduits"
-        report = install_package(
-            repo_dir, manifest,
-            conduit_root=conduit_root,
-            scope="project" if project else "global", force=force,
-        )
         root = str(conduit_root.resolve())
         key = package_key(manifest.name, root) if project else manifest.name
         lock = read_lockfile(self._lockfile_path())
         plain = lock.get(manifest.name, {})
-        # Before 0.15 a project install was recorded under the plain name.
-        replaces_plain = (
-            project and plain.get("scope") == "project" and plain.get("root") in (None, root)
+        # Before 0.15 a project install was recorded under the plain name, and
+        # before that without its project: then it is this project's record only
+        # if a conduit it lists is here.
+        replaces_plain = project and plain.get("scope") == "project" and (
+            plain["root"] == root if plain.get("root")
+            else any((conduit_root / c).is_dir() for c in plain.get("conduits", []))
+        )
+        report = install_package(
+            repo_dir, manifest,
+            conduit_root=conduit_root,
+            scope="project" if project else "global", force=force,
         )
         previous = lock.get(key) or (plain if replaces_plain else {})
         owned = set(report.conduits_installed)

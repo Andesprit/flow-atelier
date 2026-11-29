@@ -95,3 +95,4 @@
   Its YAML preview shows every field a task sets. Turning a loop off no longer
   leaves rules behind that make the save fail, and saving keeps the names
   inside structured task inputs.
+- The mobile launcher says which command to run in a project with no conduits.

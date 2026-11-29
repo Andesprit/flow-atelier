@@ -34,3 +34,12 @@ it("confirms an unlisted folder and retries a double-tapped launch with the same
   expect(launches[1]).toEqual(launches[0]);
   expect(launches[1].confirmed_folder).toBe("/new");
 });
+
+it("says what to run in a project with no conduits", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+    Response.json(url.endsWith("/mobile/projects") ? ["/empty"] : [])));
+  render(<MemoryRouter><Launch /></MemoryRouter>);
+  const line = await screen.findByText(/No conduits in this project/);
+  expect(line.textContent).toContain("atelier init");
+  expect(line.textContent).toContain("atelier create");
+});

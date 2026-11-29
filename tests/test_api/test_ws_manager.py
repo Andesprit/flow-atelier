@@ -167,17 +167,28 @@ async def test_a_child_flow_answers_through_the_run_it_belongs_to(broker):
     assert await task == "blue"
 
 
-async def test_a_form_answer_without_an_id_goes_to_the_oldest_form(broker):
+async def test_a_form_answer_without_an_id_goes_to_the_only_form(broker):
     """Clients that send only the flow id keep working."""
     question, _ = await _ask(broker)
-    first, _ = await _ask(broker, "form")
-    second, second_id = await _ask(broker, "form")
+    form, _ = await _ask(broker, "form")
     with pytest.raises(ValueError, match="q"):
         broker.answer_form("T-1", None, {})
     broker.answer_form("T-1", None, {"q": "y"})
-    assert await first == {"q": "y"}
-    broker.answer_form("T-1", second_id, {"q": "z"})
-    assert await second == {"q": "z"}
+    assert await form == {"q": "y"}
     with pytest.raises(KeyError):
         broker.answer_form("T-1", None, {"q": "y"})
     question.cancel()
+
+
+async def test_a_form_answer_without_an_id_is_refused_while_several_wait(broker):
+    """A "yes" meant for one gate must never approve another."""
+    first, first_id = await _ask(broker, "form")
+    second, second_id = await _ask(broker, "form")
+    with pytest.raises(ValueError, match="several questions are waiting"):
+        broker.answer_form("T-1", None, {"q": "yes"})
+    await asyncio.sleep(0)
+    assert not first.done() and not second.done()
+    assert [r.request_id for r in broker.inputs.pending("T-1")] == [first_id, second_id]
+    broker.answer_form("T-1", second_id, {"q": "z"})
+    broker.answer_form("T-1", first_id, {"q": "y"})
+    assert (await first, await second) == ({"q": "y"}, {"q": "z"})

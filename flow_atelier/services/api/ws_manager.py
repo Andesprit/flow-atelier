@@ -205,15 +205,21 @@ class WebSocketBroker:
 
         :param flow_id: the run that asked.
         :param request_id: the id issued with the form; a client that does not
-            send one answers the form that has waited longest.
+            send one can answer only a run with a single form waiting.
         :param answers: collected answers keyed by input name.
         :raises KeyError: no form is waiting for this flow.
-        :raises ValueError: an answer is missing.
+        :raises ValueError: an answer is missing, or it is not clear which of
+            several forms is meant.
         """
         if request_id is None:
             waiting = [r for r in self.inputs.pending(flow_id) if r.kind == "form"]
             if not waiting:
                 raise KeyError(flow_id)
+            if len(waiting) > 1:
+                # A "yes" meant for one gate must never approve another.
+                raise ValueError(
+                    "several questions are waiting; reload the page and answer again"
+                )
             request_id = waiting[0].request_id
         self.answer(flow_id, request_id, InputAnswer(answers=answers))
 

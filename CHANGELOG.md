@@ -41,7 +41,8 @@
   closed the `/ws/run-conduit` socket to stop a run must send `cancel` instead.
   Questions from these runs are also listed by `GET /mobile/inputs`, so the
   VS Code extension can answer them, and an incomplete `hitl_answer` is
-  refused instead of failing the step.
+  refused instead of failing the step. One without `request_id` is refused
+  while several forms of the run wait, because it could approve the wrong gate.
 - Git packages are cached per URL. Before, installing a package could return
   files from another repository with the same name. Reinstall any package whose
   repository shares its name with another one you installed.

@@ -63,10 +63,11 @@ that is still going starts nothing and answers with `attached`.
 A question waits in the server's memory, with or without a page, and is also
 listed by `GET /mobile/inputs`. `hitl_request` and `agent_input_request` carry
 its `request_id`; send it back in `hitl_answer` or `agent_input_answer`. A
-`hitl_answer` without one goes to the form of that flow that has waited longest.
-An answer that leaves a field out comes back as an `error` envelope and the
-form keeps waiting. `input_closed` says a question is no longer waiting, for
-example because another client answered it.
+`hitl_answer` without one is taken only while a single form of that flow is
+waiting; with several it is refused, because it could approve the wrong gate.
+A refused answer, or one that leaves a field out, comes back as an `error`
+envelope and the form keeps waiting. `input_closed` says a question is no
+longer waiting, for example because another client answered it.
 
 ## Interactive turns over the WebSocket
 

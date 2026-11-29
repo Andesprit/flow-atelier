@@ -42,8 +42,8 @@ class AttachMessage(_WsBase):
 class HitlAnswerMessage(_WsBase):
     """Client supplies HITL answers for a paused flow.
 
-    ``request_id`` echoes the id issued with the form. Without it the answer
-    goes to the form of this flow that has waited longest.
+    ``request_id`` echoes the id issued with the form. Without it the answer is
+    taken only while a single form of this flow is waiting.
     """
 
     type: Literal["hitl_answer"] = "hitl_answer"

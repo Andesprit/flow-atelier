@@ -44,4 +44,6 @@ def _isolate_global_atelier_dir(tmp_path_factory, monkeypatch, request):
         monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("ATELIER_GLOBAL_ATELIER_DIR", str(global_dir))
     monkeypatch.setenv("ATELIER_NO_UPDATE_CHECK", "1")
+    # The suite may itself be running inside an Atelier run.
+    monkeypatch.delenv("ATELIER_DELEGATION_DEPTH", raising=False)
     yield Path(global_dir)

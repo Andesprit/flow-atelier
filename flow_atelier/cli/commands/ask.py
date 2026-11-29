@@ -21,6 +21,7 @@ from flow_atelier.schemas.conduit import AgentPermissions, Conduit, TaskDefiniti
 from flow_atelier.schemas.flow import new_flow_id, parse_flow_id
 from flow_atelier.schemas.harness import HARNESS_TOOL_PATTERN
 from flow_atelier.schemas.progress import FlowStatus, TaskStatus
+from flow_atelier.services.executor.base import DelegationLimitError
 from flow_atelier.services.executor.prompt_sink import AskTurnSink
 
 
@@ -78,6 +79,8 @@ def _run_turn(
             conduit, {"message": message}, working_dir=target, flow_id=flow_id,
             resume_from=resume_from, stoppable=True,
         ))
+    except DelegationLimitError as exc:
+        raise cli_error("delegation_limit", str(exc), json_mode=json_mode) from exc
     except Exception as exc:  # noqa: BLE001
         raise cli_error(sink.error_code, str(exc), flow_id=flow_id, json_mode=json_mode) from exc
     except asyncio.CancelledError:

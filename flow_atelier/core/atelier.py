@@ -63,6 +63,7 @@ from flow_atelier.services.executor.acp_registry import (
     SNAPSHOT_FILENAME,
     load_registry,
 )
+from flow_atelier.services.executor.base import check_delegation_depth
 from flow_atelier.services.executor.bash import BashExecutor
 from flow_atelier.services.executor.conduit import ConduitExecutor
 from flow_atelier.services.executor.deployment import DeploymentExecutor
@@ -400,6 +401,7 @@ class Atelier:
             because checkouts made for a run that never starts are recorded
             nowhere.
         """
+        check_delegation_depth()
         validate_conduit(conduit)
         missing = [
             k for k, spec in conduit.inputs.items()

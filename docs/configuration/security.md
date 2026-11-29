@@ -77,6 +77,14 @@ running; after an agent turn that failed, it also ends what the agent left
 behind. On Windows a shell step's process tree is ended, and for an agent only
 the agent itself. Steps inherit your environment, without `ATELIER_API_TOKEN`.
 
+A step can start another Atelier run, for example an agent that calls
+`atelier ask`. Runs started this way can be at most five deep, so an agent that
+keeps calling itself stops before the next agent starts. With `--json` the error
+code is `delegation_limit`. Steps receive the current depth in
+`ATELIER_DELEGATION_DEPTH`; unset it for a command that has to go deeper. This
+guards against accidents: a step can change its own environment, and a run it
+starts through the dashboard's API is not counted.
+
 ## Secrets in terminal output and logs
 
 `atelier run` prints the argument that

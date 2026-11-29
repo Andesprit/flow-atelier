@@ -69,6 +69,7 @@ from flow_atelier.schemas.conduit import (
 from flow_atelier.schemas.flow import parse_flow_id
 from flow_atelier.schemas.log import TaskEvent
 from flow_atelier.schemas.progress import TaskStatus
+from flow_atelier.services.executor.base import DelegationLimitError
 
 # How long the run stream must stay silent before the heartbeat speaks up.
 HEARTBEAT_SECONDS = 30.0
@@ -446,9 +447,11 @@ def drive_flow(
                 out=console, parameter="--agent" if isinstance(exc, BindingError) else "--worktree",
             ) from exc
         if machine and captured_id is None:
-            code = (
-                "invalid_conduit" if isinstance(exc, ConduitValidationError) else "command_failed"
-            )
+            code = "command_failed"
+            if isinstance(exc, ConduitValidationError):
+                code = "invalid_conduit"
+            elif isinstance(exc, DelegationLimitError):
+                code = "delegation_limit"
             raise cli_error(code, str(exc), json_mode=True) from exc
         render_run_footer(collected, console)
         console.print(f"[red]flow failed:[/red] {escape(str(exc))}")

@@ -80,3 +80,6 @@
   browser. When no server can load the run, `run --open` starts one that stops
   itself after 10 idle minutes.
 - `atelier --help` groups the commands by what they are for.
+- `atelier ask --json` also returns the `harness`, `duration_seconds` and, when the
+  agent reports it, `usage` of the last turn, and the `permissions` level of a
+  pending question.

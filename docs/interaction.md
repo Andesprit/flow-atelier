@@ -123,7 +123,10 @@ atelier ask "Help me choose a test strategy" --path . --harness codex --json
 ```
 
 A finished turn returns `{"flow_id":"…","status":"completed","answer":"…"}`.
-A follow-up returns `{"flow_id":"…","status":"needs_input","question":"…","request_id":"…"}`.
+A follow-up returns `{"flow_id":"…","status":"needs_input","question":"…","request_id":"…","permissions":"…"}`,
+with the permission level the answer turn will use. Both also carry what the
+flow recorded for its last turn: `harness`, `duration_seconds`, and `usage` when
+the agent reports it.
 Read the turn again or answer it in a later process from the same project store.
 
 ```sh

@@ -210,7 +210,8 @@ def test_read_and_answer_pending_session(machine_ask, tmp_path, reload):
     if reload == "load":
         reply += ["--request-id", first["request_id"]]
     result = machine_ask(*reply, script=script)
-    assert result == {"flow_id": flow_id, "status": "completed", "answer": "Blue it is."}
+    assert result["flow_id"] == flow_id
+    assert result["status"] == "completed" and result["answer"] == "Blue it is."
     assert machine_ask(flow_id) == result
     assert machine_ask(*reply, script=script, success=False)["code"] == "no_pending_question"
     progress = store.read_progress(flow_id)
@@ -234,6 +235,25 @@ def test_ask_uses_project_timeout_unless_explicit(machine_ask, tmp_path, args, e
     result = machine_ask("Help", "--path", ".", "--harness", "fake", *args,
                          script={"reload": "resume", "turns": [{"chunks": ["Where?"]}]})
     assert store.read_progress(result["flow_id"]).pending_ask.timeout == expected
+
+
+def test_machine_ask_reports_what_the_flow_recorded(machine_ask, tmp_path):
+    usage = {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10}
+    script = {
+        "reload": "resume", "turns": [{"chunks": ["Where?"], "usage": usage}],
+        "resumed_turns": [{"chunks": ["Here. [ATELIER_DONE]"]}],
+    }
+    first = machine_ask(
+        "Help", "--path", ".", "--harness", "fake", "--permissions", "full", script=script,
+    )
+    assert first["harness"] == "fake" and first["permissions"] == "full"
+    assert first["usage"] == usage
+    [entry] = project_store(tmp_path).read_logs(first["flow_id"])
+    assert first["duration_seconds"] == entry.duration_seconds > 0
+    # The level is saved only with a pending question, and this agent reports no usage.
+    last = machine_ask(first["flow_id"], "--answer", "here", script=script)
+    assert last["harness"] == "fake" and last["duration_seconds"] > 0
+    assert "permissions" not in last and "usage" not in last
 
 
 def test_direct_answer_and_legacy_progress(machine_ask, tmp_path):
@@ -316,7 +336,7 @@ def test_ask_can_cancel_a_pending_turn(machine_ask, tmp_path):
     assert machine_ask(*reply, success=False)["code"] == "no_pending_question"
     assert machine_ask(flow_id, "--answer", "here", success=False)["code"] == "no_pending_question"
     assert machine_ask(flow_id) == second
-    assert machine_ask(flow_id, "--cancel") == {"flow_id": flow_id, "status": "stopped"}
+    assert machine_ask(flow_id, "--cancel")["status"] == "stopped"
     assert machine_ask(flow_id, "--answer", "here", "--request-id", first["request_id"], success=False)["code"] == "no_pending_question"
 
 

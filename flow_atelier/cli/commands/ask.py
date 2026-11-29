@@ -37,9 +37,16 @@ def _result(atelier: Atelier, flow_id: str, json_mode: bool) -> None:
     if pending := progress.pending_ask:
         result.update(
             status="needs_input", question=pending.question, request_id=pending.request_id,
+            permissions=pending.permissions,
         )
     elif progress.status == FlowStatus.completed:
         result["answer"] = atelier.get_outputs(flow_id).get("chat", "")
+    if logs := atelier.store.read_logs(flow_id):
+        turn = logs[-1]
+        result["harness"] = turn.tool.removeprefix("harness:")
+        result["duration_seconds"] = turn.duration_seconds
+        if turn.usage:
+            result["usage"] = turn.usage.model_dump(exclude_none=True)
     typer.echo(
         json.dumps(result)
         if json_mode

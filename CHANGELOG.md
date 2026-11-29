@@ -39,6 +39,11 @@
 - Git packages are cached per URL. Before, installing a package could return
   files from another repository with the same name. Reinstall any package whose
   repository shares its name with another one you installed.
+- Each project keeps its own record of the packages installed into it. Before,
+  `update` and `uninstall` could change or delete a workflow of the same name in
+  another project. A project install made by 0.14 does not say which project it
+  is in, so both commands refuse it and print the `atelier install` command that
+  records it. Global installs need no action.
 <!-- --8<-- [end:upgrade-0-15-0] -->
 
 <!-- --8<-- [start:privacy-0-15-0] -->

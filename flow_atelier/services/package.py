@@ -258,7 +258,19 @@ class RemoveReport:
     """What an uninstall actually deleted."""
 
     name: str
+    conduit_root: Path
     conduits_removed: list[str] = field(default_factory=list)
+
+
+def package_key(name: str, root: str) -> str:
+    """Return the lockfile key of ``name`` installed into one project.
+
+    Global installs use the plain package name.
+
+    :param name: package name.
+    :param root: the project's resolved ``conduits/`` directory.
+    """
+    return f"{name}@{root}"
 
 
 def read_lockfile(path: Path) -> dict:
@@ -279,7 +291,7 @@ def write_lockfile(path: Path, name: str, entry: dict) -> None:
     """Record (or replace) ``name``'s entry in the lockfile at ``path``.
 
     :param path: path to ``installed.json``.
-    :param name: package name (lockfile key).
+    :param name: lockfile key: a package name or a :func:`package_key`.
     :param entry: the package's recorded install metadata.
     """
     data = read_lockfile(path)
@@ -292,7 +304,7 @@ def delete_lockfile_entry(path: Path, name: str) -> dict | None:
     """Remove and return ``name``'s lockfile entry, or None if absent.
 
     :param path: path to ``installed.json``.
-    :param name: package name (lockfile key).
+    :param name: lockfile key: a package name or a :func:`package_key`.
     """
     data = read_lockfile(path)
     entry = data.pop(name, None)

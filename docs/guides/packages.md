@@ -39,7 +39,9 @@ are never installed — they hold machine-specific state.
 `atelier update <package>` re-fetches from the recorded source and
 re-installs. `atelier uninstall <package>` deletes only the conduits that
 install actually wrote, so a conduit that was skipped on collision is
-left alone.
+left alone. Both act on this project's install of the package, or on the
+global one when this project has none. They never touch an install made in
+another project; run them from that project.
 
 ## Install the platform recipe bundle
 

@@ -202,3 +202,131 @@ def test_add_and_remove_aliases_still_work(env):
     result = CliRunner().invoke(app, ["remove", "demo-pkg"])
     assert result.exit_code == 0, result.output
     assert "│ add " not in CliRunner().invoke(app, ["--help"]).output
+
+
+# ---------------------------------------------------- project-scoped ownership
+
+
+def _project(tmp_path, monkeypatch, name, own=False):
+    """Create a project, enter it, and optionally write a hand-made `demo` there."""
+    proj = tmp_path / name
+    (proj / ".atelier" / "conduits").mkdir(parents=True, exist_ok=True)
+    demo = proj / ".atelier" / "conduits" / "demo" / "conduit.yaml"
+    if own:
+        demo.parent.mkdir()
+        demo.write_text(CONDUIT_YAML.replace("echo hi", "echo MINE"))
+    monkeypatch.chdir(proj)
+    return demo
+
+
+def _atelier(*args):
+    return CliRunner().invoke(app, list(args))
+
+
+def test_uninstall_leaves_another_projects_own_conduit(env, tmp_path, monkeypatch):
+    """Uninstalling from a project that did not install the package deletes nothing."""
+    installed = _project(tmp_path, monkeypatch, "a")
+    assert _atelier("install", str(env["pkg"]), "--project").exit_code == 0
+    mine = _project(tmp_path, monkeypatch, "b", own=True)
+    result = _atelier("uninstall", "demo-pkg")
+    assert result.exit_code == 1, result.output
+    assert str(tmp_path / "a") in result.output.replace("\n", "")
+    assert "MINE" in mine.read_text()
+    assert installed.exists()
+    monkeypatch.chdir(tmp_path / "a")
+    assert _atelier("uninstall", "demo-pkg").exit_code == 0
+    assert not installed.exists()
+
+
+def test_update_force_leaves_another_projects_own_conduit(env, tmp_path, monkeypatch):
+    """Updating from a project that did not install the package writes nothing there."""
+    _project(tmp_path, monkeypatch, "a")
+    assert _atelier("install", str(env["pkg"]), "--project").exit_code == 0
+    mine = _project(tmp_path, monkeypatch, "b", own=True)
+    result = _atelier("update", "demo-pkg", "--force")
+    assert result.exit_code == 1, result.output
+    assert "MINE" in mine.read_text()
+
+
+def test_same_package_in_two_projects_is_owned_separately(env, tmp_path, monkeypatch):
+    """Two project installs keep two records; each project removes only its own."""
+    a = _project(tmp_path, monkeypatch, "a")
+    assert _atelier("install", str(env["pkg"]), "--project").exit_code == 0
+    b = _project(tmp_path, monkeypatch, "b")
+    assert _atelier("install", str(env["pkg"]), "--project").exit_code == 0
+    monkeypatch.chdir(tmp_path / "a")
+    assert _atelier("uninstall", "demo-pkg").exit_code == 0
+    assert not a.exists() and b.exists()
+    monkeypatch.chdir(tmp_path / "b")
+    assert _atelier("update", "demo-pkg", "--force").exit_code == 0
+    assert _atelier("uninstall", "demo-pkg").exit_code == 0
+    assert not b.exists()
+    assert json.loads((env["global"] / "installed.json").read_text()) == {}
+
+
+def test_project_and_global_installs_of_one_package(env, tmp_path, monkeypatch):
+    """The project install goes first; the global one is untouched by it."""
+    everywhere = env["global"] / "conduits" / "demo"
+    assert _atelier("install", str(env["pkg"]), "--no-project").exit_code == 0
+    a = _project(tmp_path, monkeypatch, "a")
+    assert _atelier("install", str(env["pkg"]), "--project").exit_code == 0
+    result = _atelier("uninstall", "demo-pkg")
+    assert result.exit_code == 0, result.output
+    assert str(a.parents[1]) in result.output.replace("\n", "")
+    assert not a.exists() and everywhere.exists()
+    assert _atelier("uninstall", "demo-pkg").exit_code == 0
+    assert not everywhere.exists()
+
+
+def _legacy_record(env, **extra):
+    (env["global"] / "installed.json").write_text(json.dumps({"demo-pkg": {
+        "source": str(env["pkg"]), "ref": "", "conduits": ["demo"],
+        "scope": "project", **extra,
+    }}))
+
+
+@pytest.mark.parametrize("command", [["uninstall"], ["update", "--force"]])
+def test_record_without_a_project_is_refused(env, tmp_path, monkeypatch, command):
+    """A 0.14 project record does not say which project, so nothing is touched."""
+    _legacy_record(env)
+    mine = _project(tmp_path, monkeypatch, "b", own=True)
+    result = _atelier(command[0], "demo-pkg", *command[1:])
+    assert result.exit_code == 1, result.output
+    assert "--project --force" in " ".join(result.output.split())
+    assert "MINE" in mine.read_text()
+
+
+def test_reinstall_replaces_a_record_without_a_project(env, tmp_path, monkeypatch):
+    """The command the refusal prints gives the project its own record."""
+    _legacy_record(env)
+    a = _project(tmp_path, monkeypatch, "a")
+    assert _atelier("install", str(env["pkg"]), "--project", "--force").exit_code == 0
+    assert _atelier("uninstall", "demo-pkg").exit_code == 0
+    assert not a.exists()
+    assert json.loads((env["global"] / "installed.json").read_text()) == {}
+
+
+def test_record_under_the_plain_name_with_a_project(env, tmp_path, monkeypatch):
+    """A record that names its project works there and nowhere else."""
+    a = _project(tmp_path, monkeypatch, "a", own=True)
+    _legacy_record(env, root=str(a.parents[1].resolve()))
+    mine = _project(tmp_path, monkeypatch, "b", own=True)
+    assert _atelier("uninstall", "demo-pkg").exit_code == 1
+    assert mine.exists()
+    monkeypatch.chdir(tmp_path / "a")
+    assert _atelier("uninstall", "demo-pkg").exit_code == 0
+    assert not a.exists()
+
+
+def test_global_record_from_before_still_works(env, tmp_path, monkeypatch):
+    """A 0.14 global record has no root and needs none."""
+    assert _atelier("install", str(env["pkg"]), "--no-project").exit_code == 0
+    lock = env["global"] / "installed.json"
+    data = json.loads(lock.read_text())
+    del data["demo-pkg"]["root"]
+    lock.write_text(json.dumps(data))
+    mine = _project(tmp_path, monkeypatch, "b", own=True)
+    assert _atelier("update", "demo-pkg", "--force").exit_code == 0
+    assert _atelier("uninstall", "demo-pkg").exit_code == 0
+    assert not (env["global"] / "conduits" / "demo").exists()
+    assert "MINE" in mine.read_text()

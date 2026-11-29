@@ -77,6 +77,7 @@ from flow_atelier.services.package import (
     delete_lockfile_entry,
     fetch_source,
     install_package,
+    package_key,
     read_lockfile,
     read_package,
     resolve_source,
@@ -1003,6 +1004,48 @@ class Atelier:
         """Return the install lockfile path under the global atelier dir."""
         return self.settings.global_atelier_dir / "installed.json"
 
+    def _find_install(self, name: str) -> tuple[str, dict]:
+        """Return the lockfile key and entry of the install to act on here.
+
+        This project's own install comes first, then the global one. A project
+        install made anywhere else is never returned, so acting on it cannot
+        touch this project's conduits.
+
+        :param name: installed package name.
+        :raises PackageError: if the package is not installed here or globally.
+        """
+        lock = read_lockfile(self._lockfile_path())
+        root = str((self.settings.atelier_dir / "conduits").resolve())
+        key = package_key(name, root)
+        if key in lock:
+            return key, lock[key]
+        entry = lock.get(name)
+        # Before 0.15 a project install was recorded under the plain name.
+        if entry is not None and (
+            entry.get("scope", "global") == "global" or entry.get("root") == root
+        ):
+            return name, entry
+        elsewhere = [
+            e["root"] for k, e in lock.items()
+            if e.get("root") and k in (name, package_key(name, e["root"]))
+        ]
+        if elsewhere:
+            raise PackageError(
+                f"package {name} is not installed here. It is installed in: "
+                f"{', '.join(elsewhere)}. Run this from that project"
+            )
+        if entry is not None:
+            ref = f" --ref {entry['ref']}" if entry.get("ref") else ""
+            raise PackageError(
+                f"package {name} was installed into a project by an earlier version, "
+                "which did not record the project. In that project, first run "
+                f"`atelier install {entry['source']}{ref} --project --force` "
+                "(it replaces the package's conduits there)"
+            )
+        raise PackageError(
+            f"package not installed: {name} (install it with `atelier add`)"
+        )
+
     def install_package(
         self,
         source: str,
@@ -1038,23 +1081,33 @@ class Atelier:
             conduit_root=conduit_root,
             scope="project" if project else "global", force=force,
         )
-        previous = read_lockfile(self._lockfile_path()).get(manifest.name, {})
+        root = str(conduit_root.resolve())
+        key = package_key(manifest.name, root) if project else manifest.name
+        lock = read_lockfile(self._lockfile_path())
+        plain = lock.get(manifest.name, {})
+        # Before 0.15 a project install was recorded under the plain name.
+        replaces_plain = (
+            project and plain.get("scope") == "project" and plain.get("root") in (None, root)
+        )
+        previous = lock.get(key) or (plain if replaces_plain else {})
         owned = set(report.conduits_installed)
         if (previous.get("source") == source and previous.get("scope") == report.scope
-                and (not project or previous.get("root") == str(conduit_root.resolve()))):
+                and (not project or previous.get("root") == root)):
             owned.update(set(report.conduits_skipped).intersection(previous.get("conduits", [])))
         write_lockfile(
             self._lockfile_path(),
-            manifest.name,
+            key,
             {
                 "source": source,
                 "version": manifest.version,
-                "root": str(conduit_root.resolve()),
+                "root": root,
                 "ref": ref or "",
                 "conduits": sorted(owned),
                 "scope": report.scope,
             },
         )
+        if replaces_plain:
+            delete_lockfile_entry(self._lockfile_path(), manifest.name)
         return report
 
     def update_package(self, name: str, *, force: bool = False) -> InstallReport:
@@ -1065,15 +1118,11 @@ class Atelier:
         but stay package-owned (their lockfile ownership is preserved across the
         update).
 
-        :param name: installed package name (lockfile key).
+        :param name: installed package name.
         :param force: overwrite existing conduits.
-        :raises PackageError: if no package by that name is installed.
+        :raises PackageError: if the package is not installed here or globally.
         """
-        entry = read_lockfile(self._lockfile_path()).get(name)
-        if entry is None:
-            raise PackageError(
-                f"package not installed: {name} (install it with `atelier add`)"
-            )
+        _, entry = self._find_install(name)
         report = self.install_package(
             entry["source"],
             ref=entry.get("ref") or None,
@@ -1085,9 +1134,9 @@ class Atelier:
         merged_conduits = sorted(
             set(entry.get("conduits", [])) | set(report.conduits_installed)
         )
-        new_entry = read_lockfile(self._lockfile_path()).get(name, {})
+        key, new_entry = self._find_install(name)
         new_entry["conduits"] = merged_conduits
-        write_lockfile(self._lockfile_path(), name, new_entry)
+        write_lockfile(self._lockfile_path(), key, new_entry)
         return report
 
     def remove_package(self, name: str) -> RemoveReport:
@@ -1096,16 +1145,13 @@ class Atelier:
         Only lockfile-owned items are removed: collision-skipped conduits, user
         data, and user schedules are left intact (D6, D7).
 
-        :param name: installed package name (lockfile key).
-        :raises PackageError: if no package by that name is installed.
+        :param name: installed package name.
+        :raises PackageError: if the package is not installed here or globally.
         """
-        entry = read_lockfile(self._lockfile_path()).get(name)
-        if entry is None:
-            raise PackageError(
-                f"package not installed: {name} (see installed packages with `atelier add`)"
-            )
-        report = RemoveReport(name=name)
+        key, entry = self._find_install(name)
         global_scope = entry.get("scope", "global") == "global"
+        base = self.settings.global_atelier_dir if global_scope else self.settings.atelier_dir
+        report = RemoveReport(name=name, conduit_root=base / "conduits")
         for conduit in entry.get("conduits", []):
             removed = (
                 self.store.delete_conduit_global(conduit)
@@ -1114,7 +1160,7 @@ class Atelier:
             )
             if removed:
                 report.conduits_removed.append(conduit)
-        delete_lockfile_entry(self._lockfile_path(), name)
+        delete_lockfile_entry(self._lockfile_path(), key)
         return report
 
     async def run_single_task(self, payload: RunTaskInput) -> RunTaskOutput:

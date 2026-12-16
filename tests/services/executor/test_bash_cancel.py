@@ -186,6 +186,25 @@ async def test_a_background_child_holding_the_output_is_named_at_the_timeout(tmp
     )
 
 
+async def test_stop_releases_pipes_held_open_past_the_drain_timeout():
+    """A stopped runner can close its event loop immediately after this step."""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    stdout, stderr = Mock(), Mock()
+    proc = SimpleNamespace(
+        pid=None,
+        stdout=SimpleNamespace(_transport=stdout),
+        stderr=SimpleNamespace(_transport=stderr),
+    )
+    # An inherited writer keeps both reads pending even after the shell exits.
+    pumps = [asyncio.create_task(asyncio.Event().wait()) for _ in range(2)]
+    await asyncio.wait_for(BashExecutor()._stop(proc, pumps), timeout=3)
+    assert all(pump.cancelled() for pump in pumps)
+    stdout.close.assert_called_once_with()
+    stderr.close.assert_called_once_with()
+
+
 class _FakeProc:
     """Stand-in for the shell process, recording a direct kill."""
 

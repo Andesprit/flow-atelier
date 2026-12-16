@@ -46,7 +46,12 @@ from flow_atelier.schemas.log import (
     TurnUsage,
     UsageLimit,
 )
-from flow_atelier.services.executor.base import ExecutorBase, FlowContext, child_environ
+from flow_atelier.services.executor.base import (
+    ExecutorBase,
+    FlowContext,
+    child_environ,
+    close_output_pipes,
+)
 from flow_atelier.services.executor.cloud_sandbox import (
     cloud_sandbox,
     product_git_guard,
@@ -176,17 +181,6 @@ async def _spawn_agent(client: Any, cmd: str, *args: str, cwd: str, env: dict[st
                 break
             except TimeoutError:
                 continue
-
-
-def _close_proc_transports(proc: asyncio.subprocess.Process) -> None:
-    """Explicitly close pipe transports on Windows to prevent ``__del__`` errors."""
-    for stream in (proc.stdout, proc.stderr):
-        if stream is None:
-            continue
-        transport = getattr(stream, "_transport", None)
-        if transport is not None:
-            with contextlib.suppress(OSError, ValueError):
-                transport.close()
 
 
 DEFAULT_DONE_MARKER = "[ATELIER_DONE]"
@@ -1647,7 +1641,7 @@ class AcpHarnessExecutor(ExecutorBase):
                         )
                     drain.cancel()
                 if sys.platform == "win32":
-                    _close_proc_transports(proc)
+                    close_output_pipes(proc)
 
     @staticmethod
     async def _probe_prompt(
@@ -1905,7 +1899,7 @@ class AcpHarnessExecutor(ExecutorBase):
                     if succeeded and sys.platform != "win32":
                         await _close_agent_quickly(proc)
                     if sys.platform == "win32":
-                        _close_proc_transports(proc)
+                        close_output_pipes(proc)
         finally:
             if not succeeded and agent_proc is not None and sys.platform != "win32":
                 # A failed, stopped or timed-out turn must not leave the

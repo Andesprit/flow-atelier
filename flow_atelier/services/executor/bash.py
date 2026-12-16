@@ -15,7 +15,12 @@ from pathlib import Path
 
 from flow_atelier.schemas.conduit import TaskDefinition
 from flow_atelier.schemas.log import ExecutionResult, IntermediateStep, StepKind
-from flow_atelier.services.executor.base import ExecutorBase, FlowContext, child_environ
+from flow_atelier.services.executor.base import (
+    ExecutorBase,
+    FlowContext,
+    child_environ,
+    close_output_pipes,
+)
 from flow_atelier.services.executor.cloud_sandbox import cloud_sandbox, product_git_guard
 
 logger = logging.getLogger(__name__)
@@ -305,7 +310,12 @@ class BashExecutor(ExecutorBase):
             # the step.
             for p in pumps:
                 p.cancel()
-            await asyncio.gather(*pumps, return_exceptions=True)
+            try:
+                await asyncio.gather(*pumps, return_exceptions=True)
+            finally:
+                # Cancelling a read does not close its pipe. The runner's
+                # event loop can shut down immediately after this returns.
+                close_output_pipes(proc)
 
     async def execute(
         self,

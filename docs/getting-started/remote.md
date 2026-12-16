@@ -19,6 +19,12 @@ and an agent can use your provider account, send data or incur charges.
 Choose a trusted, low-impact project first. Keep workflows that ask questions
 or need interactive approval on the local dashboard.
 
+Google sign-in opens your Remote workspace. Each coding agent uses its own
+credentials on the paired computer. The sample and project check need no
+agent account. Before approving an agent workflow, check the provider's
+[terms for unattended use](../configuration/agent-logins.md).
+Never paste an agent login file or API key into a pairing prompt.
+
 Remote shows status, timing and safe labels. It stores account and computer
 identifiers, your chosen labels, approved workflow names, random
 approval IDs and job history. File fingerprints stay on the computer.

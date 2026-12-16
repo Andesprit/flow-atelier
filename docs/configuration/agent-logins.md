@@ -10,10 +10,16 @@ your provider's current terms before you run agents unattended or on a
 schedule. API keys or business plans are the route providers document for
 automation.
 
-- Anthropic (Claude Code):
-  [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) and
+- Anthropic (Claude Code): check [the integration rules](https://code.claude.com/docs/en/legal-and-compliance)
+  for your use case. Sign in through the provider's own tools. For a
+  third-party service built on Claude, use an authorized API or cloud
+  integration. Keep subscription tokens out of the service. Review the
+  [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) or
   [Commercial Terms](https://www.anthropic.com/legal/commercial-terms).
-- OpenAI (Codex): [Terms of Use](https://openai.com/policies/terms-of-use).
+- OpenAI (Codex): see the [non-interactive guide](https://learn.chatgpt.com/docs/non-interactive-mode)
+  and [Terms of Use](https://openai.com/policies/terms-of-use). A saved
+  login can authorize work. Protect the auth file like a password and
+  check the workspace policy for unattended execution.
 - Google (Gemini CLI):
   [Gemini CLI terms and privacy](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md).
 

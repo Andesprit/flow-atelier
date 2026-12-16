@@ -1,10 +1,11 @@
 """Abstract executor contract and FlowContext."""
 from __future__ import annotations
 
+import asyncio
 import os
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +32,22 @@ MAX_DELEGATION_DEPTH = 5
 _dropped_credential_env: ContextVar[frozenset[str]] = ContextVar(
     "dropped_credential_env", default=frozenset(),
 )
+
+
+def close_output_pipes(proc: asyncio.subprocess.Process) -> None:
+    """Release both subprocess readers before the event loop closes.
+
+    StreamReader has no public close method. An inherited writer can keep it
+    open after cancellation, leaving Windows to finalize an open pipe after
+    the loop has shut down. A reader already at EOF may have no transport.
+    """
+    for stream in (proc.stdout, proc.stderr):
+        if stream is None:
+            continue
+        transport = getattr(stream, "_transport", None)
+        if transport is not None:
+            with suppress(OSError, ValueError):
+                transport.close()
 
 
 @contextmanager

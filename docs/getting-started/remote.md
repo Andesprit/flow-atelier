@@ -88,7 +88,7 @@ The commands below need a CLI with runner support. They are unavailable
 in 0.14.1. Guided setup above already includes this code.
 
 ```sh
-atelier runner connect https://flow-atelier-remote.andesprit.com
+atelier runner connect --origin https://flow-atelier-remote.andesprit.com
 atelier runner status
 atelier runner folders
 ```

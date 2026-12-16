@@ -64,6 +64,8 @@ def _git_source(raw: str, url: str) -> PackageSource:
     :param raw: the source string the user passed.
     :param url: the git URL to fetch.
     """
+    if _git_basename(url) in ("", ".", ".."):
+        raise PackageError("expected a repository name in the git URL")
     digest = hashlib.sha256(url.encode()).hexdigest()[:16]
     return PackageSource(
         raw=raw, is_git=True, location=url, cache_name=f"{digest}/{_git_basename(url)}"
@@ -104,26 +106,24 @@ def _git_fetch(url: str, dest: Path, ref: str | None) -> None:
     """
     if shutil.which("git") is None:
         raise PackageError("git is required to install from a remote source")
+    if ref is not None and (not ref or ref.startswith("-") or ":" in ref):
+        raise PackageError("expected one git branch, tag or commit ID")
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(dest), *args], check=True,
+                       capture_output=True, text=True)
+
     try:
-        if (dest / ".git").exists():
-            subprocess.run(
-                ["git", "-C", str(dest), "fetch", "--depth", "1", "origin",
-                 *( [ref] if ref else [] )],
-                check=True, capture_output=True, text=True,
-            )
-            target = ref or "FETCH_HEAD"
-            subprocess.run(
-                ["git", "-C", str(dest), "reset", "--hard", target],
-                check=True, capture_output=True, text=True,
-            )
-        else:
-            if dest.exists():
-                shutil.rmtree(dest)
-            cmd = ["git", "clone", "--depth", "1"]
-            if ref:
-                cmd += ["--branch", ref]
-            cmd += [url, str(dest)]
-            subprocess.run(cmd, check=True, capture_output=True, text=True)
+        if not (dest / ".git").exists():
+            dest.mkdir(parents=True, exist_ok=True)
+            if any(dest.iterdir()):
+                raise PackageError("unexpected files in the package cache")
+            git("init", "--quiet")
+            git("remote", "add", "origin", url)
+        # Clone --branch cannot accept a commit ID. Use the same explicit
+        # fetch on first install and refresh, including when a branch moved.
+        git("fetch", "--depth", "1", "--", "origin", ref or "HEAD")
+        git("reset", "--hard", "FETCH_HEAD")
     except subprocess.CalledProcessError as e:
         raise PackageError(f"git failed: {e.stderr.strip() or e}") from e
 

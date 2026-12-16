@@ -175,3 +175,18 @@ def test_short_token_prefix_and_ordinary_task_names(monkeypatch):
     assert public_name("task-run", set()) == "task-run"
     assert public_name("device-review", set()) == "device-review"
     assert public_name("dev-review", set()) is None
+
+
+def test_guide_uses_the_actual_guided_setup_entrypoint(monkeypatch):
+    from pathlib import Path
+    from shlex import split
+
+    guide = Path(__file__).resolve().parents[2] / "docs/getting-started/remote.md"
+    command = next(line for line in guide.read_text().splitlines()
+                   if line.startswith("atelier runner connect"))
+    calls = []
+    monkeypatch.setattr("flow_atelier.services.runner.setup.connect",
+                        lambda origin, **kwargs: calls.append(origin))
+    result = CliRunner().invoke(app, split(command)[1:])
+    assert result.exit_code == 0, result.output
+    assert calls == ["https://flow-atelier-remote.andesprit.com"]

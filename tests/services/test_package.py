@@ -206,3 +206,34 @@ def test_delete_lockfile_entry_removes_and_returns(tmp_path):
     assert entry == {"source": "x"}
     assert read_lockfile(path) == {"other": {"source": "y"}}
     assert delete_lockfile_entry(path, "missing") is None
+
+
+def test_install_exact_commit_then_refresh_a_moving_branch(tmp_path):
+    repo = tmp_path / "example.git"
+    repo.mkdir()
+
+    def git(*args):
+        return subprocess.check_output([
+            "git", "-C", str(repo), "-c", "user.name=T",
+            "-c", "user.email=t@example.invalid", *args,
+        ], text=True).strip()
+
+    git("init", "-q", "-b", "main")
+    source = resolve_source(str(repo))
+    cache = tmp_path / "cache"
+    (repo / "example.txt").write_text("one")
+    git("add", ".")
+    git("commit", "-qm", "one")
+    revision = git("rev-parse", "HEAD")
+    git("tag", "v1")
+    (repo / "example.txt").write_text("two")
+    git("commit", "-qam", "two")
+    for ref, expected in ((revision, "one"), ("main", "two"), ("v1", "one"), (None, "two")):
+        dest = fetch_source(source, cache, ref=ref)
+        assert (dest / "example.txt").read_text() == expected
+    (repo / "example.txt").write_text("three")
+    git("commit", "-qam", "three")
+    assert (fetch_source(source, cache, ref="main") / "example.txt").read_text() == "three"
+    with pytest.raises(PackageError):
+        fetch_source(source, cache, ref="missing")
+    assert (dest / "example.txt").read_text() == "three"

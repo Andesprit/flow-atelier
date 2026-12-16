@@ -23,11 +23,17 @@ npm --prefix frontend run build
 diff -qr flow_atelier/dist frontend/dist
 bash scripts/build_docs.sh --strict
 uv build
+uv run --no-project --python 3.13 python scripts/check_sdist.py dist/*.tar.gz
 uv run --locked python scripts/build_binary.py
 uv run --locked python scripts/release_smoke.py dist/atelier
 frontend/node_modules/.bin/playwright install chromium
 node frontend/scripts/browser-smoke.mjs dist/atelier
 ```
+
+Use an empty distribution directory. The archive check compares every file and
+executable bit with `git archive HEAD` and requires the generated `PKG-INFO`.
+A clean Git status alone cannot detect extra files from a documentation cache.
+Investigate any differences before uploading a source package.
 
 The default Mac build verifies an ad hoc signature. Windows produces
 `dist/atelier.exe` and needs Bash on PATH. The artifact check verifies the

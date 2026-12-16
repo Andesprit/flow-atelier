@@ -81,7 +81,13 @@ jobs:
           enable-cache: true
       - run: uv python install 3.13
       - run: uv lock --check
-      - run: uv build
+      - name: Build and verify the source archive against the release commit
+        run: |
+          mkdir -p .cache
+          printf '*\n' > .cache/.gitignore
+          printf 'must stay local\n' > .cache/packaging-test
+          uv build
+          uv run --no-project --python 3.13 python scripts/check_sdist.py dist/*.tar.gz
       - name: Exercise an isolated wheel install, including runner pairing
         run: |
           uv venv --python 3.13 "$RUNNER_TEMP/wheel"

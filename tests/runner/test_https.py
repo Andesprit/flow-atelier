@@ -1,9 +1,12 @@
 import asyncio
+import getpass
+import io
 import json
 import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -14,9 +17,23 @@ from flow_atelier.cli import app
 from flow_atelier.schemas.runner import ENDPOINTS, Pair, Record, Records
 from flow_atelier.services.runner.client import Client
 from flow_atelier.services.runner.local import Local
+from flow_atelier.services.runner.setup import read_pairing_code
 from flow_atelier.services.runner.worker import Worker
 from tests.runner.plane import Plane
 from tests.runner.test_registration import recipe, step
+
+
+def test_interactive_and_piped_pairing_read_one_secret_without_echo(monkeypatch, capsys):
+    stream = io.StringIO("  from-pipe\r\nnext answer\n")
+    monkeypatch.setattr(sys, "stdin", stream)
+    monkeypatch.setattr(getpass, "getpass", lambda _: "from-terminal")
+    assert read_pairing_code() == "from-pipe"
+    assert stream.readline() == "next answer\n"
+    with pytest.raises(ValueError, match="pairing code"):
+        read_pairing_code()
+    monkeypatch.setattr(stream, "isatty", lambda: True)
+    assert read_pairing_code() == "from-terminal"
+    assert capsys.readouterr() == ("", "")
 
 
 def test_https_cli_pairs_polls_without_inbound_socket(tmp_path, monkeypatch):
@@ -93,6 +110,11 @@ def test_https_cli_pairs_polls_without_inbound_socket(tmp_path, monkeypatch):
             monkeypatch.setenv("ATELIER_GLOBAL_ATELIER_DIR", str(tmp_path / "user"))
             token = plane.invite("one")
             cli = CliRunner()
+            # On Windows getpass reads the console even with piped input.
+            # A real one-file executable cannot rely on a terminal in CI.
+            monkeypatch.setattr(getpass, "getpass", lambda *_: pytest.fail("read from console"))
+            empty = cli.invoke(app, ["runner", "pair", origin], input="\n")
+            assert empty.exit_code != 0 and "pairing code" in empty.output.lower()
             result = cli.invoke(app, ["runner", "pair", origin], input=token + "\n")
             assert result.exit_code == 0, result.exception
             assert token not in result.output

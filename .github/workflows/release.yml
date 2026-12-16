@@ -155,6 +155,7 @@ jobs:
       - name: Build binary without distribution credentials
         run: uv run --no-sync python scripts/build_binary.py
       - name: Smoke test the binary
+        timeout-minutes: 10
         shell: bash
         run: |
           uv run --no-sync python scripts/release_smoke.py "dist/${{ matrix.bin }}"

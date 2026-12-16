@@ -46,9 +46,16 @@ def connect(
 @runner.command()
 def pair(origin: str):
     """Pair with an HTTPS control plane using a single-use invitation."""
-    token = typer.prompt("Pairing token", hide_input=True)
-    local = _local()
-    local.pair(Client(origin, local.root), token)
+    from flow_atelier.services.runner.setup import read_pairing_code
+
+    try:
+        token = read_pairing_code()
+        local = _local()
+        local.pair(Client(origin, local.root), token)
+    except PermissionError:
+        raise typer.BadParameter("Pairing refused. Check access and use a new code.") from None
+    except (OSError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from None
 
 
 @runner.command()

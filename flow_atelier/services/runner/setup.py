@@ -3,6 +3,7 @@
 import asyncio
 import getpass
 import re
+import sys
 import tempfile
 from pathlib import Path
 
@@ -11,6 +12,21 @@ from flow_atelier.services.runner.client import Client
 from flow_atelier.services.runner.local import Local, PolicyError
 from flow_atelier.services.runner.project_check import install
 from flow_atelier.services.runner.worker import Worker
+
+
+def read_pairing_code() -> str:
+    """Hide interactive input and read one line from an explicitly redirected stream."""
+    if sys.stdin is None:
+        raise ValueError("Enter a pairing code.")
+    # getpass opens the console on Windows even when stdin is a pipe. It
+    # can also open /dev/tty instead of the pipe on Unix.
+    if sys.stdin.isatty():
+        code = getpass.getpass("Pairing code (hidden): ")
+    else:
+        code = sys.stdin.readline()
+    if not code.strip():
+        raise ValueError("Enter a pairing code.")
+    return code.strip()
 
 
 def make_sample(project):
@@ -134,7 +150,7 @@ def connect(
         identity = local.identity()
     except ValueError:
         print("Use only a code you created in your own account on this site.")
-        local.pair(client, getpass.getpass("Pairing code (hidden): ").strip(), expected=computer)
+        local.pair(client, read_pairing_code(), expected=computer)
         identity = local.identity()
     if identity["origin"] != client.origin:
         raise SystemExit("This computer is already paired with another service.")

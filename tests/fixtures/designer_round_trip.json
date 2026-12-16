@@ -34,6 +34,7 @@
       "permissions": "read-only",
       "deny_cloud_config": true,
       "different_harness_from": null,
+      "approval": false,
       "inputs": {},
       "tasks": null
     },
@@ -59,6 +60,7 @@
       "permissions": "edits",
       "deny_cloud_config": false,
       "different_harness_from": "plan",
+      "approval": false,
       "inputs": {},
       "tasks": null
     },
@@ -85,6 +87,7 @@
       "permissions": null,
       "deny_cloud_config": false,
       "different_harness_from": null,
+      "approval": false,
       "inputs": {
         "snake_case": "{{inputs.snake_case}}",
         "options": {
@@ -119,6 +122,7 @@
           "permissions": "full",
           "deny_cloud_config": false,
           "different_harness_from": null,
+          "approval": false,
           "inputs": {},
           "tasks": null
         },
@@ -144,6 +148,7 @@
           "permissions": null,
           "deny_cloud_config": false,
           "different_harness_from": null,
+          "approval": false,
           "inputs": {},
           "tasks": null
         }
@@ -171,9 +176,38 @@
       "permissions": null,
       "deny_cloud_config": false,
       "different_harness_from": null,
+      "approval": false,
       "inputs": {
         "approve": "yes or no",
         "whyNot": "a reason"
+      },
+      "tasks": null
+    },
+    {
+      "name": "approve",
+      "description": "Approve the release",
+      "task": "Proceed?",
+      "tool": "tool:hitl",
+      "depends_on": [
+        "ask"
+      ],
+      "repeat": 1,
+      "until": null,
+      "while": null,
+      "on_exhaust": "complete",
+      "on_failed_try": "retry",
+      "stagnation_limit": null,
+      "retries": 0,
+      "retry_backoff": 0.0,
+      "timeout": null,
+      "interactive": false,
+      "session": null,
+      "permissions": null,
+      "deny_cloud_config": false,
+      "different_harness_from": null,
+      "approval": true,
+      "inputs": {
+        "ok": "Confirm"
       },
       "tasks": null
     }

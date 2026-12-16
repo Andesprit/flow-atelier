@@ -2,6 +2,26 @@
 
 ## 0.15.0
 
+### Free Remote preview and local launch checks
+
+- Use `atelier runner connect` with the Remote dashboard, or its separate
+  guided installer. Review a recipe with `atelier runner check NAME`.
+  `atelier runner project-check` installs a small, inspectable local check.
+  An optional `atelier runner service` runs the paired worker at login.
+  Unattended agents now need explicit permissions. Review nested defaults
+  and reapprove changed bundles before connecting them.
+- Current runners support individual approval removal, stop requests and
+  local lookup by Remote job ID. Older runners can still finish jobs. Use
+  the latest guided setup to enable these controls. The Remote preview
+  allows unlimited free connections and runs.
+- The dashboard previews folders, shell steps and permissions before
+  launching. Remembering a working directory is opt-in and lasts for the
+  tab. Stored inputs from earlier dashboards are discarded. Check restored
+  board cards before running them. Newly reviewed schedules reject a changed
+  recipe or permission grant and show scheduler health and next fire time.
+- The updater can resolve a release from the GitHub release URL when the API
+  is rate-limited. Asset checksums remain mandatory.
+
 ### Upgrading
 
 <!-- --8<-- [start:upgrade-0-15-0] -->

@@ -6,6 +6,7 @@ facade; routes do at most: validate → call facade → serialize.
 """
 from __future__ import annotations
 
+import hashlib
 import secrets
 from collections.abc import Iterable
 from contextlib import asynccontextmanager, nullcontext
@@ -16,7 +17,7 @@ from urllib.parse import urlsplit
 from anyio import Lock, create_task_group
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import PlainTextResponse
@@ -309,7 +310,14 @@ class FastApiServer(ApiServerBase):
                                  "pwa/icon-512.png"}:
                     return FileResponse(_STATIC_DIR / full_path,
                                         headers={"Cache-Control": "no-cache"})
-                return FileResponse(_STATIC_DIR / "index.html", headers={
+                workspace = hashlib.sha256(
+                    f"{atelier.settings.atelier_dir.resolve()}\\0{atelier.settings.global_atelier_dir.resolve()}".encode()
+                ).hexdigest()
+                html = (_STATIC_DIR / "index.html").read_text(encoding="utf-8")
+                meta = f'<meta name="atelier-workspace" content="{workspace}">'
+                html = html.replace("<head>", f"<head>{meta}", 1)
+                return HTMLResponse(html, headers={
+                    "Cache-Control": "no-store",
                     # The only inline script applies the saved theme before first paint.
                     "Content-Security-Policy": (
                         "default-src 'self'; "

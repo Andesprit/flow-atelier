@@ -1,3 +1,4 @@
+import { workspaceKey } from "@/config/workspace";
 import type { ColumnId } from "@/types/task";
 
 export const KANBAN_COLUMNS: Array<{ id: ColumnId; title: string }> = [
@@ -14,6 +15,6 @@ export const STATUS_BORDER: Record<string, string> = {
 
 export const KANBAN_SCROLL_THRESHOLD = 5;
 
-export const PROJECTS_KEY = "atelier-projects";
-export const ACTIVE_PROJECT_KEY = "atelier-active-project";
-export const TASKS_KEY = "atelier-tasks";
+export const PROJECTS_KEY = workspaceKey("atelier-projects");
+export const ACTIVE_PROJECT_KEY = workspaceKey("atelier-active-project");
+export const TASKS_KEY = workspaceKey("atelier-tasks");

@@ -24,5 +24,7 @@ def test_demo_fails_once_then_passes_and_is_marked_simulated(tmp_path, monkeypat
     assert "simulated shell scripts" in out
     assert out.index("TESTS FAILED") < out.index("TESTS PASSED")
     assert "Accept, with two follow-ups" in out
+    assert out.index("Passed on retry.") < out.index("✗1")
+    assert "summed task time" in out
     assert "1. [simulated agent] Correct" in out
     assert os.listdir(here) == []

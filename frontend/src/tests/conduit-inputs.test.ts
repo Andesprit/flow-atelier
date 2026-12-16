@@ -1,50 +1,35 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { loadConduitInputs, saveConduitInputs } from "@/services/api/conduit-inputs";
-import { CONDUIT_INPUTS_STORAGE_KEY } from "@/constants/dashboard";
+import { describe, it, expect, beforeEach } from "vitest";
+import { forgetLegacyValues, loadRunPath, saveRunPath } from "@/services/api/conduit-run-path";
+import { CONDUIT_INPUTS_STORAGE_KEY, CONDUIT_RUN_PATHS_STORAGE_KEY } from "@/constants/dashboard";
 
-describe("conduit-inputs persistence", () => {
-  beforeEach(() => localStorage.clear());
-  afterEach(() => vi.useRealTimers());
+describe("project-scoped launch storage", () => {
+  beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
 
-  it("round-trips saved inputs", () => {
-    saveConduitInputs("deploy", { token: "abc" });
-    expect(loadConduitInputs("deploy")).toEqual({ token: "abc" });
+  it("discards saved input values and legacy name-only paths, including unexpired ones", () => {
+    localStorage.setItem(CONDUIT_INPUTS_STORAGE_KEY, JSON.stringify({ review: { inputs: { token: "private" }, savedAt: Date.now() } }));
+    localStorage.setItem(CONDUIT_RUN_PATHS_STORAGE_KEY, JSON.stringify({ review: "/wrong" }));
+    forgetLegacyValues();
+    expect(localStorage.length).toBe(0);
+    expect(loadRunPath("A")).toBeNull();
   });
 
-  it("returns null for an unknown conduit", () => {
-    expect(loadConduitInputs("missing")).toBeNull();
+  it("keeps opted-in paths only for the specific scope in this tab", () => {
+    saveRunPath("A", "/first");
+    saveRunPath("B", "/second");
+    expect(loadRunPath("A")).toBe("/first");
+    expect(loadRunPath("B")).toBe("/second");
+    expect(loadRunPath("C")).toBeNull();
+    expect(loadRunPath(undefined)).toBeNull();
+    expect(localStorage.length).toBe(0);
+    saveRunPath("A", null);
+    expect(loadRunPath("A")).toBeNull();
+    expect(loadRunPath("B")).toBe("/second");
   });
 
-  it("drops values older than the TTL", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(0);
-    saveConduitInputs("deploy", { token: "abc" });
-    // 8 days later — past the 7-day lifespan.
-    vi.setSystemTime(8 * 24 * 60 * 60 * 1000);
-    expect(loadConduitInputs("deploy")).toBeNull();
-    expect(localStorage.getItem(CONDUIT_INPUTS_STORAGE_KEY)).toBeNull();
-  });
-
-  it("treats legacy entries without a timestamp as expired", () => {
-    localStorage.setItem(
-      CONDUIT_INPUTS_STORAGE_KEY,
-      JSON.stringify({ deploy: { token: "abc" } }),
-    );
-    expect(loadConduitInputs("deploy")).toBeNull();
-    expect(localStorage.getItem(CONDUIT_INPUTS_STORAGE_KEY)).toBeNull();
-  });
-
-  it("prunes all expired entries during a read and preserves fresh entries", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(0);
-    saveConduitInputs("deploy", { token: "expired-token" });
-    vi.setSystemTime(2 * 24 * 60 * 60 * 1000);
-    saveConduitInputs("build", { branch: "main" });
-    vi.setSystemTime(8 * 24 * 60 * 60 * 1000);
-
-    expect(loadConduitInputs("build")).toEqual({ branch: "main" });
-    const stored = JSON.parse(localStorage.getItem(CONDUIT_INPUTS_STORAGE_KEY)!);
-    expect(Object.keys(stored)).toEqual(["build"]);
+  it("does not guess a path if storage is corrupt", () => {
+    sessionStorage.setItem(CONDUIT_RUN_PATHS_STORAGE_KEY, "bad");
+    expect(loadRunPath("A")).toBeNull();
+    expect(saveRunPath("A", "/p")).toBe(false);
   });
 });

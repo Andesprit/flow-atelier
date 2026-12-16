@@ -12,6 +12,11 @@ const priorFlow = {
   status: "done" as const,
 };
 
+vi.mock("@/services/ConduitProvider", () => ({
+  useConduits: () => ({ conduits: [{ name: "goal_loop", tasks: [] }] }),
+  getConduitSync: (name: string, list: { name: string }[]) => list.find(c => c.name === name),
+}));
+
 vi.mock("@/services/conduits", () => ({
   fetchFlows: () => Promise.resolve([priorFlow]),
   fetchFlowLogs: () =>

@@ -136,6 +136,8 @@ export interface Conduit {
   maxConcurrency?: number;
   interaction?: InteractionPolicy | null;
   runPath?: string;
+  /** Project + resolved definition. Opaque and absent from older servers. */
+  recipeScope?: string;
   inputs: Record<string, string | InputSpec>;
   tasks: ConduitTask[];
 }

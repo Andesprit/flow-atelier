@@ -13,8 +13,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from flow_atelier.core.atelier import Atelier
 from flow_atelier.core.settings import AtelierSettings
 from flow_atelier.modules.engine import check_unknown_inputs
-from flow_atelier.routes.conduits import list_conduits
-from flow_atelier.schemas.api import ConduitDTO, InputAnswer, InputRequest
+from flow_atelier.routes.conduits import list_conduits, preview_launch
+from flow_atelier.schemas.api import (
+    ConduitDTO,
+    InputAnswer,
+    InputRequest,
+    LaunchPreview,
+    PreviewRequest,
+)
 from flow_atelier.schemas.ws import RunMessage
 from flow_atelier.services.api.base import get_atelier
 from flow_atelier.services.api.run_inputs import RunScope, ServerHitlExecutor, ServerPromptSink
@@ -54,6 +60,14 @@ async def project_conduits(
     project: str, atelier: Atelier = Depends(get_atelier),
 ) -> list[ConduitDTO]:
     return await list_conduits(atelier=_project(atelier, project))
+
+
+@router.post("/conduits/{name}/preview", response_model=LaunchPreview)
+def mobile_preview(
+    name: str, payload: PreviewRequest, atelier: Atelier = Depends(get_atelier),
+) -> LaunchPreview:
+    """Preview the same project that the mobile launch will open."""
+    return preview_launch(name, payload, _project(atelier, payload.run_path))
 
 
 class MobileLaunch(RunMessage):
@@ -102,6 +116,10 @@ async def _start(
 
         try:
             conduit = runner.store.read_conduit(payload.conduit_name)
+            if payload.launch_digest is not None:
+                from flow_atelier.services.api.launch import validate_launch
+
+                validate_launch(runner, conduit, payload.run_path, payload.launch_digest)
             check_unknown_inputs(conduit, payload.inputs, subject="mobile launch")
             if scope is None and any(task.tool == "tool:hitl" for task in conduit.tasks):
                 raise ValueError("Use the interactive dashboard for human-input steps.")

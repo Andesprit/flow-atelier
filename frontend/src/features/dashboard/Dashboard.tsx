@@ -17,10 +17,7 @@ import type { ScheduleConfig, ScheduledJob } from "@/types/schedule";
 
 export default function Dashboard() {
   const { conduits, loading, error, refresh } = useConduits();
-  // The form remembers each conduit's inputs and working directory, but the
-  // conduit itself was reset to the first one on every reload and every trip
-  // to another screen. The stored name is checked against the list below once
-  // it has loaded.
+  // Only the selection is persisted by default, scoped to this workspace.
   const [selected, setSelected] = useState(
     () => localStorage.getItem(SELECTED_CONDUIT_STORAGE_KEY) ?? conduits[0]?.name ?? "",
   );
@@ -94,13 +91,14 @@ export default function Dashboard() {
     if (conduit) localStorage.setItem(SELECTED_CONDUIT_STORAGE_KEY, conduit.name);
   }, [conduit]);
 
-  const handleSchedule = (inputs: Record<string, string>, config: ScheduleConfig, scheduleConduitName?: string, runPath?: string) => {
+  const handleSchedule = (inputs: Record<string, string>, config: ScheduleConfig, scheduleConduitName?: string, runPath?: string, launchDigest?: string) => {
     const conduitName = scheduleConduitName ?? conduit.name;
 
     createSchedule({
       conduitName,
       inputs,
       runPath,
+      launchDigest,
       schedule: config,
     })
       .then((job) => {
@@ -124,13 +122,13 @@ export default function Dashboard() {
     });
   };
 
-  const startRun = (conduitName: string, inputs: Record<string, string>, runPath: string) => {
-    run(conduitName, inputs, runPath);
-    toast.success(`Started ${conduitName}`);
+  const startRun = (conduitName: string, inputs: Record<string, string>, runPath: string, digest?: string) => {
+    run(conduitName, inputs, runPath, digest);
+    toast.success(`Requested ${conduitName}`);
   };
 
-  const handleRun = (inputs: Record<string, string>, runPath: string) =>
-    startRun(conduit.name, inputs, runPath);
+  const handleRun = (inputs: Record<string, string>, runPath: string, digest?: string) =>
+    startRun(conduit.name, inputs, runPath, digest);
 
   const handleResume = (flowId: string, conduitName?: string) => {
     resume(flowId, conduitName);
@@ -239,7 +237,7 @@ export default function Dashboard() {
         conduitName=""
         open={addScheduleOpen}
         onOpenChange={setAddScheduleOpen}
-        onConfirm={(config, name, inputs, runPath) => handleSchedule(inputs, config, name, runPath)}
+        onConfirm={(config, name, inputs, runPath, digest) => handleSchedule(inputs, config, name, runPath, digest)}
       />
     </div>
   );

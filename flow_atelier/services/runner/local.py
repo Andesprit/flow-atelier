@@ -16,10 +16,15 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from flow_atelier.core.settings import AtelierSettings
-from flow_atelier.schemas.conduit import MAX_NESTED_CONDUIT_DEPTH, TaskDefinition, ToolType
-from flow_atelier.schemas.runner import Folder, Label, Name, Pair, Poll
-from flow_atelier.services.runner.privacy import outbound
+from flow_atelier.modules.engine import accepted_input_keys, check_unknown_inputs
+from flow_atelier.schemas.conduit import (
+    MAX_NESTED_CONDUIT_DEPTH,
+    TaskDefinition,
+    ToolType,
+    inline_child_conduit,
+)
+from flow_atelier.schemas.runner import Folder, Label, ManagedFolder, ManagedPoll, Name, Pair, Poll
+from flow_atelier.services.runner.privacy import outbound, private_values, public_name
 from flow_atelier.services.store.events import file_lock
 from flow_atelier.services.store.filesystem import FilesystemStore
 
@@ -31,11 +36,13 @@ class PolicyError(ValueError):
 def _check_shell_entry(command: str, bundle: Path) -> None:
     """A general shell program cannot be inspected for all files it may execute."""
     command = command.strip()
+    if not shutil.which("bash"):
+        raise PolicyError("tool:bash requires bash on PATH")
     if re.fullmatch(r"""(?:true|false|pwd|echo|printf)(?:[ \t]+[A-Za-z0-9_ ./:'"=,+%@-]+)?""",
                     command):
         return
     entry = re.fullmatch(
-        r"""(?:(?:bash|sh|python|python3|node)[ \t]+)?(['"]?)"""
+        r"""(?:(?:bash|sh|python|python3(?: -I -S)?|node)[ \t]+)?(['"]?)"""
         r"""\{\{conduit_dir\}\}/([A-Za-z0-9_./-]+)\1(?:[ \t]+[A-Za-z0-9_.=-]+)*""",
         command,
     )
@@ -43,6 +50,12 @@ def _check_shell_entry(command: str, bundle: Path) -> None:
         relative = Path(entry[2])
         if (not relative.is_absolute() and ".." not in relative.parts
                 and (bundle / relative).is_file()):
+            interpreter = command.split(maxsplit=1)[0]
+            if interpreter in {"bash", "sh", "python", "python3", "node"}:
+                if not shutil.which(interpreter):
+                    raise PolicyError(f"the bundled helper requires {interpreter} on PATH")
+            elif os.name != "nt" and not os.access(bundle / relative, os.X_OK):
+                raise PolicyError("bundled helper needs execute permission or an interpreter")
             return
     raise PolicyError("use a bundled helper under {{conduit_dir}} for this shell task")
 
@@ -75,6 +88,13 @@ class Local:
                     slot INTEGER PRIMARY KEY CHECK(slot=1), sequence INTEGER, last_error TEXT);
             """)
             db.execute("BEGIN IMMEDIATE")
+            if "withheld" not in {r["name"] for r in db.execute("PRAGMA table_info(runner_state)")}:
+                db.execute("ALTER TABLE runner_state ADD COLUMN withheld INTEGER DEFAULT 0")
+            if "alias" not in {r["name"] for r in db.execute("PRAGMA table_info(approvals)")}:
+                db.execute("ALTER TABLE approvals ADD COLUMN alias TEXT")
+            if "grant_id" not in {r["name"] for r in db.execute("PRAGMA table_info(approvals)")}:
+                db.execute("ALTER TABLE approvals ADD COLUMN grant_id TEXT")
+                db.execute("UPDATE approvals SET grant_id=lower(hex(randomblob(16)))")
             if "reason" not in {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}:
                 db.execute("ALTER TABLE jobs ADD COLUMN reason TEXT")
             if "created" not in {r["name"] for r in db.execute("PRAGMA table_info(records)")}:
@@ -83,18 +103,55 @@ class Local:
             db.execute("INSERT OR IGNORE INTO runner_state(slot,sequence) "
                        "SELECT 1,COALESCE(MAX(sequence),0) FROM records")
 
+        with file_lock(self.root / "execution.lock", wait=False) as idle:
+            if idle:
+                self._merge_registrations()
+
+    def _merge_registrations(self) -> None:
+        """Reconcile old duplicate IDs. Never choose between conflicting permissions."""
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            groups = {}
+            for row in db.execute("SELECT * FROM folders ORDER BY rowid"):
+                groups.setdefault((row["path"], row["dev"], row["ino"]), []).append(row["id"])
+            for ids in groups.values():
+                if len(ids) == 1:
+                    continue
+                grants = {}
+                advertised = {}
+                for fid in ids:
+                    for row in db.execute("SELECT * FROM approvals WHERE folder=?", (fid,)):
+                        name = row["name"]
+                        grants.setdefault(name, set()).add((row["digest"], row["alias"]))
+                        advertised.setdefault(row["alias"] or name, set()).add(name)
+                    db.execute("DELETE FROM approvals WHERE folder=?", (fid,))
+                db.executemany("DELETE FROM folders WHERE id=?", [(fid,) for fid in ids[1:]])
+                for name, options in grants.items():
+                    digest, alias = next(iter(options))
+                    if len(options) == 1 and len(advertised[alias or name]) == 1:
+                        db.execute(
+                            "INSERT INTO approvals(folder,name,digest,alias,grant_id) "
+                            "VALUES (?,?,?,?,?)",
+                            (ids[0], name, digest, alias, uuid.uuid4().hex),
+                        )
+                    else:
+                        db.execute("UPDATE runner_state SET last_error="
+                                   "'Conflicting registrations removed. Review approvals again.'")
+
     @contextmanager
     def db(self):
         with closing(sqlite3.connect(self.root / "runner.sqlite3")) as db, db:
             db.row_factory = sqlite3.Row
             yield db
 
-    def pair(self, client, token: str) -> None:
+    def pair(self, client, token: str, *, expected: str | None = None) -> None:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM identity").fetchone():
                 raise ValueError("runner already paired")
             identity = client.post("pair", Pair(), token)
+            if expected and identity.id != expected:
+                raise PolicyError("different pairing. Recreate the code from your own dashboard")
             db.execute("INSERT INTO identity VALUES (1,?,?,?)",
                        (client.origin, identity.id, identity.token.get_secret_value()))
 
@@ -113,13 +170,22 @@ class Local:
             raise ValueError("expected a directory")
         fid = uuid.uuid4().hex
         with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT id, path, dev, ino FROM folders WHERE path=? OR (dev=? AND ino=?) "
+                "ORDER BY rowid LIMIT 1", (str(path), str(info.st_dev), str(info.st_ino)),
+            ).fetchone()
+            if existing:
+                if self.folder_path(existing["id"]) != path:
+                    raise PolicyError("registration changed. Check runner folders before removal")
+                return existing["id"]
             db.execute("INSERT INTO folders VALUES (?,?,?,?,?)",
                        (fid, label, str(path), str(info.st_dev), str(info.st_ino)))
         return fid
 
     def folders(self) -> list[sqlite3.Row]:
         with self.db() as db:
-            return db.execute("""SELECT folders.*,name,digest FROM folders
+            return db.execute("""SELECT folders.*,name,digest,alias,grant_id FROM folders
                 LEFT JOIN approvals ON folders.id=approvals.folder ORDER BY id,name""").fetchall()
 
     def revoke(self, fid: str, name: str | None) -> None:
@@ -145,7 +211,7 @@ class Local:
                 raise ValueError("stop the runner before unpairing")
             for table in ("identity", "folders", "approvals", "heartbeat", "records", "jobs"):
                 db.execute(f"DELETE FROM {table}")
-            db.execute("UPDATE runner_state SET sequence=0,last_error=NULL")
+            db.execute("UPDATE runner_state SET sequence=0,last_error=NULL,withheld=0")
 
     def folder_path(self, fid: str) -> Path:
         with self.db() as db:
@@ -166,7 +232,7 @@ class Local:
             if fid not in folders:
                 folders[fid] = Folder(id=fid, label=row["label"], conduits=[])
             if row["name"] is not None:
-                folders[fid].conduits.append(row["name"])
+                folders[fid].conduits.append(row["alias"] or row["name"])
         return list(folders.values())
 
     def advertisement_warnings(self, fid: str | None = None):
@@ -187,7 +253,20 @@ class Local:
         identity = self.identity()
         if client.origin != identity["origin"]:
             raise ValueError("runner credential belongs to another origin")
-        message = outbound(message, self.root, identity["token"])
+        safe = outbound(message, self.root, identity["token"])
+        if route == "records" and safe != message:
+            # Record the change once even if transmission fails and has to be retried.
+            with self.db() as db:
+                for record, filtered in zip(message.records, safe.records, strict=True):
+                    if record.task and filtered.task is None:
+                        updated = db.execute(
+                            "UPDATE records SET body=? WHERE sequence=? AND body=?",
+                            (filtered.model_dump_json(exclude_none=True), record.sequence,
+                             record.model_dump_json(exclude_none=True)),
+                        ).rowcount
+                        if updated:
+                            self.warn_withheld(db)
+        message = safe
         try:
             return client.post(route, message, identity["token"])
         except PermissionError:
@@ -195,8 +274,30 @@ class Local:
                 db.execute("UPDATE heartbeat SET refused=1")
             raise
 
+    @staticmethod
+    def warn_withheld(db) -> None:
+        import sys
+
+        db.execute("UPDATE runner_state SET withheld=withheld+1")
+        total = db.execute("SELECT withheld FROM runner_state").fetchone()[0]
+        if total == 1:
+            print("Warning: task name withheld from Remote. See atelier runner status.",
+                  file=sys.stderr, flush=True)
+
     def poll(self, client, *, claim: bool = True):
-        reply = self.send(client, "poll", Poll(folders=self.inventory(), claim=claim))
+        if getattr(client, "protocol", 1) == 1:
+            reply = self.send(client, "poll", Poll(folders=self.inventory(), claim=claim))
+        if getattr(client, "protocol", 1) == 2:
+            folders = {}
+            for row in self.folders():
+                fid = row["id"]
+                if fid not in folders:
+                    folders[fid] = ManagedFolder(id=fid, label=row["label"], grants={})
+                folder = folders[fid]
+                if row["name"]:
+                    folder.grants[row["alias"] or row["name"]] = row["grant_id"]
+            reply = self.send(client, "poll2", ManagedPoll(folders=list(folders.values()),
+                                                           claim=claim))
         with self.db() as db:
             db.execute("INSERT OR REPLACE INTO heartbeat VALUES (1,?,0)", (time.time(),))
         return reply
@@ -208,31 +309,28 @@ class Local:
             return False, None
         return not row["refused"] and time.time() - row["last_ack"] < 60, row["last_ack"]
 
+    def _private_values(self):
+        with self.db() as db:
+            row = db.execute("SELECT token FROM identity").fetchone()
+        return private_values(self.root, row["token"] if row else "")
+
     @contextmanager
-    def snapshot(self, fid: str, name: str, *, review: Callable[[list[str]], None] | None = None):
-        project = self.folder_path(fid)
-        if review is None:
-            with self.db() as db:
-                row = db.execute("SELECT digest FROM approvals WHERE folder=? AND name=?",
-                                 (fid, name)).fetchone()
-            if row is None:
-                raise PolicyError("conduit requires local approval")
+    def _bundle(self, project: Path, name: str, *, review: bool):
         source = FilesystemStore(project / ".atelier", self.user_dir)
         with tempfile.TemporaryDirectory(dir=self.root) as tmp:
             copy = Path(tmp)
             manifest = {}
             lines = []
-            if review:
-                settings = AtelierSettings(atelier_dir=project / ".atelier",
-                                           global_atelier_dir=self.user_dir,
-                                           _env_file=project / ".env")
+            masked_tasks = 0
+            secrets = self._private_values() if review else set()
 
-            def visit(conduit: str, ancestors: tuple[str, ...]) -> None:
+            def visit(conduit: str, ancestors: tuple[str, ...], provided: dict) -> None:
                 TypeAdapter(Name).validate_python(conduit)
                 if conduit in ancestors or len(ancestors) >= MAX_NESTED_CONDUIT_DEPTH:
                     raise PolicyError("cyclic or too deeply nested conduit")
                 dest = copy / "conduits" / conduit
                 if dest.exists():
+                    validate_inputs(FilesystemStore(copy).read_conduit(conduit), provided)
                     return
                 src = source.conduit_dir(conduit)
                 if src.resolve() != src:
@@ -256,33 +354,118 @@ class Local:
                         manifest[key] = (mode & 0o111,
                                          hashlib.file_digest(stream, "sha256").hexdigest())
                 recipe = FilesystemStore(copy).read_conduit(conduit)
+                validate_inputs(recipe, provided)
+                if recipe.interaction is not None:
+                    raise PolicyError("interaction policies require an attended run")
 
                 def children(tasks: list[TaskDefinition], scope: str) -> None:
+                    nonlocal masked_tasks
                     for task in tasks:
+                        if review and not public_name(task.name, secrets):
+                            masked_tasks += 1
+                        if task.interactive:
+                            raise PolicyError("interactive steps require an attended run")
                         if task.tasks:
+                            validate_inputs(inline_child_conduit(recipe, task), task.inputs)
                             children(task.tasks, f"{scope}.{task.name}")
                         elif task.tool == ToolType.conduit:
-                            visit(task.task.strip(), (*ancestors, conduit))
+                            visit(task.task.strip(), (*ancestors, conduit), task.inputs)
                         elif task.tool == ToolType.bash:
                             _check_shell_entry(task.task, dest)
+                            if review:
+                                lines.append(f"  {scope}.{task.name} shell: {ascii(task.task)}")
                         elif task.tool == ToolType.hitl:
                             raise PolicyError("tool:hitl requires an attended run")
-                        elif review and task.tool.startswith("harness:"):
-                            permissions = task.permissions or settings.agent_permissions or "full"
-                            lines.append(f"  {scope}.{task.name} {task.tool} "
-                                         f"permissions={permissions}")
+                        elif task.tool.startswith("harness:"):
+                            if task.permissions is None:
+                                raise PolicyError(
+                                    "each unattended agent needs explicit permissions"
+                                )
+                            if review:
+                                lines.append(f"  {scope}.{task.name} {task.tool} "
+                                             f"permissions={task.permissions}")
+                        else:
+                            raise PolicyError("unsupported unattended tool")
                 children(recipe.tasks, conduit)
 
-            visit(name, ())
+            def validate_inputs(recipe, provided: dict) -> None:
+                check_unknown_inputs(recipe, provided, subject="Remote launch")
+                required = accepted_input_keys(recipe) - {
+                    key for key, spec in recipe.inputs.items() if spec.default is not None
+                }
+                if missing := required - provided.keys():
+                    raise PolicyError(
+                        f"{len(missing)} required input(s) missing. Add local defaults or pass "
+                        "values to the child recipe"
+                    )
+
+            visit(name, (), {})
+            if masked_tasks:
+                lines.append(f"Warning: {masked_tasks} task name(s) will be withheld from Remote.")
+
             digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
-            if review:
-                review([*lines, f"SHA-256 {digest}"])
+            yield copy, digest, [*lines, f"SHA-256 {digest}"]
+
+    def check(
+        self, project: Path, name: str, label: str = "My project", alias: str | None = None,
+    ) -> list[str]:
+        """Review exactly what dispatch would verify, without pairing or approving."""
+        TypeAdapter(Label).validate_python(label)
+        project = project.resolve(strict=True)
+        if not project.is_dir():
+            raise PolicyError("expected a directory")
+        with self._bundle(project, name, review=True) as (_, _, lines):
+            secrets = self._private_values()
+            if not public_name(label, secrets, label=True):
+                lines.append("Warning: project label withheld. The dashboard will show its ID.")
+            if not public_name(alias or name, secrets):
+                raise PolicyError("name withheld by privacy filter. Use a safe --public-name.")
+            return lines
+
+    def approved_name(self, fid: str, advertised: str, grant: str | None = None) -> str:
+        with self.db() as db:
+            row = db.execute(
+                "SELECT name,grant_id FROM approvals WHERE folder=? AND COALESCE(alias,name)=?",
+                (fid, advertised),
+            ).fetchone()
+        if row is None:
+            raise PolicyError("conduit requires local approval")
+        if grant and row["grant_id"] != grant:
+            raise PolicyError("approval changed after launch. Request a new run")
+        return row["name"]
+
+    @contextmanager
+    def snapshot(
+        self, fid: str, name: str, *, review: Callable[[list[str]], None] | None = None,
+        alias: str | None = None,
+    ):
+        project = self.folder_path(fid)
+        if review is None:
             with self.db() as db:
-                if review:
+                if not db.execute("SELECT 1 FROM approvals WHERE folder=? AND name=?",
+                                  (fid, name)).fetchone():
+                    raise PolicyError("conduit requires local approval")
+        if alias is not None and not public_name(alias, self._private_values()):
+            raise PolicyError("choose a public name that passes the privacy filter")
+        with self._bundle(project, name, review=review is not None) as (copy, digest, lines):
+            if review is not None:
+                if alias:
+                    lines.append(f"Advertise as {alias}")
+                review(lines)
+            with self.db() as db:
+                if review is not None:
                     db.execute("BEGIN IMMEDIATE")
                     self.folder_path(fid)
-                    db.execute("INSERT OR REPLACE INTO approvals VALUES (?,?,?)",
-                               (fid, name, digest))
+                    if db.execute(
+                        "SELECT 1 FROM approvals WHERE folder=? AND name<>? "
+                        "AND COALESCE(alias,name)=?", (fid, name, alias or name),
+                    ).fetchone():
+                        raise PolicyError("public name already used in this project")
+                    db.execute(
+                        "INSERT OR REPLACE INTO approvals(folder,name,digest,alias,grant_id)"
+                        " VALUES (?,?,?,?,?)",
+                        (fid, name, digest, alias, uuid.uuid4().hex),
+                    )
                 else:
                     row = db.execute("SELECT digest FROM approvals WHERE folder=? AND name=?",
                                      (fid, name)).fetchone()
@@ -290,7 +473,9 @@ class Local:
                         raise PolicyError("conduit requires local approval")
             yield project, copy
 
-    def approve(self, fid: str, name: str,
-                review: Callable[[list[str]], None] = lambda _: None) -> None:
-        with self.snapshot(fid, name, review=review):
+    def approve(
+        self, fid: str, name: str, review: Callable[[list[str]], None] = lambda _: None,
+        *, alias: str | None = None,
+    ) -> None:
+        with self.snapshot(fid, name, review=review, alias=alias):
             pass

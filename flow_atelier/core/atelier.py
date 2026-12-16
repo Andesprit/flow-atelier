@@ -1252,9 +1252,20 @@ class Atelier:
             schedule supplies an input the conduit cannot use, or the
             schedule omits a required (default-less) conduit input
         """
-        if payload.conduit_name not in self.store.list_conduits():
+        target = self
+        folder = Path(payload.run_path).absolute()
+        if payload.launch_digest is not None:
+            from flow_atelier.services.api.launch import resolve_folder
+
+            folder = resolve_folder(self, payload.run_path)
+            target = Atelier(base_dir=folder / ".atelier")
+        if payload.conduit_name not in target.store.list_conduits():
             raise ValueError(f"unknown conduit: {payload.conduit_name!r}")
-        conduit = self.store.read_conduit(payload.conduit_name)
+        conduit = target.store.read_conduit(payload.conduit_name)
+        if payload.launch_digest is not None:
+            from flow_atelier.services.api.launch import validate_launch
+
+            validate_launch(target, conduit, str(folder), payload.launch_digest)
         check_unknown_inputs(
             conduit, payload.inputs, subject=f"schedule for {payload.conduit_name!r}"
         )
@@ -1268,7 +1279,7 @@ class Atelier:
                 f"inputs: {sorted(missing)}"
             )
         return self.schedule_store.create(
-            payload.model_copy(update={"run_path": str(Path(payload.run_path).absolute())})
+            payload.model_copy(update={"run_path": str(folder)})
         )
 
     def delete_schedule(self, schedule_id: str) -> ScheduledJob:

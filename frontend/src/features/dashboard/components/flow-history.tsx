@@ -1,3 +1,4 @@
+import { useLaunchPreview } from "./launch-preview";
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { toast } from "sonner";
 import { useConduits, getConduitSync } from "@/services/ConduitProvider";
@@ -44,7 +45,7 @@ interface Props {
   onCancelRun?: (flowId: string) => void;
   onResumeRun?: (flowId: string, conduitName?: string) => void;
   /** Start a fresh run of a finished one, with the same inputs and working directory. */
-  onRunAgain?: (conduitName: string, inputs: Record<string, string>, runPath: string) => void;
+  onRunAgain?: (conduitName: string, inputs: Record<string, string>, runPath: string, digest?: string) => void;
 }
 
 export function FlowHistory({
@@ -201,6 +202,10 @@ export function FlowHistory({
     : undefined;
 
   const [flowLogs, setFlowLogs] = useState<LogEntry[]>([]);
+  const [reviewRun, setReviewRun] = useState<typeof selectedLiveRun>();
+  const rerun = useLaunchPreview(
+    reviewRun && getConduitSync(reviewRun.conduitName, conduits), reviewRun?.runPath ?? "",
+  );
   const [priorTasks, setPriorTasks] = useState<FlowDrawerTask[]>([]);
   const [priorRunPath, setPriorRunPath] = useState<string | undefined>();
 
@@ -414,6 +419,25 @@ export function FlowHistory({
         <ScheduledJobs jobs={scheduledJobs} onDelete={onDeleteJob} onAdd={onAddSchedule} />
       )}
 
+      {reviewRun && (
+        <Dialog open onOpenChange={open => { if (!open) setReviewRun(undefined); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Review before running again</DialogTitle>
+              <DialogDescription>This starts a new run with the previous inputs.</DialogDescription>
+            </DialogHeader>
+            {rerun.panel}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setReviewRun(undefined)}>Cancel</Button>
+              <Button disabled={!rerun.data} onClick={() => {
+                if (!rerun.data) return;
+                onRunAgain?.(reviewRun.conduitName, reviewRun.inputs, rerun.data.runPath, rerun.data.launchDigest);
+                setReviewRun(undefined);
+              }}>Start another run</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
       <FlowDrawer
         open={!!selectedFlowId}
         onClose={handleDrawerClose}
@@ -463,7 +487,12 @@ export function FlowHistory({
           // Only a run this tab started knows its inputs; a prior flow resumed
           // here carries an empty path and would rerun nowhere.
           onRunAgain && selectedLiveRun && selectedLiveRun.status !== "running" && selectedLiveRun.runPath
-            ? () => onRunAgain(selectedLiveRun.conduitName, selectedLiveRun.inputs, selectedLiveRun.runPath)
+            ? () => {
+                const rerunRecipe = getConduitSync(selectedLiveRun.conduitName, conduits);
+                if (!rerunRecipe) { toast.error("Reload the dashboard to review this recipe."); return; }
+                if (rerunRecipe.recipeScope) setReviewRun(selectedLiveRun);
+                else onRunAgain(selectedLiveRun.conduitName, selectedLiveRun.inputs, selectedLiveRun.runPath);
+              }
             : undefined
         }
         onOpenPath={

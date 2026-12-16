@@ -1,3 +1,4 @@
+import { useLaunchPreview } from "@/features/dashboard/components/launch-preview";
 import { useState, useEffect } from "react";
 import { useConduits, getConduitSync } from "@/services/ConduitProvider";
 import { useTaskStore } from "@/runner";
@@ -27,6 +28,10 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
   const conduit = getConduitSync(selectedConduit, conduits) ?? conduits[0];
   const [values, setValues] = useState<Record<string, string>>({});
   const [runPath, setRunPath] = useState("");
+  const current = step === "run-task" && editTask ? getConduitSync(editTask.name, conduits) : conduit;
+  const preview = useLaunchPreview(
+    open && (step === "run-task" || step === "conduit-inputs") ? current : undefined, runPath,
+  );
   const [selectedProjectId, setSelectedProjectId] = useState(projectId);
   const [runPrompt, setRunPrompt] = useState("");
   const [nodes, setNodes] = useState<ConduitTask[]>([]);
@@ -45,9 +50,10 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
     if (isEditing && editTask) {
       setStep("run-task");
       setSelectedConduit(editTask.name);
-      setValues({ ...(editTask.inputs ?? {}) });
       const c = getConduitSync(editTask.name, conduits);
-      setRunPath(editTask.runPath ?? editTask.inputs?.runPath ?? c?.runPath ?? "");
+      const changed = editTask.recipeScope !== c?.recipeScope;
+      setValues(changed ? {} : { ...(editTask.inputs ?? {}) });
+      setRunPath(changed ? c?.runPath ?? "" : editTask.runPath ?? c?.runPath ?? "");
       setRunPrompt(editTask.prompt ?? "");
       setSelectedProjectId(editTask.projectId);
     } else {
@@ -78,7 +84,9 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
       name: conduit.name,
       projectId: selectedProjectId,
       inputs: submittedInputs(conduit, values),
-      runPath: runPath || undefined,
+      runPath: (preview.data?.runPath ?? runPath) || undefined,
+      recipeScope: conduit.recipeScope,
+      launchDigest: preview.data?.launchDigest,
     });
     onOpenChange(false);
     reset();
@@ -91,7 +99,10 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
     updateTaskData(editTask.name, {
       inputs: editConduit ? submittedInputs(editConduit, values) : undefined,
       prompt: isCustom ? runPrompt || undefined : undefined,
-      runPath: runPath || undefined,
+      runPath: (preview.data?.runPath ?? runPath) || undefined,
+      recipeScope: editConduit?.recipeScope,
+      launchDigest: preview.data?.launchDigest,
+      needsReview: false,
     });
     // Delegate the run to the kanban layer so the "run" button follows the
     // exact same path as dragging into "in progress" (startTask + conduitRun).
@@ -201,6 +212,7 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
   };
 
   return {
+    preview,
     step,
     setStep,
     fieldErrors,

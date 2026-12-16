@@ -201,7 +201,10 @@ def test_readme_agent_and_shell_examples(guide_env, tmp_path):
         "No finding. [ATELIER_DONE]"
     )
     readme = (_REPO_ROOT / "README.md").read_text()
-    _install, demo, hello, explain, ask, _serve = _BASH_BLOCK.findall(readme)
+    _install, stable, demo, hello, explain, ask, _serve = _BASH_BLOCK.findall(readme)
+    assert "atelier run hello --input name=world" in stable
+    assert "atelier outputs latest" in stable
+    assert all(cmd not in stable for cmd in ("demo", "runner", "pair", "serve"))
     assert demo == "atelier demo --open\n"
     assert explain.endswith("atelier run explain --open\n")
     first_ask, = _BASH_BLOCK.findall(_GUIDE.read_text().split("### Call from a script")[0])

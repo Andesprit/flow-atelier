@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getSchedulerStatus, type SchedulerStatus } from "@/services/api/schedules";
 import type { ScheduledJob } from "@/types/schedule";
 import { cn } from "@/lib/cn";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -35,6 +36,7 @@ function fmtDays(job: ScheduledJob): string {
       minute: "2-digit",
     });
   }
+  if (schedule.everyMinutes) return `Every ${schedule.everyMinutes} minutes`;
   const dayStr = schedule.days?.map((d) => DAY_LABELS[d]).join(", ") ?? "";
   const timeStr = schedule.times?.join(", ") ?? "";
   return [dayStr, timeStr].filter(Boolean).join(" · ");
@@ -42,10 +44,30 @@ function fmtDays(job: ScheduledJob): string {
 
 export function ScheduledJobs({ jobs, onDelete, onAdd }: Props) {
   const [pendingDelete, setPendingDelete] = useState<ScheduledJob | null>(null);
+  const [status, setStatus] = useState<SchedulerStatus | null>();
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const next = await getSchedulerStatus();
+        if (active) setStatus(next);
+      } catch { if (active) setStatus(null); }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [jobs]);
+  const entries = new Map(status?.entries.map(entry => [entry.id, entry]));
   const needsScroll = jobs.length > FLOW_HISTORY_SCROLL_THRESHOLD;
 
   return (
     <div>
+      <p role="status" className="mb-3 text-sm text-muted-foreground">
+        {status ? <>
+          <strong className="text-foreground">{status.active ? "Scheduler active" : "Scheduler off"}</strong> · {status.timezone}
+          {!status.active && <> · Jobs won’t run until you start <code>atelier schedule daemon</code>.</>}
+        </> : status === null ? "Scheduler status unavailable" : "Checking scheduler…"}
+      </p>
       {onAdd && (
         <div className="flex justify-end mb-3">
           <Button variant="outline" size="sm" onClick={onAdd}>
@@ -67,7 +89,9 @@ export function ScheduledJobs({ jobs, onDelete, onAdd }: Props) {
               no scheduled jobs
             </li>
           )}
-          {jobs.map((job) => (
+          {jobs.map((job) => {
+            const entry = entries.get(job.id);
+            return (
             <li
               key={job.id}
               data-testid="scheduled-job-row"
@@ -96,7 +120,7 @@ export function ScheduledJobs({ jobs, onDelete, onAdd }: Props) {
                   )}
                 >
                   {job.schedule.mode === "once"
-                    ? job.runsCompleted > 0 ? "ran" : "pending"
+                    ? entry?.lastStatus === "failed" ? "failed" : job.runsCompleted > 0 ? "ran" : "pending"
                     : "recurring"}
                 </span>
                 {onDelete && (
@@ -112,10 +136,20 @@ export function ScheduledJobs({ jobs, onDelete, onAdd }: Props) {
                 )}
               </div>
               <div className="mt-0.5 truncate pl-4 text-label text-muted-foreground">
-                {fmtDays(job)}
+                {fmtDays(job)}{job.schedule.mode === "once" && " · browser time"}
+              </div>
+              <div className="mt-1 pl-4 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                <code>{entry?.folder ?? job.runPath}</code>
+                {entry && <>
+                  <div>{entry.nextFire
+                    ? (status?.active ? "Next " : "Planned while off ") + entry.nextFire.replace("T", " ") + " · " + entry.timezone
+                    : "No next run"}</div>
+                  {entry.lastStatus && <div>Last run {entry.lastStatus}{entry.lastFlowId && " · " + entry.lastFlowId}</div>}
+                </>}
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       </ScrollArea>
 

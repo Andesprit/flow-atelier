@@ -39,6 +39,7 @@ vi.mock("@/services/api/run-conduit", () => ({ RunConduitSocket: FakeSocket }));
 
 const SLOW: Conduit = {
   name: "slow",
+  runPath: "/p",
   description: "",
   inputs: {},
   tasks: [
@@ -64,7 +65,6 @@ const { ThemeProvider } = await import("@/context/ThemeContext");
 const { default: Dashboard } = await import("@/features/dashboard/Dashboard");
 const { Kanban } = await import("@/features/kanban/Kanban");
 const { useTaskStore } = await import("@/runner");
-const { saveRunPath } = await import("@/services/api/conduit-run-path");
 
 let path = "";
 let go: (delta: number) => void = () => {};
@@ -123,7 +123,6 @@ const runsSent = (sock: FakeSocket) => sock.sent.filter((m) => m.type === "run" 
 beforeEach(() => {
   FakeSocket.all = [];
   localStorage.clear();
-  saveRunPath("slow", "/p");
   fetchFlows.mockClear();
   useTaskStore.getState().setTasks([]);
 });
@@ -387,11 +386,12 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
   it("keeps the card of a run that is going in this browser", () => {
     useTaskStore.getState().setTasks([
       {
-        name: "slow", projectId: "default", inputs: {}, createdAt: 1, column: "in_progress",
-        flow: { flowId: "k1", startedAt: 1, currentTaskIndex: 0, taskStatuses: {}, logLines: [] },
+        name: "slow", projectId: "default", inputs: { token: "secret" }, prompt: "secret", createdAt: 1, column: "in_progress",
+        flow: { flowId: "k1", startedAt: 1, currentTaskIndex: 0, taskStatuses: {}, logLines: [{ t: 1, text: "secret", level: "info" }] },
       },
     ]);
     const saved = JSON.parse(localStorage.getItem("atelier-tasks")!).state.tasks;
-    expect(saved).toMatchObject([{ name: "slow", column: "in_progress", flow: { flowId: "k1" } }]);
+    expect(saved).toMatchObject([{ name: "slow", column: "in_progress", needsReview: true, flow: { flowId: "k1" } }]);
+    expect(JSON.stringify(saved)).not.toContain("secret");
   });
 });

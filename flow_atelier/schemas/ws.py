@@ -29,6 +29,7 @@ class RunMessage(_WsBase):
     conduit_name: str
     inputs: dict[str, Any] = Field(default_factory=dict)
     run_path: str
+    launch_digest: str | None = None
     origin: Origin = "dashboard"
 
 

@@ -1,12 +1,16 @@
+import { forgetLegacyValues } from "./api/conduit-run-path";
 import { BASE_URL, USE_MOCK, getApiToken, setApiToken } from "@/config/env";
 import {
   CONDUIT_INPUTS_STORAGE_KEY,
   CONDUIT_RUN_PATHS_STORAGE_KEY,
   DRAFT_CONDUIT_STORAGE_KEY,
+  SELECTED_CONDUIT_STORAGE_KEY,
+  NOTIFY_STORAGE_KEY,
 } from "@/constants/dashboard";
-import { TASKS_KEY } from "@/constants/kanban";
+import { TASKS_KEY, ACTIVE_PROJECT_KEY, PROJECTS_KEY } from "@/constants/kanban";
 import { toCamelCase, toSnakeCase } from "./transforms";
 
+forgetLegacyValues();
 let login: Promise<boolean> | undefined;
 let generation = 0;
 
@@ -37,11 +41,14 @@ export function authenticate(): Promise<boolean> {
 export async function forgetToken(): Promise<void> {
   await fetchJson(BASE_URL + "/session", undefined, { method: "DELETE" });
   setApiToken("");
+  try { window.sessionStorage.removeItem(CONDUIT_RUN_PATHS_STORAGE_KEY); } catch { /* disabled */ }
   try {
     window.localStorage.removeItem(CONDUIT_INPUTS_STORAGE_KEY);
     window.localStorage.removeItem(CONDUIT_RUN_PATHS_STORAGE_KEY);
     window.localStorage.removeItem(DRAFT_CONDUIT_STORAGE_KEY);
-    window.localStorage.removeItem(TASKS_KEY);
+    for (const key of [TASKS_KEY, ACTIVE_PROJECT_KEY, PROJECTS_KEY, SELECTED_CONDUIT_STORAGE_KEY, NOTIFY_STORAGE_KEY]) {
+      window.localStorage.removeItem(key);
+    }
   } catch { /* Storage may be disabled. */ }
   window.location.reload();
 }

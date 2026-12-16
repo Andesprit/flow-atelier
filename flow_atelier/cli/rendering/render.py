@@ -572,7 +572,7 @@ def render_run_footer(events: list[TaskEvent], console: Console) -> None:
         parts.append(f"[yellow]⚠{unmet} condition not met[/yellow]")
     summary = "  ".join(parts) if parts else "—"
     console.print(
-        f"[dim]{summary}  ·  total {_format_duration_seconds(total_dur)}[/dim]"
+        f"[dim]{summary}  ·  summed task time {_format_duration_seconds(total_dur)}[/dim]"
     )
 
 

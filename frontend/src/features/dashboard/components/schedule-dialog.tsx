@@ -1,3 +1,4 @@
+import { useLaunchPreview } from "./launch-preview";
 import { useState, useEffect } from "react";
 import { Clock, X } from "lucide-react";
 import type { ScheduleConfig } from "@/types/schedule";
@@ -26,6 +27,7 @@ interface Props {
     conduitName: string,
     inputs: Record<string, string>,
     runPath: string,
+    launchDigest?: string,
   ) => void;
 }
 
@@ -43,11 +45,11 @@ function localIsoDefault() {
   const d = new Date();
   d.setMinutes(d.getMinutes() + 60);
   d.setSeconds(0, 0);
-  return d.toISOString().slice(0, 16);
+  return toLocalIso(d).slice(0, 16);
 }
 
-function toLocalIso(datetimeLocal: string) {
-  const d = new Date(datetimeLocal);
+function toLocalIso(datetimeLocal: string | Date) {
+  const d = typeof datetimeLocal === "string" ? new Date(datetimeLocal) : datetimeLocal;
   const offsetMs = d.getTimezoneOffset() * 60000;
   const local = new Date(d.getTime() - offsetMs);
   const offsetMin = d.getTimezoneOffset();
@@ -81,6 +83,7 @@ export function ScheduleDialog({
   const [runPath, setRunPath] = useState(defaultRunPath ?? "");
 
   const selectedConduit = getConduitSync(selectedConduitName, conduits);
+  const preview = useLaunchPreview(open ? selectedConduit : undefined, runPath, true);
 
   useEffect(() => {
     if (open) {
@@ -95,6 +98,7 @@ export function ScheduleDialog({
   const handleConduitSelect = (cName: string) => {
     setSelectedConduitName(cName);
     const c = getConduitSync(cName, conduits);
+    setRunPath(c?.runPath ?? "");
     setInputValues(
       c ? Object.fromEntries(Object.keys(c.inputs).map((k) => [k, ""])) : {},
     );
@@ -122,14 +126,19 @@ export function ScheduleDialog({
   };
 
   const handleConfirm = () => {
-    const base = { name: name || undefined };
+    if (!preview.ready) return;
+    const base = {
+      name: name || undefined,
+      timezone: mode === "once" ? Intl.DateTimeFormat().resolvedOptions().timeZone : preview.data?.timezone,
+    };
     const inputs = selectedConduit ? submittedInputs(selectedConduit, inputValues) : inputValues;
     if (mode === "once") {
       onConfirm(
         { ...base, mode: "once", runAt: toLocalIso(runAt) },
         selectedConduitName,
         inputs,
-        runPath,
+        preview.data?.runPath ?? runPath,
+        preview.data?.launchDigest,
       );
     } else {
       onConfirm(
@@ -141,7 +150,8 @@ export function ScheduleDialog({
         },
         selectedConduitName,
         inputs,
-        runPath,
+        preview.data?.runPath ?? runPath,
+        preview.data?.launchDigest,
       );
     }
     onOpenChange(false);
@@ -149,7 +159,8 @@ export function ScheduleDialog({
 
   const isValid =
     name.trim() !== "" &&
-    !!selectedConduitName &&
+    preview.ready && !!runPath.trim() && !!selectedConduit &&
+    Object.entries(selectedConduit.inputs).every(([key, hint]) => inputDefault(hint) != null || !!inputValues[key]?.trim()) &&
     (mode === "once"
       ? !!runAt
       : selectedDays.length > 0 && times.some((t) => t !== ""));
@@ -230,6 +241,7 @@ export function ScheduleDialog({
               run path
             </label>
             <input
+              aria-label="Schedule working directory"
               value={runPath}
               onChange={(e) => setRunPath(e.target.value)}
               className="w-full border-0 border-b border-border-strong bg-transparent pb-2 font-mono text-data text-foreground focus:border-primary"
@@ -237,6 +249,7 @@ export function ScheduleDialog({
             />
           </div>
 
+          {preview.panel}
           {/* Inputs */}
           {selectedConduit &&
             Object.keys(selectedConduit.inputs).length > 0 && (
@@ -260,6 +273,8 @@ export function ScheduleDialog({
                           </div>
                         </div>
                         <input
+                          aria-label={inputName}
+                          autoComplete="off"
                           value={inputValues[inputName] ?? ""}
                           onChange={(e) =>
                             handleInputChange(inputName, e.target.value)
@@ -274,6 +289,10 @@ export function ScheduleDialog({
               </div>
             )}
 
+          <p className="text-sm text-muted-foreground">
+            {mode === "once" ? "Browser time · " + Intl.DateTimeFormat().resolvedOptions().timeZone
+              : "Scheduler time · " + (preview.data?.timezone ?? "check your computer")}
+          </p>
           {/* Mode tabs */}
           <div className="flex border border-border">
             {(["once", "recurring"] as const).map((m) => (
@@ -316,6 +335,7 @@ export function ScheduleDialog({
                     <button
                       key={value}
                       type="button"
+                      aria-pressed={selectedDays.includes(value)}
                       onClick={() => toggleDay(value)}
                       className={cn(
                         "flex h-9 w-9 items-center justify-center rounded-full border text-label font-mono uppercase transition-colors",

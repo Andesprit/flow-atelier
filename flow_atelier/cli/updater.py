@@ -24,10 +24,12 @@ import hashlib
 import json
 import os
 import platform
+import re
 import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -109,8 +111,30 @@ def _fetch_bytes(url: str) -> bytes:
 
 
 def _latest_release() -> dict[str, Any]:
-    """Return the latest release record from the GitHub API."""
-    return _fetch_json(RELEASES_API)
+    """Pin a single tag even when a shared IP has exhausted the release API."""
+    try:
+        return _fetch_json(RELEASES_API)
+    except urllib.error.HTTPError as exc:
+        if exc.code not in (403, 429):
+            raise
+    base = f"https://github.com/{OWNER}/{REPO}/releases"
+    req = urllib.request.Request(
+        f"{base}/latest", method="HEAD", headers={"User-Agent": "flow-atelier-updater"},
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
+        match = re.fullmatch(re.escape(base) + r"/tag/(v[0-9]+\.[0-9]+\.[0-9]+)", resp.geturl())
+    if not match:
+        raise UpdateError("GitHub did not return a stable release for this repository")
+    tag = match[1]
+    names = ("SHA256SUMS", "atelier-macos-arm64", "atelier-linux-x86_64",
+             "atelier-windows-x86_64.exe")
+    return {
+        "tag_name": tag,
+        "assets": [
+            {"name": name, "browser_download_url": f"{base}/download/{tag}/{name}"}
+            for name in names
+        ],
+    }
 
 
 def _download_and_verify(

@@ -6,6 +6,7 @@ export interface CreateScheduleRequest {
   conduitName: string;
   inputs: Record<string, string>;
   runPath?: string;
+  launchDigest?: string;
   schedule: ScheduleConfig;
 }
 

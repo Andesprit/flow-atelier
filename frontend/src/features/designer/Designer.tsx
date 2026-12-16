@@ -280,7 +280,7 @@ export function Designer() {
     const isExisting = allConduits.some((c) => c.name === conduit.name);
     try {
       if (isExisting) {
-        await updateConduit(payload);
+        await updateConduit({ ...payload, ...(conduit.recipeScope && { recipeScope: conduit.recipeScope }) });
       } else {
         await createConduit(payload);
       }

@@ -467,6 +467,8 @@ def drive_flow(
                     captured_id, "failed", **({"reason": "approval_rejected"} if rejected else {})
                 )
         raise typer.Exit(code=1)
+    if any(event.status == TaskStatus.failed for event in collected):
+        console.print("[green]Passed on retry.[/green] Counts include earlier attempts.")
     render_run_footer(collected, console)
     for warning in unmet_loop_messages(Atelier().get_status(result)):
         console.print(f"[yellow]⚠ {escape(warning)}[/yellow]")

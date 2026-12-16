@@ -758,3 +758,14 @@ async def test_approval_survives_create_read_list_and_update(client):
     )
     assert refused.status_code == 422
     assert "approval requires tool:hitl" in refused.text
+
+
+async def test_stale_designer_save_cannot_replace_a_new_definition(client):
+    initial = (await client.post("/conduits", json=_payload())).json()
+    original_scope = initial["recipe_scope"]
+    change = {"description": "first edit", "recipe_scope": original_scope}
+    saved = await client.patch("/conduits/release_notes", json=change)
+    assert saved.status_code == 200 and saved.json()["recipe_scope"] != original_scope
+    stale = await client.patch("/conduits/release_notes", json={**change, "description": "lost"})
+    assert stale.status_code == 409
+    assert (await client.get("/conduits/release_notes")).json()["description"] == "first edit"

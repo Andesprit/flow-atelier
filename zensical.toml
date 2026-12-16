@@ -18,6 +18,7 @@ nav = [
   { "Getting started" = [
     { "Install" = "getting-started/install.md" },
     { "Quickstart" = "getting-started/quickstart.md" },
+    { "Remote and integrations" = "getting-started/remote.md" },
     { "How a conduit runs" = "getting-started/how-a-conduit-runs.md" },
     { "Your first workflow" = "first-workflow.md" },
   ] },

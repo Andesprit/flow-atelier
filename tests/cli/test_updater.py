@@ -317,3 +317,31 @@ def test_swap_binary_rolls_back_on_replace_failure(tmp_path, monkeypatch):
 
     assert target.exists()
     assert target.read_bytes() == b"original binary"
+
+
+@pytest.mark.parametrize("code", [403, 429])
+def test_rate_limited_update_verifies_two_assets_from_same_tag(monkeypatch, code):
+    from unittest.mock import MagicMock
+    from urllib.error import HTTPError
+
+    base = "https://github.com/Andesprit/flow-atelier/releases"
+    response = MagicMock()
+    response.__enter__.return_value.geturl.return_value = f"{base}/tag/v99.0.0"
+    error = HTTPError(mod.RELEASES_API, code, "Rate limited", {}, None)
+    asset = "atelier-linux-x86_64"
+    monkeypatch.setattr(mod, "_platform_asset_name", lambda: asset)
+    with (
+        patch.object(mod, "_fetch_json", side_effect=error),
+        patch.object(mod.urllib.request, "urlopen", return_value=response),
+        patch.object(mod, "_download_and_verify", return_value=b"checked") as verify,
+        patch.object(mod, "_swap_binary") as swap,
+    ):
+        assert self_update() == "v99.0.0"
+        verify.assert_called_once_with(
+            f"{base}/download/v99.0.0/{asset}", asset, f"{base}/download/v99.0.0/SHA256SUMS",
+        )
+        swap.assert_called_once_with(b"checked")
+        response.__enter__.return_value.geturl.return_value = "https://example.org/tag/v99.0.0"
+        with pytest.raises(UpdateError):
+            self_update()
+        swap.assert_called_once()

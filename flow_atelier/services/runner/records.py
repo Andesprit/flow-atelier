@@ -32,6 +32,8 @@ class Events:
         db.execute("UPDATE runner_state SET sequence=sequence+1")
         seq = db.execute("SELECT sequence FROM runner_state").fetchone()[0]
         record = self._project(job, kind, data, seq)
+        if data.get("task") and record.task is None:
+            self.local.warn_withheld(db)
         db.execute("INSERT INTO records(sequence,body,created) VALUES (?,?,?)",
                    (seq, record.model_dump_json(exclude_none=True), time.time()))
 

@@ -86,7 +86,18 @@ export const useTaskStore = create<TaskStoreState>()(
       partialize: (s) => ({
         tasks: USE_MOCK
           ? s.tasks.filter((t) => !(t.column === "in_progress" && t.flow))
-          : s.tasks,
+          : s.tasks.map(task => ({
+              ...task,
+              // Keep the card and the association with a live run. Ask again for
+              // prompts and values. A restored card must be reviewed before use.
+              needsReview: true,
+              inputs: {},
+              prompt: undefined,
+              launchDigest: undefined,
+              flow: task.flow && {
+                ...task.flow, logLines: [], hitlRequest: undefined, hitlAnswers: undefined,
+              },
+            })),
       }),
       migrate: (persisted, version) => {
         // Clear stale mock seed data when switching to API mode

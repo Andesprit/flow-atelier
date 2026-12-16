@@ -2,11 +2,15 @@ name: Release
 
 on:
   push:
+    branches: ["release/**"]
     tags: ["v*"]
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
+
+env:
+  ATELIER_NO_UPDATE_CHECK: "1"
+  PYTHONUTF8: "1"
 
 jobs:
   verify-version:
@@ -14,10 +18,42 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Tag matches pyproject version
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           tag="${GITHUB_REF_NAME#v}"
           pyver=$(grep -E '^version = ' pyproject.toml | head -1 | cut -d'"' -f2)
           test "$tag" = "$pyver" || { echo "tag $tag != pyproject $pyver"; exit 1; }
+
+  web-and-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: npm --prefix frontend test
+      - run: npm --prefix frontend run build
+      - name: Match the files included in the CLI
+        run: diff -qr flow_atelier/dist frontend/dist
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.13
+      - run: bash scripts/build_docs.sh --strict
+      - name: Verify clean docs source
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          build = json.loads(Path("site/revision.json").read_text())
+          assert not build["dirty"] and build["commit"] == os.environ["GITHUB_SHA"]
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: documentation
+          path: site/
+          if-no-files-found: error
 
   test:
     strategy:
@@ -31,12 +67,12 @@ jobs:
         with:
           enable-cache: true
       - run: uv python install 3.13
-      - run: uv sync --dev
+      - run: uv sync --locked --dev
       - run: uv run ruff check .
-      - run: uv run pytest
+      - run: uv run --locked pytest -rs
 
   build-wheel:
-    needs: [verify-version, test]
+    needs: [verify-version, test, web-and-docs]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +80,27 @@ jobs:
         with:
           enable-cache: true
       - run: uv python install 3.13
+      - run: uv lock --check
       - run: uv build
+      - name: Exercise an isolated wheel install, including runner pairing
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/wheel"
+          uv pip install --python "$RUNNER_TEMP/wheel" dist/*.whl
+          uv run --no-project --python 3.13 python scripts/release_smoke.py "$RUNNER_TEMP/wheel/bin/atelier"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: frontend/node_modules/.bin/playwright install --with-deps chromium
+      - name: Test the installed dashboard, guarded launches, board and scheduler
+        run: node frontend/scripts/browser-smoke.mjs "$RUNNER_TEMP/wheel/bin/atelier"
+      - name: Upgrade from the last public package in a disposable project
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/previous"
+          uv pip install --python "$RUNNER_TEMP/previous" 'flow-atelier==0.14.1'
+          uv run --no-project --python 3.13 python scripts/upgrade_smoke.py "$RUNNER_TEMP/previous/bin/atelier" "$RUNNER_TEMP/wheel/bin/atelier"
       - name: Verify bundled frontend notices
         run: |
           uv run --no-project python - dist/*.whl <<'PY'
@@ -71,9 +127,10 @@ jobs:
         with:
           name: dist
           path: dist/*
+          if-no-files-found: error
 
   build-binary:
-    needs: [verify-version, test]
+    needs: [verify-version, test, web-and-docs]
     strategy:
       fail-fast: false
       matrix:
@@ -94,22 +151,13 @@ jobs:
         with:
           enable-cache: true
       - run: uv python install 3.13
-      - run: uv sync --no-dev --group build
-      - name: Build binary
-        shell: bash
-        run: |
-          uv run --no-sync pyinstaller scripts/atelier_entry.py \
-            --onefile --name atelier --clean --noconfirm \
-            --copy-metadata flow-atelier \
-            --collect-data flow_atelier \
-            --add-data "flow_atelier/product_events.py:flow_atelier" \
-            --collect-all uvicorn \
-            --collect-all apscheduler \
-            --collect-all tzdata \
-            --collect-all agent_client_protocol
+      - run: uv sync --locked --no-dev --group build
+      - name: Build binary without distribution credentials
+        run: uv run --no-sync python scripts/build_binary.py
       - name: Smoke test the binary
         shell: bash
         run: |
+          uv run --no-sync python scripts/release_smoke.py "dist/${{ matrix.bin }}"
           ./dist/${{ matrix.bin }} --help
           ./dist/${{ matrix.bin }} --version
           export ATELIER_GLOBAL_ATELIER_DIR="$RUNNER_TEMP/platform-smoke"
@@ -125,8 +173,13 @@ jobs:
         with:
           name: bin-${{ matrix.os }}
           path: dist/${{ matrix.asset }}
+          if-no-files-found: error
 
   publish-pypi:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      id-token: write
     needs: [build-wheel, build-binary]
     runs-on: ubuntu-latest
     environment: pypi
@@ -138,6 +191,9 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     needs: [build-wheel, build-binary]
     runs-on: ubuntu-latest
     steps:

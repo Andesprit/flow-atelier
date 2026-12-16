@@ -457,6 +457,11 @@ def _spawn_run(
 
     async def _run() -> None:
         conduit = atelier.store.read_conduit(message.conduit_name)
+        working_dir = Path(message.run_path) if message.run_path else None
+        if message.launch_digest is not None:
+            from flow_atelier.services.api.launch import validate_launch
+
+            working_dir = validate_launch(atelier, conduit, message.run_path, message.launch_digest)
         # Before the engine, which would drop the key: the client gets
         # flow_failed naming it instead of "missing" or a silent default.
         check_unknown_inputs(
@@ -468,7 +473,7 @@ def _spawn_run(
             on_task_event=on_event,
             on_task_starting=on_starting,
             on_flow_started=on_started,
-            working_dir=Path(message.run_path) if message.run_path else None,
+            working_dir=working_dir,
             flow_id=flow_id,
         )
 

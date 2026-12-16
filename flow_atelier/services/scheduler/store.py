@@ -135,9 +135,22 @@ class ScheduleStore:
         self.schedules_dir = self.atelier_dir / "schedules"
         self.state_path = self.atelier_dir / "scheduler_state.json"
 
-    @_serialized
     def acquire_daemon_lease(self) -> BinaryIO:
         """Acquire the exclusive daemon lease. Closing the handle releases it."""
+        return self._lease(publish=True)
+
+    def daemon_owner(self) -> int | None:
+        """Read the live lease holder. A leftover PID alone is not a running daemon."""
+        if not (self.atelier_dir / ".scheduler.daemon.lock").exists():
+            return None
+        try:
+            self._lease(publish=False).close()
+        except SchedulerAlreadyRunning as exc:
+            return exc.pid
+        return None
+
+    @_serialized
+    def _lease(self, *, publish: bool) -> BinaryIO:
         # Serialize PID publication with acquisition so contenders always see the owner.
         lock = (self.atelier_dir / ".scheduler.daemon.lock").open("a+b", buffering=0)
         try:
@@ -156,8 +169,9 @@ class ScheduleStore:
                 lock.seek(0)
                 pid = int(lock.read(32))
                 raise SchedulerAlreadyRunning(pid) from exc
-            lock.truncate(0)
-            lock.write(f"{os.getpid()}\n".encode("ascii"))
+            if publish:
+                lock.truncate(0)
+                lock.write(f"{os.getpid()}\n".encode("ascii"))
             return lock
         except BaseException:
             lock.close()
@@ -349,6 +363,7 @@ class ScheduleStore:
             conduit_name=payload.conduit_name,
             inputs=dict(payload.inputs),
             run_path=payload.run_path,
+            launch_digest=payload.launch_digest,
             schedule=schedule,
             created_at=int(time.time() * 1000),
             runs_completed=0,

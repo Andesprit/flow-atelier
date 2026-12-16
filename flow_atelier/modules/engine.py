@@ -597,6 +597,7 @@ class Engine:
         task_agents: Mapping[str, str] | None = None,
         workspaces: Workspaces | None = None,
         session_scope: str | None = None,
+        stop_event: asyncio.Event | None = None,
     ) -> str:
         """Execute a conduit to completion, returning the flow id.
 
@@ -623,6 +624,7 @@ class Engine:
         :param ancestor_conduits: names of the conduits already on the nested
             ``tool:conduit`` call stack above this run; used to detect cycles
             and bound recursion depth. Empty for a top-level run.
+        :param stop_event: a cooperative stop request from a local worker.
         :param stoppable: when True and this is a top-level run, install a
             ``SIGTERM`` handler that gracefully cancels the run and finalizes
             it as ``stopped`` (the ``atelier stop`` path). Off by default so
@@ -657,7 +659,7 @@ class Engine:
                 conduit, inputs, parent_flow_id, on_task_event, on_flow_started,
                 on_task_starting, show_steps, working_dir, flow_id, resume_from,
                 ancestor_conduits, stoppable, invoking_task, task_agents,
-                workspaces, session_scope, locks=locks,
+                workspaces, session_scope, locks=locks, stop_event=stop_event,
             )
 
     async def _run(
@@ -680,6 +682,7 @@ class Engine:
         session_scope: str | None = None,
         *,
         locks: contextlib.ExitStack,
+        stop_event: asyncio.Event | None = None,
     ) -> str:
         if not ancestor_conduits:
             check_delegation_depth()
@@ -1608,21 +1611,28 @@ class Engine:
         stop_requested = False
         sigterm_installed = False
         active_run_task = asyncio.current_task()
+        def _request_stop() -> None:
+            nonlocal stop_requested
+            if not stop_requested and active_run_task is not None:
+                stop_requested = True
+                active_run_task.cancel()
+
+        async def listen(event: asyncio.Event) -> None:
+            await event.wait()
+            _request_stop()
+
+        listener = asyncio.create_task(listen(stop_event)) if stop_event is not None else None
         if install_stop_handler:
             loop = asyncio.get_running_loop()
-
-            def _request_stop() -> None:
-                nonlocal stop_requested
-                stop_requested = True
-                if active_run_task is not None:
-                    active_run_task.cancel()
-
             try:
                 loop.add_signal_handler(signal.SIGTERM, _request_stop)
                 sigterm_installed = True
             except (NotImplementedError, RuntimeError):
                 sigterm_installed = False
         try:
+            if stop_event is not None and stop_event.is_set():
+                stop_requested = True
+                raise asyncio.CancelledError
             while True:
                 # Evaluate all pending tasks; launch satisfied, skip unsatisfiable.
                 for name, t in task_map.items():
@@ -1749,6 +1759,9 @@ class Engine:
             self.store.write_progress(flow_id, progress)
             raise
         finally:
+            if listener is not None:
+                listener.cancel()
+                await asyncio.gather(listener, return_exceptions=True)
             if sigterm_installed:
                 with contextlib.suppress(NotImplementedError, RuntimeError):
                     loop.remove_signal_handler(signal.SIGTERM)

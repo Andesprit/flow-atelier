@@ -91,6 +91,13 @@ tasks:
     task: Ship it?
     depends_on: [fix]
     inputs: {approve: yes or no, whyNot: a reason}
+  - name: approve
+    description: Approve the release
+    tool: tool:hitl
+    approval: true
+    task: Proceed?
+    depends_on: [ask]
+    inputs: {ok: Confirm}
 """
 
 
@@ -125,6 +132,7 @@ def test_the_api_serves_the_fixture(stored):
     client, _, _ = stored
     served = client.get("/conduits/every_field").json()
     served.pop("run_path")
+    assert len(served.pop("recipe_scope")) == 64
     assert served == json.loads(FIXTURE.read_text(encoding="utf-8"))
 
 

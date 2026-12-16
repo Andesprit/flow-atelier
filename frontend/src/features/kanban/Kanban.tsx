@@ -154,12 +154,20 @@ export function Kanban() {
   // the "run" button so both follow the exact same path (startTask +, for real
   // conduits, conduitRun). Keeping them in sync is the whole point.
   const runTaskByName = useCallback((taskName: string) => {
+    const card = useTaskStore.getState().tasks.find(t => t.name === taskName);
+    if (!card) return;
+    const current = getConduitCached(card.name);
+    if (card.needsReview || card.recipeScope !== current?.recipeScope || (current?.recipeScope && !card.launchDigest)) {
+      setEditTask(card);
+      setAddOpen(true);
+      return;
+    }
     const result = startTask(taskName);
     if (result?.needsConduitRun) {
       const task = useTaskStore.getState().tasks.find((t) => t.name === taskName);
       const conduit = task ? getConduitCached(task.name) : undefined;
       if (conduit && task) {
-        conduitRun(conduit.name, task.inputs, task.runPath ?? "");
+        conduitRun(conduit.name, task.inputs, task.runPath ?? "", task.launchDigest);
       }
     }
   }, [conduitRun]);

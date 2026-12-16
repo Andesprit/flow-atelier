@@ -1,5 +1,38 @@
 # Quickstart
 
+## Public release 0.14.1
+
+[Install the CLI](install.md) and open a new terminal. Bash is required.
+On a Mac or Linux, try this in a fresh temporary directory. It starts no
+scheduler and needs no AI account.
+
+```bash
+dir="$(mktemp -d)" && cd "$dir" &&
+  atelier --version &&
+  atelier init &&
+  atelier run hello --input name=world &&
+  atelier outputs latest
+```
+
+Look for `hello world` and a run ID. On [Windows](install.md#windows), open
+Git Bash after installation and run the same example.
+
+**Before using an agent on 0.14.1**, open the starter YAML. A prompt asking
+for read-only access is a request to the model. Without an explicit
+`permissions: read-only` on each agent task, the default can allow writes.
+A plain dependency on a human question continues even after “no”. Require
+a condition that checks for an affirmative response. Opening `atelier serve`
+can start schedules. The commands below for the demo, runner and disabling
+scheduling belong to the preview.
+
+[Remote guided setup](remote.md) uses a separate pinned runner. The sample in
+that guide is designed for Remote. Keep the local `hello` example here.
+
+## Preview 0.15.0
+
+The rest of this page applies to the release candidate. Confirm the installed
+version first.
+
 See a run first. `atelier demo --open` needs no AI login. Its agents are
 simulated shell scripts, but the loop, the failing test and the parallel reviews
 are real. It works in `~/.atelier/demo`, not in your project.
@@ -61,6 +94,11 @@ file, use `atelier create ship --template fix-loop` and follow the
 [loop, agents, and graph walkthrough](../loop-agents-graph.md).
 
 ## Your first AI workflow: review what you staged
+
+Use the **0.15.0 preview** and a trusted repository. Check that the review
+step declares `permissions: read-only` and inspect the staged diff first.
+The diff is sent to the selected provider under your existing login and quota.
+The shell step reads the Git index. Your provider may charge for prompts.
 
 `atelier create --template code-review` writes a two-step conduit that
 captures the patch you have staged and hands it to Claude Code for a

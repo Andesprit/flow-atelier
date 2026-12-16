@@ -7,7 +7,6 @@ import {
   DRAFT_CONDUIT_STORAGE_KEY,
 } from "@/constants/dashboard";
 import { TASKS_KEY } from "@/constants/kanban";
-import { saveConduitInputs } from "@/services/api/conduit-inputs";
 import { saveRunPath } from "@/services/api/conduit-run-path";
 import { saveDraftConduit } from "@/services/storage/draft-conduit";
 
@@ -48,7 +47,7 @@ describe("runtime API token", () => {
 
   it("removes saved inputs, run paths, task history and drafts when forgetting a token", async () => {
     setApiToken("session-token");
-    saveConduitInputs("deploy", { token: "saved-input" });
+    localStorage.setItem(CONDUIT_INPUTS_STORAGE_KEY, JSON.stringify({ deploy: { token: "saved-input" } }));
     saveRunPath("deploy", "/project/worktree");
     saveDraftConduit({ name: "draft", description: "local draft", inputs: {}, tasks: [] });
     localStorage.setItem(TASKS_KEY, JSON.stringify({
@@ -71,6 +70,7 @@ describe("runtime API token", () => {
     expect(localStorage.getItem(CONDUIT_INPUTS_STORAGE_KEY)).toBeNull();
     expect(localStorage.getItem(TASKS_KEY)).toBeNull();
     expect(localStorage.getItem(CONDUIT_RUN_PATHS_STORAGE_KEY)).toBeNull();
+    expect(sessionStorage.getItem(CONDUIT_RUN_PATHS_STORAGE_KEY)).toBeNull();
     expect(localStorage.getItem(DRAFT_CONDUIT_STORAGE_KEY)).toBeNull();
     expect(localStorage.getItem("other-app")).toBe("keep");
     expect(reload).toHaveBeenCalledOnce();

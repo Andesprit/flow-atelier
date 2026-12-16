@@ -233,9 +233,9 @@ def test_run_prints_summary_footer(workdir):
     runner = CliRunner()
     result = runner.invoke(app, ["run", "hello", "--input", "name=a"])
     assert result.exit_code == 0, result.output
-    # Footer line: glyph(s) + total duration.
+    # Parallel tasks overlap. Their summed durations differ from wall time.
     assert "✓1" in result.output
-    assert "total" in result.output
+    assert "summed task time" in result.output
 
 
 # ---------------------------------------------------------------- logs cmd

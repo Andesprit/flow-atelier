@@ -1,5 +1,9 @@
 # Install
 
+The current public release is **0.14.1**. Run `atelier --version` after
+installation and start with the [stable Quickstart](quickstart.md).
+The reference pages also describe the **0.15.0 preview**.
+
 ## One-command install (no Python needed)
 
 The quickest way. The script downloads a prebuilt `atelier` binary into
@@ -11,6 +15,10 @@ exists, says so on stderr. Nothing is installed until you run
 `atelier self-update`. Set `ATELIER_NO_UPDATE_CHECK=1` to silence the
 check.
 
+The published 0.14.1 Mac download has an ad hoc signature. On Windows,
+check the publisher before launching. If your operating system blocks the
+binary, keep its protection enabled and use the [Python installation](#install-with-uv-for-python-users).
+
 **macOS (Apple Silicon) / Linux:**
 
 ```bash
@@ -18,7 +26,9 @@ curl -fsSL https://raw.githubusercontent.com/Andesprit/flow-atelier/main/install
 export PATH="$HOME/.atelier/bin:$PATH"
 ```
 
-**Windows (PowerShell):**
+## Windows
+
+Install Git for Windows with Bash available, then run this in PowerShell.
 
 ```powershell
 irm https://raw.githubusercontent.com/Andesprit/flow-atelier/main/install.ps1 | iex
@@ -29,8 +39,9 @@ Prebuilt binaries are published for **Linux x86_64**, **macOS arm64
 (no Rosetta fallback exists for an arm64 binary). Open a new terminal
 after installing on Windows so the updated `PATH` takes effect.
 
-Shell steps run in Bash. On Windows, install Git for Windows (Git Bash) or WSL
-first; `atelier run hello` needs it.
+Open Git Bash in an empty directory and run `atelier --version`, `atelier init`,
+`atelier run hello --input name=world` and `atelier outputs latest`. For WSL,
+use the Linux installer inside WSL.
 
 Claude Code and Codex steps start through `npx`, so they also need
 [Node.js](https://nodejs.org/). On Linux arm64 and Intel Macs, install with uv.
@@ -42,10 +53,9 @@ install from PyPI instead:
 
 ```bash
 uv tool install flow-atelier
-uv tool upgrade flow-atelier      # upgrade later
-uv tool uninstall flow-atelier    # remove
+uv tool update-shell
 ```
 
-Either way, you end up with an `atelier` command on your `PATH`.
+Open a new terminal and run `atelier --version`. Later, use `uv tool upgrade flow-atelier` to update or `uv tool uninstall flow-atelier` to remove it.
 
 For agent tasks, [install and sign in to your AI harnesses](../configuration/agent-logins.md#optional-ai-harnesses).

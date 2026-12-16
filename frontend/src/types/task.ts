@@ -47,6 +47,9 @@ export interface Task {
   prompt?: string;
   tool?: ToolType;
   runPath?: string;
+  recipeScope?: string;
+  launchDigest?: string;
+  needsReview?: boolean;
   createdAt: number;
   column: ColumnId;
   flow?: TaskFlow;

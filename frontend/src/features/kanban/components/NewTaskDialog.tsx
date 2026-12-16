@@ -28,6 +28,7 @@ interface Props {
 export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }: Props) {
   const { conduits } = useConduits();
   const s = useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRun });
+  const missing = !!editTask?.recipeScope && !getConduitSync(editTask.name, conduits);
 
   return (
     <Dialog open={open} onOpenChange={s.handleOpenChange}>
@@ -162,6 +163,11 @@ export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }
           );
         })()}
 
+        {missing && <p role="alert">This recipe is unavailable. Restore it before starting the card.</p>}
+        {s.preview.panel}
+        {s.step === "run-task" && editTask?.needsReview && (
+          <p className="text-sm text-muted-foreground">Check the folder and enter any inputs again. Card inputs and prompts aren’t saved in this browser.</p>
+        )}
         <DialogFooter>
           {s.step !== "pick" && s.step !== "run-task" && (
             <Button type="button" variant="ghost" size="sm" onClick={s.backStep}>
@@ -192,7 +198,7 @@ export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }
             cancel
           </Button>
           {s.step === "conduit-inputs" && (
-            <Button type="button" size="sm" data-testid="ntd-submit" onClick={s.submitConduit}>
+            <Button type="button" size="sm" data-testid="ntd-submit" disabled={!s.preview.ready} onClick={s.submitConduit}>
               add conduit
             </Button>
           )}
@@ -202,7 +208,7 @@ export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }
             </span>
           )}
           {s.step === "run-task" && (
-            <Button type="button" size="sm" data-testid="ntd-submit" onClick={s.runTask}>
+            <Button type="button" size="sm" data-testid="ntd-submit" disabled={missing || !s.preview.ready || (!!editTask?.tool && !s.runPrompt.trim())} onClick={s.runTask}>
               run
             </Button>
           )}

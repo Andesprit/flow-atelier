@@ -135,7 +135,9 @@ class ServerHitlExecutor(ExecutorBase):
     ) -> ExecutionResult:
         """Publish the step's form, wait for the answers, and save them."""
         fields = [InputField(name=n, description=d) for n, d in gate_questions(task).items()]
-        request = self._scope.request("form", resolved_command.strip(), fields, approval=task.approval)
+        request = self._scope.request(
+            "form", resolved_command.strip(), fields, approval=task.approval,
+        )
         answers = gate_answers(task, await self._scope.inputs.ask(request))
         for name, value in answers.items():
             context.store.append_input(context.flow_id, name, value)

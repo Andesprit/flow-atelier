@@ -90,7 +90,8 @@ HELP_PANELS = {
     ),
     "Schedule": ("schedule",),
     "Share packages": ("install", "update", "uninstall"),
-    "Integrations": ("runner", "serve-hooks", "errors", "notify", "meetings-intake"),
+    "Remote": ("runner",),
+    "Advanced integrations": ("serve-hooks", "errors", "notify", "meetings-intake"),
     "Maintain": ("self-update", "rm", "prune", "migrate"),
 }
 

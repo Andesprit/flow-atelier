@@ -1,3 +1,4 @@
+import { useLaunchPreview } from "@/features/dashboard/components/launch-preview";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ export default function Launch() {
   const lastLaunch = useRef({ form: "", id: "" });
   const navigate = useNavigate();
   const conduit = conduits.find((item) => item.name === selected);
+  const preview = useLaunchPreview(conduit, project, false, true);
 
   useEffect(() => {
     let active = true;
@@ -69,7 +71,7 @@ export default function Launch() {
 
   async function launch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!conduit || !online || submitting.current) return;
+    if (!conduit || !online || !preview.ready || submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -77,13 +79,14 @@ export default function Launch() {
     const values = Object.fromEntries(Object.keys(conduit.inputs).map((name) => [name, String(fields.get(name) ?? "")]));
     try {
       const inputs = submittedInputs(conduit, values);
-      const form = JSON.stringify([project, conduit.name, inputs]);
+      const form = JSON.stringify([project, conduit.name, inputs, preview.data?.launchDigest]);
       if (lastLaunch.current.form !== form) {
         const bytes = crypto.getRandomValues(new Uint8Array(16));
         lastLaunch.current = { form, id: Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("") };
       }
       const result = await fetchJson<{ flowId: string }>(`${BASE_URL}/mobile/runs`, {
         conduitName: conduit.name, runPath: project, inputs, launchId: lastLaunch.current.id,
+        launchDigest: preview.data?.launchDigest,
         confirmedFolder: projects.includes(project) ? undefined : project,
       });
       navigate(`/runs/${encodeURIComponent(result.flowId)}`);
@@ -136,14 +139,15 @@ export default function Launch() {
         </label>
       )}
       {conduit && (
-        <form key={project + "/" + conduit.name} onSubmit={launch} className="grid gap-4">
+        <form autoComplete="off" key={conduit.recipeScope ?? (project + "/" + conduit.name)} onSubmit={launch} className="grid gap-4">
           {conduit.description && <p className="text-muted-foreground">{conduit.description}</p>}
           {Object.entries(conduit.inputs).map(([name, hint]) => (
             <label key={name}>{name}
               <Input name={name} required={inputDefault(hint) == null} placeholder={inputHint(hint)} />
             </label>
           ))}
-          <Button type="submit" disabled={!online || busy}>{busy ? "Launching…" : "Launch"}</Button>
+          {preview.panel}
+          <Button type="submit" disabled={!online || busy || !preview.ready}>{busy ? "Launching…" : "Launch"}</Button>
         </form>
       )}
       <PushToggle />
@@ -151,4 +155,3 @@ export default function Launch() {
     </div>
   );
 }
-

@@ -10,10 +10,11 @@ from flow_atelier.services.runner.local import Local
 from tests.runner.plane import Plane
 
 
-def test_wire_schema_and_examples():
-    root = Path(__file__).resolve().parents[2] / "docs/runner/v1"
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_wire_schema_and_examples(version):
+    root = Path(__file__).resolve().parents[2] / "docs/runner" / version
     spec = json.loads((root / "messages.schema.json").read_text())
-    assert spec == messages()
+    assert spec == messages(control=version == "v2")
     samples = json.loads((root / "samples.json").read_text())
     assert samples.keys() == spec["properties"].keys()
     for name, body in samples.items():

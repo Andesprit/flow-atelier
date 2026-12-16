@@ -221,7 +221,9 @@ class WebSocketBroker:
                     "several questions are waiting; reload the page and answer again"
                 )
             if waiting[0].approval:
-                raise ValueError("approval requires the current request_id. Reload and answer again")
+                raise ValueError(
+                    "approval requires the current request_id. Reload and answer again"
+                )
             request_id = waiting[0].request_id
         self.answer(flow_id, request_id, InputAnswer(answers=answers))
 

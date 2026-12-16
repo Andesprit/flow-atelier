@@ -659,7 +659,7 @@ export function useConduit(opts: UseConduitOptions = {}) {
   }, [getOrCreateSocket]);
 
   const run = useCallback(
-    (conduitName: string, inputs: Record<string, string>, runPath: string) => {
+    (conduitName: string, inputs: Record<string, string>, runPath: string, launchDigest?: string) => {
       // Stash metadata so we can build the LiveRun when `started` arrives
       const pending: PendingRun = { conduitName, runPath, inputs };
       pendingRef.current.push(pending);
@@ -668,7 +668,7 @@ export function useConduit(opts: UseConduitOptions = {}) {
       sock
         .waitForOpen()
         .then(() => {
-          sock.send({ type: "run", conduitName, inputs, runPath, origin });
+          sock.send({ type: "run", conduitName, inputs, runPath, origin, ...(launchDigest && { launchDigest }) });
         })
         .catch((err) => {
           const i = pendingRef.current.indexOf(pending);

@@ -702,7 +702,7 @@ SOFTWARE.
 
 ========================================================================
 
-react-router 7.18.0
+react-router 7.18.8
 License: MIT
 
 MIT License
@@ -731,7 +731,7 @@ SOFTWARE.
 
 ========================================================================
 
-rolldown 1.0.3
+rolldown 1.5.1
 License: MIT
 
 MIT License
@@ -903,7 +903,7 @@ SOFTWARE.
 
 ========================================================================
 
-vite 8.0.16
+vite 8.4.4
 License: MIT
 
 # Vite core license

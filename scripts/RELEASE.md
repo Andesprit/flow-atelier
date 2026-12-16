@@ -10,7 +10,8 @@ The preview runner pin comes from the exact tested public commit.
 
 Use a clean clone, Bash, Git, OpenSSL, uv, Python 3.13 and Node 22. Run
 from the root. Save the commit ID, OS, compiler and tool versions with the
-test output. Never test a runner on a personal account during a build.
+test output. On Apple Silicon, use the Mac setup below to reproduce the exact
+packaging runtime. Never test a runner on a personal account during a build.
 
 ```sh
 git rev-parse HEAD
@@ -38,14 +39,65 @@ Investigate any differences before uploading a source package.
 The default Mac build verifies an ad hoc signature. Windows produces
 `dist/atelier.exe` and needs Bash on PATH. The artifact check verifies the
 simulated demo, real shell failure, resume and repeat, history preview,
-local runner eligibility, TLS pairing and served CSS/JS. CI runs the
-browser check on the wheel. For an upgrade, run
+local runner eligibility, TLS pairing, served CSS/JS and the packaged ACP client
+with a local scripted response. Use the project or installed wheel's Python
+for the smoke test. The build checks the embedded license files and excludes
+local installer and cache records from Flow Atelier's distribution metadata.
+CI runs the browser check on the wheel. For an upgrade, run
 `uv run --locked python scripts/upgrade_smoke.py /path/to/0.14.1/atelier dist/atelier`.
 It copies a disposable legacy run back from the archive and opens it in
 the old CLI. Preserve both user histories when rolling back. Stop running
 jobs and scheduling first. Never overlay existing flows or migrate during
 a rollback. Keep a copy of the old binary and verify it against its release
 checksums before restoring it.
+
+## Check Mac startup before selecting a release binary
+
+The Mac **binary** job uses uv 0.13.12 and its 20261201 CPython 3.13.18
+distribution. The other build jobs and the runner installer remain independent.
+[The December 8 distribution change](https://github.com/astral-sh/python-build-standalone/releases/tag/20261208)
+moved many standard library modules into shared extensions.
+[PyInstaller one-file mode](https://pyinstaller.org/en/stable/operating-mode.html#how-the-one-file-program-works)
+extracts support files at launch. Test a downloaded binary on an ordinary Mac
+as well as on the build runner.
+
+On an Apple M5 with macOS 26.5.2, three runs per build measured median times
+for the version command, setup, first run and first output **together**.
+The 20261215 runtime took 31.88 s locally and 32.17 s from CI. With the same
+source, Python patch and PyInstaller version, 20261201 took 4.71 s.
+The public 0.14.1 baseline took 4.70 s. Times on a fresh signed installation
+may differ. The folder experiment took 9.73 s on first use and under a second
+on subsequent runs. The updater expects a single file, so keep that experiment
+out of the release.
+
+To repeat the packaging job, run these commands from a clean checkout with
+uv 0.13.12 in a disposable shell. They isolate the runtime and build environment
+from other Python installations. Use a fresh distribution directory.
+
+```sh
+set -eu
+area="$(mktemp -d)"
+export UV_PYTHON_INSTALL_DIR="$area/python" UV_PYTHON_BIN_DIR="$area/bin"
+export UV_MANAGED_PYTHON=1 UV_PYTHON=3.13.18 UV_PROJECT_ENVIRONMENT="$area/env"
+export ATELIER_NO_UPDATE_CHECK=1
+uv python install "$UV_PYTHON"
+uv sync --locked --no-dev --group build
+uv run --no-sync python scripts/build_binary.py --work "$area/work" --output "$area/out"
+for trial in 1 2 3
+do
+  uv run --no-sync python scripts/release_smoke.py "$area/out/atelier"
+done
+```
+
+Record the three first-output times and compare their median with the last
+published version on the same machine. Investigate a repeatable slowdown
+before tagging. Review this pin on every release, including Python and native
+library fixes. The measured profiles used OpenSSL 3.5.10 in both builds and
+SQLite 3.54.1 in the pinned build versus 3.55.0 in the later one. Review
+upstream fixes before distribution. When testing another distribution, update
+the pin and built-in extension check together and repeat the startup and
+functional tests. Do not keep an older runtime at the expense of necessary
+security fixes. Recheck the final signed binary.
 
 ## Distribution signing after approval
 

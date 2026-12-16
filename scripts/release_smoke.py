@@ -124,11 +124,13 @@ def smoke(executable: Path, sandbox: Path) -> None:
         return result.stdout
 
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    start = time.monotonic()
     assert cli("--version").strip() == f"flow-atelier {version}"
     cli("init")
     run = json.loads(cli("run", "hello", "--input", "name=world", "--json"))
     assert run["flow_id"].endswith("_hello")
     assert "hello world" in cli("outputs", "latest").lower()
+    print(f"Version through first output in {time.monotonic() - start:.2f}s", flush=True)
     cli("status", run["flow_id"])
     demo = cli("demo")
     assert "simulated" in demo and "Passed on retry" in demo
@@ -195,6 +197,24 @@ def smoke(executable: Path, sandbox: Path) -> None:
             except subprocess.TimeoutExpired:
                 server.kill()
                 server.wait(timeout=5)
+
+    # Use the real packaged ACP client and a deterministic local peer, with no AI account.
+    peer = ROOT / "tests/fixtures/fake_acp_agent.py"
+    script = json.dumps({"turns": [{"chunks": ["local-protocol-", "verified"]}]})
+    env["ATELIER_HARNESSES"] = json.dumps(
+        {"offline-test": [sys.executable, "-I", str(peer), "--script", script]}
+    )
+    test = project / ".atelier/conduits/connect-test"
+    test.mkdir()
+    (test / "conduit.yaml").write_text(
+        "name: connect-test\ndescription: Test a local response\n"
+        "tasks:\n  - name: confirm\n    description: Receive both chunks\n"
+        "    task: Return the sample answer\n    tool: harness:offline-test\n",
+        encoding="utf-8",
+    )
+    run = json.loads(cli("run", "connect-test", "--json"))
+    assert run["flow_id"].endswith("_connect-test")
+    assert "local-protocol-verified" in cli("outputs", run["flow_id"])
 
 
 if __name__ == "__main__":

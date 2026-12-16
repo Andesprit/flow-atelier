@@ -12,6 +12,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def verify_metadata(binary):
+    """Verify the one-file payload before handing it to any publication job."""
+    from PyInstaller.archive.readers import CArchiveReader
+
+    reader = CArchiveReader(str(binary))
+    metadata = {
+        path.replace("\\", "/").split("/", 1)[1]: path
+        for path in reader.toc
+        if path.startswith("flow_atelier-") and ".dist-info/" in path.replace("\\", "/")
+    }
+    required = {"METADATA", "WHEEL", "entry_points.txt"}
+    if not required.issubset(metadata) or any(
+        name not in required and not name.startswith("licenses/") for name in metadata
+    ):
+        raise SystemExit("Incorrect packaged metadata, check for local installation records")
+    notices = [ROOT / name for name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md")]
+    for notice in [*notices, *(ROOT / "licenses/frontend").glob("*.txt")]:
+        member = metadata.get("licenses/" + notice.relative_to(ROOT).as_posix())
+        if not member or reader.extract(member) != notice.read_bytes():
+            raise SystemExit(f"Missing or changed packaged notice: {notice.name}")
+    print("Verified packaged metadata, licenses and notices")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
@@ -29,30 +52,18 @@ def main():
         sys.executable,
         "-m",
         "PyInstaller",
-        str(ROOT / "scripts/atelier_entry.py"),
+        str(ROOT / "scripts/atelier.spec"),
         "--distpath",
         str(output),
         "--workpath",
         str(work),
-        "--specpath",
-        str(work),
-        "--onefile",
-        "--name",
-        "atelier",
         "--clean",
         "--noconfirm",
-        "--copy-metadata",
-        "flow-atelier",
-        "--collect-data",
-        "flow_atelier",
-        "--add-data",
-        f"{ROOT / 'flow_atelier/product_events.py'}:flow_atelier",
     ]
-    for package in ("uvicorn", "apscheduler", "tzdata", "agent_client_protocol"):
-        command.extend(("--collect-all", package))
     if mac:
-        command.extend(("--codesign-identity", mac))
+        command.extend(("--", "--mac-signing-identity", mac))
     subprocess.run(command, cwd=ROOT, check=True)
+    verify_metadata(output / ("atelier.exe" if sys.platform == "win32" else "atelier"))
     if sys.platform == "darwin":
         binary = str(output / "atelier")
         subprocess.run(["codesign", "--verify", "--deep", "--strict", binary], check=True)

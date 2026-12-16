@@ -138,12 +138,12 @@ def smoke(executable: Path, sandbox: Path) -> None:
     folder.mkdir()
     (folder / "conduit.yaml").write_text("name: script-check\n" + recipe + "\n")
     script = project / "demo.sh"
-    script.write_text("echo ok\n")
+    script.write_text("echo ok\n", newline="\n")
     cli("run", "script-check")
-    script.write_text("if true; then\n")
+    script.write_text("if true; then\n", newline="\n")
     failed = json.loads(cli("run", "script-check", "--json", fail=True))["flow_id"]
     cli("diagnose", failed)
-    script.write_text("echo fixed\n")
+    script.write_text("echo fixed\n", newline="\n")
     counts = project / "preparation.log"
     cli("run", "--resume", failed)
     assert counts.read_text().splitlines() == ["prepared"] * 2

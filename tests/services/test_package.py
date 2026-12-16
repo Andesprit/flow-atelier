@@ -123,6 +123,20 @@ def test_fetch_git_without_git_on_path_raises(tmp_path, monkeypatch):
         fetch_source(src, tmp_path / "cache")
 
 
+@pytest.mark.parametrize("url", [
+    r"C:\projects\alice\tools.git",
+    r"\\server\share\alice\tools.git",
+    "git@example.test:tools.git",
+])
+def test_cache_name_preserves_only_the_repo_leaf_on_all_platforms(url):
+    from pathlib import PureWindowsPath
+
+    src = resolve_source(url)
+    assert src.location == url
+    cache = PureWindowsPath(src.cache_name)
+    assert len(cache.parts) == 2 and not cache.drive and cache.name == "tools"
+
+
 def test_same_named_git_repos_do_not_share_a_cache(tmp_path):
     """Fetching bob/tools after alice/tools returns Bob's files, not Alice's clone."""
     cache = tmp_path / "cache"

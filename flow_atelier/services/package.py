@@ -51,7 +51,11 @@ def _git_basename(url: str) -> str:
 
     :param url: git URL or scp-like address.
     """
-    tail = url.rstrip("/").split("/")[-1]
+    # Handle Windows drives and UNC paths even when validating on Unix.
+    # A one-component scp-style URL can also end in host:repo.git.
+    tail = url.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if url.startswith("git@"):
+        tail = tail.rsplit(":", 1)[-1]
     return tail[:-4] if tail.endswith(".git") else tail
 
 
@@ -64,11 +68,12 @@ def _git_source(raw: str, url: str) -> PackageSource:
     :param raw: the source string the user passed.
     :param url: the git URL to fetch.
     """
-    if _git_basename(url) in ("", ".", ".."):
+    name = _git_basename(url)
+    if name in ("", ".", "..") or ":" in name:
         raise PackageError("expected a repository name in the git URL")
     digest = hashlib.sha256(url.encode()).hexdigest()[:16]
     return PackageSource(
-        raw=raw, is_git=True, location=url, cache_name=f"{digest}/{_git_basename(url)}"
+        raw=raw, is_git=True, location=url, cache_name=f"{digest}/{name}"
     )
 
 

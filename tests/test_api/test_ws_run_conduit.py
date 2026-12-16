@@ -680,9 +680,10 @@ def test_ws_approval_continues_only_on_yes(env, tmp_path, answer, ends):
             ws.send_text(json.dumps({
                 "type": "run", "conduit_name": "gated", "inputs": {}, "run_path": str(tmp_path),
             }))
-            flow_id = _drain_until(ws, lambda e: e["type"] == "hitl_request")[-1]["flow_id"]
+            request = _drain_until(ws, lambda e: e["type"] == "hitl_request")[-1]
             ws.send_text(json.dumps({
-                "type": "hitl_answer", "flow_id": flow_id, "answers": {"ok": answer},
+                "type": "hitl_answer", "flow_id": request["flow_id"],
+                "request_id": request["request_id"], "answers": {"ok": answer},
             }))
             end = _drain_until(
                 ws, lambda e: e["type"] in ("flow_complete", "flow_failed")

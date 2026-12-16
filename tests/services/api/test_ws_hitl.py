@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 from flow_atelier.schemas.conduit import TaskDefinition, ToolType
+from flow_atelier.services.api.run_inputs import RunInputs
 from flow_atelier.services.api.ws_hitl import WsHitlExecutor
 from flow_atelier.services.api.ws_manager import WebSocketBroker
 from flow_atelier.services.executor.base import FlowContext
@@ -38,12 +39,11 @@ class _FakeBroker:
 
     def __init__(self, answers: dict[str, Any]) -> None:
         self.answers = answers
-        self.sent: list[dict[str, Any]] = []
+        self.inputs = RunInputs()
+        self.sent = []
 
-    async def send(self, payload: dict[str, Any]) -> None:
-        self.sent.append(payload)
-
-    async def await_hitl_answer(self, flow_id, timeout=None):
+    async def ask(self, request, envelope):
+        self.sent.append(envelope)
         return self.answers
 
 
@@ -143,37 +143,29 @@ async def test_ws_approval_rejects_everything_else(store, answers):
     assert ctx.inputs == store.read_input(flow_id) == {}
 
 
-@pytest.mark.parametrize("approval", [True, False])
-async def test_ws_parallel_gates_are_asked_one_at_a_time(store, approval):
-    """An answer names no task, so a yes meant for another gate must not approve.
-
-    :param store: filesystem store fixture.
-    :param approval: whether the gate asked first is an approval too.
-    """
+async def test_parallel_approvals_require_the_current_request_id(store):
+    """A stale or unaddressed yes must never approve the other form."""
     flow_id = store.create_flow("hello", {})
-    asked: list[str] = []
-
-    async def send(payload: dict[str, Any]) -> None:
-        """Record which task asked."""
-        asked.append(payload["task"])
-
-    broker = WebSocketBroker(send=send)
-    broker.register_flow(flow_id)
+    broker = WebSocketBroker(RunInputs())
     executor = WsHitlExecutor(broker, flow_id)
 
-    def start(name: str, approval: bool = True) -> asyncio.Task:
-        """Open one gate."""
+    def start(name: str) -> asyncio.Task:
         ctx = FlowContext(flow_id=flow_id, store=store, inputs={})
-        task = _approval(name).model_copy(update={"approval": approval})
-        return asyncio.create_task(executor.execute(task, "Ship it?", ctx))
+        return asyncio.create_task(executor.execute(_approval(name), "Ship it?", ctx))
 
-    legal, security = start("legal", approval), start("security")
-    await asyncio.sleep(0.01)
-    assert asked == ["legal"]
-    await broker.deliver_hitl_answer(flow_id, {"ok": "yes"})
-    assert (await legal).exit_code == 0
-    await asyncio.sleep(0.01)
-    assert asked == ["legal", "security"] and not security.done()
-    await broker.deliver_hitl_answer(flow_id, {"ok": "no"})
+    first, second = start("legal"), start("security")
+    await asyncio.sleep(0)
+    one, two = broker.inputs.pending(flow_id)
+    assert all("y or yes approves" in req.fields[0].description for req in (one, two))
+    with pytest.raises(ValueError, match="several"):
+        broker.answer_form(flow_id, None, {"ok": "yes"})
+    broker.answer_form(flow_id, one.request_id, {"ok": "yes"})
+    assert (await first).exit_code == 0
+    with pytest.raises(KeyError):
+        broker.answer_form(flow_id, one.request_id, {"ok": "yes"})
+    with pytest.raises(ValueError, match="approval requires"):
+        broker.answer_form(flow_id, None, {"ok": "yes"})
+    assert not second.done()
+    broker.answer_form(flow_id, two.request_id, {"ok": "no"})
     with pytest.raises(ApprovalRejected):
-        await security
+        await second

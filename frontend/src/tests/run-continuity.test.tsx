@@ -47,7 +47,7 @@ const SLOW: Conduit = {
   ],
 };
 vi.mock("@/services/ConduitProvider", () => ({
-  useConduits: () => ({ conduits: [SLOW, { ...SLOW, name: "late" }], loading: false, error: null, refresh: () => {} }),
+  useConduits: () => ({ conduits: [SLOW, { ...SLOW, name: "late" }], broken: [], loading: false, error: null, refresh: () => {} }),
   getConduitSync: (name: string, list: Conduit[]) => list.find((c) => c.name === name),
 }));
 const fetchFlows = vi.fn(() => Promise.resolve([]));
@@ -112,6 +112,12 @@ const nav = (name: string) => fireEvent.click(screen.getByRole("link", { name: n
 const serve = (sock: FakeSocket, ...msgs: object[]) =>
   act(() => msgs.forEach((m) => sock.onMessage(m as ServerWsMessage)));
 const closeDrawer = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+// Both sessions attach when the app opens.
+const sockets = () => {
+  const bySession = FakeSocket.all.map((s) => (s.sent[0] as { origin: string }).origin);
+  expect(bySession).toEqual(["dashboard", "kanban"]);
+  return FakeSocket.all;
+};
 const runsSent = (sock: FakeSocket) => sock.sent.filter((m) => m.type === "run" || m.type === "resume");
 
 beforeEach(() => {
@@ -131,7 +137,7 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
     await settle();
     fireEvent.click(screen.getByTestId("run-conduit"));
     await settle();
-    const [sock] = FakeSocket.all;
+    const [sock] = sockets();
     serve(sock, { type: "started", flowId: "d1" });
     expect(screen.getByTestId("flow-drawer")).toBeTruthy();
     closeDrawer();
@@ -150,7 +156,7 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
     serve(
       sock,
       { type: "started", flowId: "c1", parentFlowId: "d1", parentTask: "call", conduitName: "inner" },
-      { type: "hitl_request", flowId: "d1", task: "gate", inputs: [{ name: "ok", description: "go on?" }] },
+      { type: "hitl_request", flowId: "d1", requestId: "h-1", task: "gate", inputs: [{ name: "ok", description: "go on?" }] },
       { type: "agent_input_request", flowId: "c1", requestId: "r-9", prompt: "which colour?", task: "ask" },
     );
     const chip = screen.getByTestId("active-work");
@@ -173,7 +179,7 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
     fireEvent.change(within(drawer).getByTestId("agent-input-field"), { target: { value: "blue" } });
     fireEvent.click(within(drawer).getByTestId("agent-input-submit"));
     expect(sock.sent.slice(sentBefore)).toEqual([
-      { type: "hitl_answer", flowId: "d1", answers: { ok: "yes" } },
+      { type: "hitl_answer", flowId: "d1", requestId: "h-1", answers: { ok: "yes" } },
       { type: "agent_input_answer", flowId: "c1", requestId: "r-9", answer: "blue" },
     ]);
 
@@ -190,7 +196,7 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
 
     serve(sock, { type: "flow_complete", flowId: "c1" }, { type: "flow_complete", flowId: "d1" });
     expect(screen.queryByTestId("active-work")).toBeNull();
-    expect(FakeSocket.all).toHaveLength(1);
+    expect(sockets()).toHaveLength(2);
     expect(runsSent(sock)).toHaveLength(1);
   });
 
@@ -201,7 +207,7 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
     await settle();
     nav("designer");
     await settle();
-    const [sock] = FakeSocket.all;
+    const [sock] = sockets();
     serve(sock, { type: "started", flowId: "d2" });
     nav("dashboard");
     await settle();
@@ -235,7 +241,7 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
     act(() => startOnBoard("slow"));
     act(() => startOnBoard("late"));
     await settle();
-    const [kSock] = FakeSocket.all;
+    const [, kSock] = sockets();
     nav("designer");
     await settle();
     expect(kSock.closed).toBe(false);
@@ -249,7 +255,7 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
 
     // Return to the run that is still going: the board shows its project, not
     // the remembered one, and opens that card.
-    serve(kSock, { type: "hitl_request", flowId: "k2", task: "gate", inputs: [{ name: "ok" }] });
+    serve(kSock, { type: "hitl_request", flowId: "k2", requestId: "h-2", task: "gate", inputs: [{ name: "ok" }] });
     fireEvent.click(screen.getByTestId("active-work"));
     await settle();
     expect(path).toBe("/kanban");
@@ -258,7 +264,7 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
     expect(drawer.textContent).toContain("late");
     fireEvent.change(within(drawer).getByLabelText("ok"), { target: { value: "yes" } });
     fireEvent.submit(within(drawer).getByLabelText("ok").closest("form")!);
-    expect(kSock.sent.at(-1)).toEqual({ type: "hitl_answer", flowId: "k2", answers: { ok: "yes" } });
+    expect(kSock.sent.at(-1)).toEqual({ type: "hitl_answer", flowId: "k2", requestId: "h-2", answers: { ok: "yes" } });
     expect(runsSent(kSock)).toHaveLength(2);
   });
 
@@ -267,7 +273,7 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
     await settle();
     fireEvent.click(screen.getByTestId("run-conduit"));
     await settle();
-    const [sock] = FakeSocket.all;
+    const [sock] = sockets();
     serve(sock, { type: "started", flowId: "d1" });
     closeDrawer();
     nav("designer");
@@ -292,7 +298,7 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
     expect(sock.closed).toBe(false);
   });
 
-  it("keeps two origins independent: cancelling one leaves the other running and guarded", async () => {
+  it("keeps two origins independent: cancelling one leaves the other running", async () => {
     useTaskStore.getState().setTasks([
       {
         name: "slow",
@@ -308,7 +314,7 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
     fireEvent.click(screen.getByTestId("run-conduit"));
     act(() => startOnBoard("slow"));
     await settle();
-    const [dSock, kSock] = FakeSocket.all;
+    const [dSock, kSock] = sockets();
     serve(dSock, { type: "started", flowId: "d1" });
     serve(kSock, { type: "started", flowId: "k1" });
     closeDrawer();
@@ -324,31 +330,68 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
       "slow is running (kanban). Open its controls.",
     ]);
 
-    const leave = () => {
-      const e = new Event("beforeunload", { cancelable: true });
-      window.dispatchEvent(e);
-      return e.defaultPrevented;
-    };
-    expect(leave()).toBe(true);
-
     // Cancel the dashboard run from its own drawer.
     fireEvent.click(links[0]);
     await settle();
     fireEvent.click(within(screen.getByTestId("flow-drawer")).getByRole("button", { name: /cancel/i }));
     const confirm = await screen.findByRole("dialog", { name: "Cancel run?" });
     fireEvent.click(within(confirm).getByRole("button", { name: /^cancel run$/i }));
+    await settle();
     serve(dSock, { type: "flow_failed", flowId: "d1", error: "cancelled" });
     expect(dSock.sent.filter((m) => m.type === "cancel")).toEqual([{ type: "cancel", flowId: "d1" }]);
     expect(kSock.sent.some((m) => m.type === "cancel")).toBe(false);
-    expect(leave()).toBe(true);
     expect(screen.getByTestId("active-work").getAttribute("aria-label")).toMatch(/\(kanban\)/);
 
     serve(kSock, { type: "flow_complete", flowId: "k1" });
-    expect(leave()).toBe(false);
     expect(screen.queryByTestId("active-work")).toBeNull();
 
-    // The tab going away still closes both sockets, so the server stops their work.
     view.unmount();
     expect(dSock.closed && kSock.closed).toBe(true);
+  });
+
+  it("finds the runs a reloaded page left behind, their questions and their cards", async () => {
+    const card = (name: string, flowId?: string) => ({
+      name, projectId: "default", inputs: {}, createdAt: 1, column: "in_progress" as const,
+      flow: { flowId, startedAt: 1, currentTaskIndex: 0, taskStatuses: {}, logLines: [] },
+    });
+    useTaskStore.getState().setTasks([card("late", "k1"), card("slow"), card("ended", "k3"), card("never")]);
+    render(app("/dashboard"));
+    await settle();
+    const [dSock, kSock] = sockets();
+    const run = (flowId: string, conduitName: string, ...events: object[]) => ({
+      flowId, conduitName, runPath: "/p", inputs: {}, startedAt: new Date(1).toISOString(), events,
+    });
+    serve(dSock, { type: "attached", runs: [run("d1", "slow", {
+      type: "hitl_request", flowId: "d1", requestId: "h-1", task: "gate", inputs: [{ name: "ok", description: "go on?" }],
+    })] });
+    serve(kSock, { type: "attached", runs: [run("k1", "late"), run("k2", "slow")] });
+
+    expect(screen.queryByTestId("flow-drawer")).toBeNull();
+    expect(screen.getByTestId("active-work").textContent).toContain("1 waiting");
+    const cards = Object.fromEntries(
+      useTaskStore.getState().tasks.map((t) => [t.name, [t.column, t.flow?.flowId]]),
+    );
+    expect(cards).toEqual({
+      late: ["in_progress", "k1"],
+      slow: ["in_progress", "k2"],
+      ended: ["done", "k3"],
+      never: ["todo", undefined],
+    });
+
+    // A later answer to `attach` moves no card: one being started has no run yet.
+    useTaskStore.getState().setTasks([card("slow")]);
+    serve(kSock, { type: "attached", runs: [] });
+    expect(useTaskStore.getState().tasks[0].column).toBe("in_progress");
+  });
+
+  it("keeps the card of a run that is going in this browser", () => {
+    useTaskStore.getState().setTasks([
+      {
+        name: "slow", projectId: "default", inputs: {}, createdAt: 1, column: "in_progress",
+        flow: { flowId: "k1", startedAt: 1, currentTaskIndex: 0, taskStatuses: {}, logLines: [] },
+      },
+    ]);
+    const saved = JSON.parse(localStorage.getItem("atelier-tasks")!).state.tasks;
+    expect(saved).toMatchObject([{ name: "slow", column: "in_progress", flow: { flowId: "k1" } }]);
   });
 });

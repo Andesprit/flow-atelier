@@ -5,269 +5,190 @@ import asyncio
 
 import pytest
 
-from flow_atelier.services.api.ws_manager import WebSocketBroker
-
-
-class _Sink:
-    def __init__(self) -> None:
-        """Initialize the sink with an empty list of captured payloads."""
-        self.sent: list[dict] = []
-
-    async def __call__(self, payload: dict) -> None:
-        """Record an outbound websocket payload.
-
-        :param payload: envelope dict to capture.
-        """
-        self.sent.append(payload)
+from flow_atelier.schemas.api import InputAnswer, InputField
+from flow_atelier.services.api import ws_manager
+from flow_atelier.services.api.run_inputs import RunInputs, RunScope
+from flow_atelier.services.api.ws_manager import LiveRun, WebSocketBroker
 
 
 @pytest.fixture
 def broker() -> WebSocketBroker:
-    """Provide a WebSocketBroker backed by a recording sink."""
-    return WebSocketBroker(send=_Sink())
+    """Provide a broker with two live runs, ``T-1`` and ``T-2``."""
+    broker = WebSocketBroker(RunInputs())
+    for flow_id in ("T-1", "T-2"):
+        broker.open_run(LiveRun(flow_id, "hello"))
+    return broker
 
 
-async def test_send_passes_envelope_to_sink(broker):
-    """Verify broker.send forwards the envelope to the sink.
-
-    :param broker: broker fixture.
-    """
-    sink: _Sink = broker.send_callable  # type: ignore[assignment]
-    await broker.send({"type": "started", "flow_id": "T-1"})
-    assert sink.sent == [{"type": "started", "flow_id": "T-1"}]
+def _attach(broker: WebSocketBroker, origin: str = "dashboard") -> tuple[list, list]:
+    """Attach a recording page; return what it is sent and what it was shown."""
+    sent: list[dict] = []
+    return sent, broker.attach(sent.append, origin)["runs"]
 
 
-async def test_register_and_deliver_hitl_answer(broker):
-    """Verify a registered flow can receive and await a hitl answer.
-
-    :param broker: broker fixture.
-    """
-    broker.register_flow("T-1")
-    await broker.deliver_hitl_answer("T-1", {"q": "y"})
-    answer = await broker.await_hitl_answer("T-1")
-    assert answer == {"q": "y"}
-
-
-async def test_await_hitl_answer_is_per_flow(broker):
-    """Verify hitl answers are scoped per flow id.
-
-    :param broker: broker fixture.
-    """
-    broker.register_flow("T-1")
-    broker.register_flow("T-2")
-    await broker.deliver_hitl_answer("T-2", {"a": 1})
-    a = await broker.await_hitl_answer("T-2")
-    assert a == {"a": 1}
-
-
-async def test_track_run_and_cancel(broker):
-    """Verify track_run + cancel cancels the tracked task.
-
-    :param broker: broker fixture.
-    """
-    fired: dict[str, bool] = {"cancelled": False}
-
-    async def long_running() -> None:
-        """Sleep until cancelled, recording the cancellation."""
-        try:
-            await asyncio.sleep(60)
-        except asyncio.CancelledError:
-            fired["cancelled"] = True
-            raise
-
-    task = asyncio.create_task(long_running())
-    broker.register_flow("T-1")
-    broker.track_run("T-1", task)
-    # Yield once so long_running() can hit its sleep before we cancel.
+async def _ask(broker: WebSocketBroker, kind: str = "question", flow_id: str = "T-1"):
+    """Ask something and return the waiting task and its request id."""
+    fields = [InputField(name="q", description="?")] if kind == "form" else []
+    request = RunScope(broker.inputs, flow_id).request(kind, "your reply:", fields)
+    task = asyncio.create_task(
+        broker.ask(request, {"type": "agent_input_request", "flow_id": flow_id})
+    )
     await asyncio.sleep(0)
-    broker.cancel("T-1")
+    return task, request.request_id
+
+
+async def test_send_reaches_the_pages_watching_that_run(broker):
+    """Every attached page gets the envelope; one that left does not."""
+    here, _ = _attach(broker)
+    also, _ = _attach(broker)
+    gone: list[dict] = []
+    broker.attach(gone.append, "dashboard")
+    broker.detach(gone.append)
+    broker.send({"type": "log", "flow_id": "T-1"})
+    broker.send({"type": "log", "flow_id": "T-ghost"})
+    assert here == also == [{"type": "log", "flow_id": "T-1"}]
+    assert gone == []
+
+
+async def test_a_page_that_attaches_later_gets_what_it_missed_in_order(broker):
+    """The snapshot replays a run, its nested child runs included."""
+    broker.adopt("C-1", "T-1")
+    broker.send({"type": "started", "flow_id": "T-1"}, keep=False)
+    broker.send({"type": "step_status", "flow_id": "T-1", "step": "a", "status": "running"})
+    broker.send({"type": "started", "flow_id": "C-1", "parent_flow_id": "T-1"})
+    broker.send({"type": "agent_message", "flow_id": "C-1", "text": "hi"})
+    broker.send({"type": "step_status", "flow_id": "T-1", "step": "a", "status": "completed"})
+    _, [first, second] = _attach(broker)
+    assert [(e["type"], e["flow_id"]) for e in first["events"]] == [
+        ("step_status", "T-1"), ("started", "C-1"), ("agent_message", "C-1"),
+        ("step_status", "T-1"),
+    ]
+    assert all(e["at"] >= first["started_at"] for e in first["events"])
+    assert second["events"] == []
+
+
+async def test_only_the_newest_output_is_replayed(broker, monkeypatch):
+    """A chatty run stays bounded, and never loses a step's status."""
+    monkeypatch.setattr(ws_manager, "OUTPUT_KEPT", 2)
+    broker.open_run(LiveRun("T-3", "chatty", origin="kanban"))
+    broker.send({"type": "step_status", "flow_id": "T-3", "step": "a", "status": "running"})
+    for text in "abc":
+        broker.send({"type": "agent_message", "flow_id": "T-3", "text": text})
+    _, [run] = _attach(broker, "kanban")
+    assert [e["type"] for e in run["events"]] == ["step_status"] + ["agent_message"] * 2
+    assert [e["text"] for e in run["events"][1:]] == ["b", "c"]
+
+
+async def test_a_run_that_ended_is_not_live(broker):
+    """Closing a run drops it and its child runs (idempotent)."""
+    broker.adopt("C-1", "T-1")
+    broker.close_run("T-1")
+    broker.close_run("T-1")
+    sent, runs = _attach(broker)
+    assert [r["flow_id"] for r in runs] == ["T-2"]
+    broker.send({"type": "log", "flow_id": "C-1"})
+    assert sent == []
+    assert not broker.is_live("T-1") and broker.is_live("T-2")
+
+
+async def test_cancel_stops_only_that_run(broker):
+    """Cancel reaches the run's task; an unknown flow is a no-op."""
+    run = LiveRun("T-3", "hello", task=asyncio.create_task(asyncio.sleep(60)))
+    broker.open_run(run)
+    await asyncio.sleep(0)
+    broker.cancel("T-ghost")
+    broker.cancel("T-1")  # no task yet
+    assert not run.task.cancelling()
+    broker.cancel("T-3")
     with pytest.raises(asyncio.CancelledError):
-        await task
-    assert fired["cancelled"] is True
+        await run.task
 
 
-async def test_cancel_all_cancels_every_tracked_run(broker):
-    """Verify cancel_all cancels all tracked run tasks (disconnect cleanup).
-
-    :param broker: broker fixture.
-    """
-    async def long_running() -> None:
-        """Sleep until cancelled."""
-        await asyncio.sleep(60)
-
-    tasks = [asyncio.create_task(long_running()) for _ in range(3)]
-    for i, task in enumerate(tasks):
-        broker.track_run(f"T-{i}", task)
-    await asyncio.sleep(0)
-    broker.cancel_all()
-    for task in tasks:
-        with pytest.raises(asyncio.CancelledError):
-            await task
+# ── questions ─────────────────────────────────────────────────────────────
 
 
-async def test_cancel_all_unblocks_hung_hitl_await(broker):
-    """Verify cancel_all unblocks a run task parked on await_hitl_answer.
+async def test_a_question_waits_with_no_page_and_is_shown_on_attach(broker):
+    """A question asked while nobody watches is there for the next page."""
+    task, request_id = await _ask(broker)
+    sent, [run, _] = _attach(broker)
+    assert [(e["type"], e["request_id"]) for e in run["events"]] == [
+        ("agent_input_request", request_id)
+    ]
+    broker.answer("T-1", request_id, InputAnswer(answer="blue"))
+    assert await task == "blue"
+    assert sent == [{"type": "input_closed", "flow_id": "T-1", "request_id": request_id}]
+    assert broker.attach(sent.append, "dashboard")["runs"][0]["events"] == []
 
-    Mirrors the disconnect case: a tool:hitl task awaits an answer with no
-    timeout; the only socket that could deliver it is gone. Cancelling the
-    tracked task must unwind that await rather than pin the run forever.
 
-    :param broker: broker fixture.
-    """
-    broker.register_flow("T-hitl")
+async def test_concurrent_questions_do_not_take_each_others_answers(broker):
+    """Two simultaneous prompts in one flow stay independent."""
+    task_a, id_a = await _ask(broker)
+    task_b, id_b = await _ask(broker)
+    assert id_a != id_b
+    broker.answer("T-1", id_b, InputAnswer(answer="for-b"))
+    assert await task_b == "for-b"
+    assert not task_a.done()
+    broker.answer("T-1", id_a, InputAnswer(answer="for-a"))
+    assert await task_a == "for-a"
 
-    async def parked_run() -> None:
-        """Block forever awaiting an answer that never arrives."""
-        await broker.await_hitl_answer("T-hitl")
 
-    task = asyncio.create_task(parked_run())
-    broker.track_run("T-hitl", task)
-    await asyncio.sleep(0)
+async def test_a_question_takes_one_answer_from_its_own_run(broker):
+    """Unknown id, wrong run, or already answered: refused."""
+    task, request_id = await _ask(broker)
+    for flow_id, rid in (("T-1", "not-a-request"), ("T-2", request_id)):
+        with pytest.raises(KeyError):
+            broker.answer(flow_id, rid, InputAnswer(answer="x"))
     assert not task.done()
-    broker.cancel_all()
+    broker.answer("T-1", request_id, InputAnswer(answer="blue"))
+    with pytest.raises(KeyError):
+        broker.answer("T-1", request_id, InputAnswer(answer="again"))
+    await task
+    with pytest.raises(KeyError):
+        broker.answer("T-1", request_id, InputAnswer(answer="late"))
+
+
+async def test_a_cancelled_question_is_withdrawn(broker):
+    """A turn that was cancelled leaves nothing to answer, on any page."""
+    sent, _ = _attach(broker)
+    task, request_id = await _ask(broker)
+    task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-
-
-async def test_await_hitl_answer_times_out(broker):
-    """Verify await_hitl_answer raises TimeoutError when no answer arrives.
-
-    :param broker: broker fixture.
-    """
-    broker.register_flow("T-1")
-    with pytest.raises(asyncio.TimeoutError):
-        await broker.await_hitl_answer("T-1", timeout=0.01)
-
-
-async def test_late_answer_after_timeout_does_not_bleed_into_next_prompt(broker):
-    """Verify a late answer arriving after a timeout is drained, not reused.
-
-    If a human's answer lands on the queue just after the await times out, the
-    next prompt for that flow must wait for a fresh answer rather than consuming
-    the stale one.
-
-    :param broker: broker fixture.
-    """
-    broker.register_flow("T-1")
-    with pytest.raises(asyncio.TimeoutError):
-        await broker.await_hitl_answer("T-1", timeout=0.01)
-    # Late answer arrives after the timeout fired.
-    await broker.deliver_hitl_answer("T-1", {"stale": True})
-    # The next prompt must NOT see the stale answer; it should time out again.
-    with pytest.raises(asyncio.TimeoutError):
-        await broker.await_hitl_answer("T-1", timeout=0.01)
-
-
-async def test_cancel_unknown_flow_is_noop(broker):
-    """Verify cancelling an unknown flow is a no-op.
-
-    :param broker: broker fixture.
-    """
-    broker.cancel("T-ghost")  # must not raise
-
-
-async def test_deliver_to_unregistered_flow_raises(broker):
-    """Verify delivering to an unregistered flow raises KeyError.
-
-    :param broker: broker fixture.
-    """
+    assert sent[-1]["type"] == "input_closed"
     with pytest.raises(KeyError):
-        await broker.deliver_hitl_answer("T-x", {"q": "y"})
+        broker.answer("T-1", request_id, InputAnswer(answer="late"))
 
 
-# ── agent-input requests (interactive harness turns) ──────────────────────
+async def test_a_child_flow_answers_through_the_run_it_belongs_to(broker):
+    """A nested interactive step prompts, and is answered, under its own id."""
+    broker.adopt("C-1", "T-1")
+    task, request_id = await _ask(broker)
+    broker.answer("C-1", request_id, InputAnswer(answer="blue"))
+    assert await task == "blue"
 
 
-async def test_agent_input_request_id_is_opaque_and_unique(broker):
-    """Verify each opened request gets its own opaque id.
-
-    :param broker: broker fixture.
-    """
-    first, _ = broker.open_agent_input_request("T-1")
-    second, _ = broker.open_agent_input_request("T-1")
-    assert first != second
-    # Opaque: carries neither the flow id nor a guessable counter.
-    assert "T-1" not in first and first not in ("0", "1")
-
-
-async def test_agent_input_answer_resolves_the_matching_future(broker):
-    """Verify an answer resolves the future opened for that request.
-
-    :param broker: broker fixture.
-    """
-    request_id, future = broker.open_agent_input_request("T-1")
-    await broker.deliver_agent_input_answer("T-1", request_id, "blue")
-    assert await future == "blue"
-
-
-async def test_concurrent_requests_do_not_consume_each_others_answers(broker):
-    """Verify two simultaneous prompts in one flow stay independent.
-
-    :param broker: broker fixture.
-    """
-    id_a, future_a = broker.open_agent_input_request("T-1")
-    id_b, future_b = broker.open_agent_input_request("T-1")
-
-    await broker.deliver_agent_input_answer("T-1", id_b, "for-b")
-    assert await future_b == "for-b"
-    assert not future_a.done()
-
-    await broker.deliver_agent_input_answer("T-1", id_a, "for-a")
-    assert await future_a == "for-a"
-
-
-async def test_agent_input_answer_for_unknown_request_raises(broker):
-    """Verify an answer with an unknown request id raises KeyError.
-
-    :param broker: broker fixture.
-    """
-    broker.open_agent_input_request("T-1")
+async def test_a_form_answer_without_an_id_goes_to_the_only_form(broker):
+    """Clients that send only the flow id keep working."""
+    question, _ = await _ask(broker)
+    form, _ = await _ask(broker, "form")
+    with pytest.raises(ValueError, match="q"):
+        broker.answer_form("T-1", None, {})
+    broker.answer_form("T-1", None, {"q": "y"})
+    assert await form == {"q": "y"}
     with pytest.raises(KeyError):
-        await broker.deliver_agent_input_answer("T-1", "not-a-request", "x")
+        broker.answer_form("T-1", None, {"q": "y"})
+    question.cancel()
 
 
-async def test_agent_input_answer_for_mismatched_flow_raises(broker):
-    """Verify a valid request id under the wrong flow is rejected.
-
-    :param broker: broker fixture.
-    """
-    request_id, future = broker.open_agent_input_request("T-1")
-    with pytest.raises(KeyError):
-        await broker.deliver_agent_input_answer("T-2", request_id, "x")
-    assert not future.done()
-
-
-async def test_answered_request_is_cleaned_up(broker):
-    """Verify a request cannot be answered twice.
-
-    :param broker: broker fixture.
-    """
-    request_id, _ = broker.open_agent_input_request("T-1")
-    await broker.deliver_agent_input_answer("T-1", request_id, "blue")
-    with pytest.raises(KeyError):
-        await broker.deliver_agent_input_answer("T-1", request_id, "again")
-
-
-async def test_close_agent_input_request_drops_pending_state(broker):
-    """Verify closing a request removes it, so a late answer is rejected.
-
-    :param broker: broker fixture.
-    """
-    request_id, _ = broker.open_agent_input_request("T-1")
-    broker.close_agent_input_request("T-1", request_id)
-    with pytest.raises(KeyError):
-        await broker.deliver_agent_input_answer("T-1", request_id, "late")
-    # Idempotent: closing again (e.g. from a finally after a failure) is a no-op.
-    broker.close_agent_input_request("T-1", request_id)
-
-
-async def test_unregister_flow_cancels_pending_agent_input(broker):
-    """Verify unregistering a flow unblocks and drops its pending requests.
-
-    :param broker: broker fixture.
-    """
-    request_id, future = broker.open_agent_input_request("T-1")
-    broker.unregister_flow("T-1")
-    assert future.cancelled() or future.done()
-    with pytest.raises(KeyError):
-        await broker.deliver_agent_input_answer("T-1", request_id, "late")
+async def test_a_form_answer_without_an_id_is_refused_while_several_wait(broker):
+    """A "yes" meant for one gate must never approve another."""
+    first, first_id = await _ask(broker, "form")
+    second, second_id = await _ask(broker, "form")
+    with pytest.raises(ValueError, match="several questions are waiting"):
+        broker.answer_form("T-1", None, {"q": "yes"})
+    await asyncio.sleep(0)
+    assert not first.done() and not second.done()
+    assert [r.request_id for r in broker.inputs.pending("T-1")] == [first_id, second_id]
+    broker.answer_form("T-1", second_id, {"q": "z"})
+    broker.answer_form("T-1", first_id, {"q": "y"})
+    assert (await first, await second) == ({"q": "y"}, {"q": "z"})

@@ -43,6 +43,13 @@
   for the `request_id:` line. A turn the agent refuses for usage now fails at once
   there instead of waiting for the reset. Piped answers work as before, and a
   terminal conversation is unchanged.
+- Closing or reloading the dashboard no longer stops its runs, and the browser
+  no longer asks before you leave. Use **Cancel** to stop a run. A script that
+  closed the `/ws/run-conduit` socket to stop a run must send `cancel` instead.
+  Questions from these runs are also listed by `GET /mobile/inputs`, so the
+  VS Code extension can answer them, and an incomplete `hitl_answer` is
+  refused instead of failing the step. One without `request_id` is refused
+  for approvals and whenever several forms wait, so it cannot approve the wrong gate.
 - Git packages are cached per URL. Before, installing a package could return
   files from another repository with the same name. Reinstall any package whose
   repository shares its name with another one you installed.
@@ -98,3 +105,20 @@
   as before: it takes any answer, so a plain `depends_on` also runs after a
   `no`. `atelier check` and `atelier run` warn about such a gate and now
   suggest the new field. See [Asking for approval](https://flow-atelier.andesprit.com/docs/reference/conduit-yaml/#asking-for-approval).
+
+### Fixed
+
+- A run started or resumed in the dashboard or on the board goes on when the
+  page closes or reloads. The next page shows it live, with the questions it is
+  waiting on, and can answer or cancel it.
+- Stopping `atelier serve` saves the runs it stopped as failed. A run started
+  from a phone or an editor was left as running and shown as crashed.
+- The dashboard lists a conduit whose file does not load, with the error
+  `atelier check` gives, instead of leaving it out.
+- The Designer inserts an input into a shell step as `"$INPUT_<NAME>"`, the safe
+  form `atelier check` asks for, instead of `{{inputs.<name>}}`.
+- The Designer sets `permissions` on agent tasks and `on_failed_try` on loops.
+  Its YAML preview shows every field a task sets. Turning a loop off no longer
+  leaves rules behind that make the save fail, and saving keeps the names
+  inside structured task inputs.
+- The mobile launcher says which command to run in a project with no conduits.

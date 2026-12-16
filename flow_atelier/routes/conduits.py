@@ -6,9 +6,11 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 
+from flow_atelier.cli.commands.recipe_diagnostics import load_source, recipe_error
 from flow_atelier.cli.rendering.render import format_conduit_error
 from flow_atelier.core.atelier import Atelier
 from flow_atelier.schemas.api import (
+    BrokenConduitDTO,
     ConduitDTO,
     CreateConduitInput,
     OpenPathInput,
@@ -34,17 +36,20 @@ def _default_run_path(atelier: Atelier) -> str:
     return str(atelier.settings.atelier_dir.parent)
 
 
-@router.get("", response_model=list[ConduitDTO])
-async def list_conduits(atelier: Atelier = Depends(get_atelier)) -> list[ConduitDTO]:
+@router.get("", response_model=list[ConduitDTO | BrokenConduitDTO])
+async def list_conduits(
+    broken: bool = False, atelier: Atelier = Depends(get_atelier),
+) -> list[ConduitDTO | BrokenConduitDTO]:
     """List every conduit visible to the facade (project + global).
 
-    A conduit whose file does not load is left out and logged, so one bad
-    ``conduit.yaml`` cannot fail the whole list.
+    A conduit whose file does not load is logged and left out, so one bad
+    ``conduit.yaml`` cannot fail the whole list and no client offers to run it.
 
+    :param broken: also list those conduits, each with what is wrong with it.
     :param atelier: injected :class:`Atelier` facade.
     :returns: :class:`ConduitDTO` for each readable conduit.
     """
-    out: list[ConduitDTO] = []
+    out: list[ConduitDTO | BrokenConduitDTO] = []
     for name in atelier.list_conduits():
         try:
             conduit = atelier.store.read_conduit(name)
@@ -54,6 +59,10 @@ async def list_conduits(atelier: Atelier = Depends(get_atelier)) -> list[Conduit
             logger.warning(
                 "skipping unreadable conduit %s: %s", name, format_conduit_error(e)
             )
+            if broken:
+                path = str((atelier.store.conduit_dir(name) / "conduit.yaml").absolute())
+                error = recipe_error(e, load_source(path, name), path)
+                out.append(BrokenConduitDTO(name=name, error=error))
             continue
         out.append(ConduitDTO.from_conduit(conduit, _default_run_path(atelier)))
     return out

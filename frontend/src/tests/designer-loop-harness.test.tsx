@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Conduit, ConduitTask } from "@/types/conduit";
 import { Inspector } from "@/features/designer/components/Inspector";
@@ -33,6 +33,14 @@ const conduit: Conduit = {
   tasks: [loop],
 };
 
+beforeAll(() => {
+  // Radix measures an open popover; jsdom ships no ResizeObserver.
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+});
 afterEach(cleanup);
 
 describe("designer loop and harness fields", () => {
@@ -75,6 +83,58 @@ describe("designer loop and harness fields", () => {
     expect(screen.getByText(/dependent tasks run on the last result/)).toBeTruthy();
     fireEvent.change(mode, { target: { value: "none" } });
     expect(screen.getByRole("checkbox", { name: /Fail the run/ }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("stops a loop at its first failed try, only where a loop has a condition", () => {
+    const update = vi.fn();
+    const props = { conduit, conduits: [], onUpdateTask: update, conduitInputs: {}, onAddInput: vi.fn() };
+    const view = render(<Inspector task={loop} {...props} />);
+    const box = () => screen.queryByRole<HTMLInputElement>("checkbox", { name: /first try that fails/ });
+    expect(box()!.checked).toBe(false);
+    fireEvent.click(box()!);
+    expect(update).toHaveBeenLastCalledWith("fix_until_green", { onFailedTry: "fail" });
+    fireEvent.click(box()!);
+    expect(update).toHaveBeenLastCalledWith("fix_until_green", { onFailedTry: "retry" });
+    view.rerender(<Inspector task={{ ...loop, onFailedTry: "fail" }} {...props} />);
+    expect(box()!.checked).toBe(true);
+    view.rerender(<Inspector task={{ ...loop, until: null }} {...props} />);
+    expect(box()).toBeNull();
+    view.rerender(<Inspector task={{ ...loop, until: null, repeat: 1 }} {...props} />);
+    expect(box()).toBeNull();
+  });
+
+  it("drops the loop's rules with the loop, which the server refuses without it", () => {
+    const update = vi.fn();
+    const rules: ConduitTask = { ...loop, onFailedTry: "fail", stagnationLimit: 3 };
+    render(<Inspector task={rules} conduit={conduit} conduits={[]} onUpdateTask={update} conduitInputs={{}} onAddInput={vi.fn()} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "stop when" }), { target: { value: "none" } });
+    expect(update).toHaveBeenLastCalledWith("fix_until_green", {
+      until: null, while: null, onExhaust: "complete", onFailedTry: "retry",
+    });
+    fireEvent.click(screen.getByRole("button", { name: /×4/ }));
+    fireEvent.click(screen.getByRole("button", { name: "off" }));
+    expect(update).toHaveBeenLastCalledWith("fix_until_green", {
+      repeat: undefined, until: null, while: null, onExhaust: "complete", onFailedTry: "retry", stagnationLimit: null,
+    });
+  });
+
+  it("sets what an agent may do, on harness tasks only", () => {
+    const update = vi.fn();
+    const props = { conduit, conduits: [], onUpdateTask: update, conduitInputs: {}, onAddInput: vi.fn() };
+    const view = render(<Inspector task={body[0]} {...props} />);
+    const select = () => screen.queryByRole<HTMLSelectElement>("combobox", { name: "permissions" });
+    expect(select()!.value).toBe("");
+    expect([...select()!.options].map((o) => o.value)).toEqual(["", "full", "edits", "read-only"]);
+    fireEvent.change(select()!, { target: { value: "read-only" } });
+    expect(update).toHaveBeenLastCalledWith("fix", { permissions: "read-only" });
+    view.rerender(<Inspector task={{ ...body[0], permissions: "edits" }} {...props} />);
+    expect(select()!.value).toBe("edits");
+    fireEvent.change(select()!, { target: { value: "" } });
+    expect(update).toHaveBeenLastCalledWith("fix", { permissions: undefined });
+    for (const tool of ["tool:bash", "tool:hitl", "tool:conduit"] as const) {
+      view.rerender(<Inspector task={{ ...body[1], tool }} {...props} />);
+      expect(select()).toBeNull();
+    }
   });
 
   it("lets a harness task choose a palette agent, free-text agent, model and effort", () => {

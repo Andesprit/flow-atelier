@@ -6,7 +6,7 @@ import {
   mockCreateConduit,
   mockUpdateConduit,
 } from "@/services/mock/conduits";
-import type { Conduit, CreateConduitRequest } from "@/types/conduit";
+import type { BrokenConduit, Conduit, ConduitList, CreateConduitRequest } from "@/types/conduit";
 import { fromWireTasks } from "@/utils/conditions";
 
 /**
@@ -18,16 +18,22 @@ function withDecodedConditions(conduit: Conduit): Conduit {
   return { ...conduit, tasks: fromWireTasks(conduit.tasks ?? []) };
 }
 
-export async function getConduits(): Promise<Conduit[]> {
+export async function getConduits(): Promise<ConduitList> {
   if (import.meta.env.DEV) console.log(`[${USE_MOCK ? "mock" : "api"}] GET /conduits`);
   if (USE_MOCK) {
-    return mockGetConduits();
+    return { conduits: mockGetConduits(), broken: [] };
   }
 
-  const conduits = await fetchJson<Conduit[]>(`${BASE_URL}/conduits`, undefined, {
-    method: "GET",
-  });
-  return conduits.map(withDecodedConditions);
+  const listed = await fetchJson<(Conduit | BrokenConduit)[]>(
+    `${BASE_URL}/conduits?broken=true`,
+    undefined,
+    { method: "GET" },
+  );
+  const isBroken = (c: Conduit | BrokenConduit): c is BrokenConduit => "error" in c;
+  return {
+    conduits: listed.flatMap((c) => (isBroken(c) ? [] : [withDecodedConditions(c)])),
+    broken: listed.filter(isBroken),
+  };
 }
 
 export async function getConduitByName(name: string): Promise<Conduit> {

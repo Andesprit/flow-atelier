@@ -33,7 +33,7 @@ const saved: Conduit = {
 vi.mock("@/services/conduits", async (orig) => ({
   ...(await orig<typeof import("@/services/conduits")>()),
   clearConduitCache: vi.fn(),
-  fetchConduits: vi.fn(async () => [structuredClone(saved)]),
+  fetchConduits: vi.fn(async () => ({ conduits: [structuredClone(saved)], broken: [] })),
 }));
 
 const createConduit = vi.fn(async (_payload: CreateConduitRequest) => structuredClone(saved));

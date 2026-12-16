@@ -4,6 +4,7 @@ import type { Conduit, ConduitTask, InputSpec } from "@/types/conduit";
 import { hintStr, slugifyTaskName } from "@/types/conduit";
 import { Badge } from "@/components/ui/badge";
 import { withoutCondition } from "@/utils/conditions";
+import { inputRef } from "@/utils/input-ref";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { TOOL_META, toolColor } from "@/constants/tools";
 
@@ -105,19 +106,19 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
   };
 
   const handleInsertInput = (inputName: string) => {
-    const ref = `{{inputs.${inputName}}}`;
     const textarea = taskRef.current;
     if (textarea) {
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
       const text = draft.task;
+      const ref = inputRef(draft.tool, inputName, text.substring(0, start));
       commit({ task: text.substring(0, start) + ref + text.substring(end) });
       setTimeout(() => {
         textarea.selectionStart = textarea.selectionEnd = start + ref.length;
         textarea.focus();
       }, 0);
     } else {
-      commit({ task: draft.task + ref });
+      commit({ task: draft.task + inputRef(draft.tool, inputName, draft.task) });
     }
     setInputsOpen(false);
   };
@@ -206,6 +207,19 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
               />
             </Field>
             <p className="font-sans text-mini text-muted-foreground">Choose a palette agent or type another installed harness. Model and effort must be offered by that agent.</p>
+            <Field label="permissions (optional)">
+              <select
+                aria-label="permissions"
+                value={draft.permissions ?? ""}
+                onChange={(e) => commit({ permissions: (e.target.value || undefined) as ConduitTask["permissions"] })}
+                className="w-full border border-border/60 bg-background px-2 py-1.5 font-mono text-label text-foreground focus:border-primary"
+              >
+                <option value="">not set — full by default</option>
+                <option value="full">full — do anything</option>
+                <option value="edits">edits — read and change files</option>
+                <option value="read-only">read-only — only read</option>
+              </select>
+            </Field>
           </div>
         )}
         <Field label="name">
@@ -500,7 +514,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
                     key={n ?? "off"}
                     type="button"
                     onClick={() => {
-                      commit(n == null ? { repeat: n, until: null, while: null, onExhaust: "complete" } : { repeat: n });
+                      commit(n == null ? { repeat: n, until: null, while: null, onExhaust: "complete", onFailedTry: "retry", stagnationLimit: null } : { repeat: n });
                       setRepeatOpen(false);
                       setRepeatCustom(false);
                     }}
@@ -560,7 +574,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
                   commit({
                     until: mode === "until" ? loopPredicate || "output.match()" : null,
                     while: mode === "while" ? loopPredicate || "output.match()" : null,
-                    ...(mode === "none" ? { onExhaust: "complete" as const } : {}),
+                    ...(mode === "none" ? { onExhaust: "complete" as const, onFailedTry: "retry" as const } : {}),
                   });
                 }}
                 className="w-full border border-border/60 bg-background px-2 py-1.5 font-mono text-label text-foreground focus:border-primary"
@@ -594,6 +608,17 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
             </label>
             {loopMode === "none" && <p className="font-sans text-mini text-muted-foreground">Set a stop condition to enable this option.</p>}
             {loopMode !== "none" && draft.onExhaust !== "fail" && <p className="font-sans text-mini text-muted-foreground">If the limit is reached, dependent tasks run on the last result.</p>}
+            {loopMode !== "none" && (
+              <label className="flex items-start gap-2 font-sans text-label text-foreground">
+                <input
+                  type="checkbox"
+                  checked={draft.onFailedTry === "fail"}
+                  onChange={(e) => commit({ onFailedTry: e.target.checked ? "fail" : "retry" })}
+                  className="mt-0.5"
+                />
+                <span>Fail the task at the first try that fails</span>
+              </label>
+            )}
           </div>
         )}
         {draft.tool === "tool:conduit" && draft.tasks && (

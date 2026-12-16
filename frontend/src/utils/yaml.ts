@@ -27,6 +27,12 @@ function appendTask(lines: string[], t: ConduitTask, indent: number): void {
   if (t.until != null) lines.push(`${field}until: ${JSON.stringify(t.until)}`);
   if (t.while != null) lines.push(`${field}while: ${JSON.stringify(t.while)}`);
   if (t.onExhaust && t.onExhaust !== "complete") lines.push(`${field}on_exhaust: ${t.onExhaust}`);
+  if (t.onFailedTry && t.onFailedTry !== "retry") lines.push(`${field}on_failed_try: ${t.onFailedTry}`);
+  if (t.stagnationLimit) lines.push(`${field}stagnation_limit: ${t.stagnationLimit}`);
+  if (t.retries) lines.push(`${field}retries: ${t.retries}`);
+  if (t.retryBackoff) lines.push(`${field}retry_backoff: ${t.retryBackoff}`);
+  if (t.timeout) lines.push(`${field}timeout: ${t.timeout}`);
+  if (t.session) lines.push(`${field}session: ${JSON.stringify(t.session)}`);
   if (t.interactive) lines.push(`${field}interactive: true`);
   if (t.denyCloudConfig) lines.push(`${field}deny_cloud_config: true`);
   if (t.approval) lines.push(`${field}approval: true`);

@@ -2,9 +2,26 @@
 
 Start the dashboard with `atelier serve` and open the address it prints. Use
 `--no-scheduler` when you only want the dashboard and API. In the Designer,
-open a conduit to edit its tasks and dependencies.
+open a conduit to edit its tasks and dependencies. An agent task has a
+`permissions` choice, and a loop with a stop condition can fail at its first
+failed try. Saving keeps the fields the Designer has no control for.
 
 ![Flow Atelier Designer](../img/designer.jpg)
+
+A conduit whose file does not load is listed below the others with the error
+`atelier check` gives. It cannot be run until the file is fixed; reload the
+page then.
+
+## Runs outlive the page
+
+A run you start or resume in the dashboard or on the board belongs to the
+server. Close the tab, reload it or go away: the run goes on. Open the
+dashboard again and the run is there, live, with any question it is waiting on.
+You can answer it or cancel it as before. Questions wait until someone answers
+them or the run is cancelled.
+
+Stopping `atelier serve` stops its runs. They are saved as failed, so you can
+resume them.
 
 ## Run pages
 

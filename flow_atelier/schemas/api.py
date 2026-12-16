@@ -71,6 +71,14 @@ class ConduitDTO(Conduit):
         return cls.model_validate({**conduit.model_dump(), "run_path": run_path})
 
 
+class BrokenConduitDTO(BaseModel):
+    """A conduit whose file does not load, as ``GET /conduits?broken=true`` lists it."""
+
+    name: str
+    #: what ``atelier check`` says about the file
+    error: str
+
+
 class OpenPathInput(BaseModel):
     """Body for ``POST /conduits/open-path``: open a flow's run path."""
 
@@ -523,6 +531,7 @@ class InputRequest(BaseModel):
     prompt: str
     fields: list[InputField] = Field(default_factory=list)
     asked_at: str
+    approval: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class InputAnswer(BaseModel):

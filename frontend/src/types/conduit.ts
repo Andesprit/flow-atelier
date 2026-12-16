@@ -52,10 +52,27 @@ export interface ConduitTask {
   until?: string | null;
   while?: string | null;
   onExhaust?: "complete" | "fail";
+  onFailedTry?: "retry" | "fail";
+  stagnationLimit?: number | null;
+  retries?: number;
+  retryBackoff?: number;
+  timeout?: number | null;
+  session?: string | null;
   inputs?: Record<string, string>;
   /** Inline body of a tool:conduit task. */
   tasks?: ConduitTask[] | null;
   position?: { x: number; y: number };
+}
+
+/** A conduit whose file does not load, with what `atelier check` says about it. */
+export interface BrokenConduit {
+  name: string;
+  error: string;
+}
+
+export interface ConduitList {
+  conduits: Conduit[];
+  broken: BrokenConduit[];
 }
 
 export interface CreateConduitRequest {

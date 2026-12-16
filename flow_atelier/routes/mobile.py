@@ -1,13 +1,13 @@
 """Project-scoped, server-owned launches for the local mobile dashboard."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 from time import monotonic
 from uuid import UUID
 
 from anyio import CancelScope
-from anyio.abc import TaskStatus
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from flow_atelier.core.atelier import Atelier
@@ -53,7 +53,7 @@ def projects(atelier: Atelier = Depends(get_atelier)) -> list[str]:
 async def project_conduits(
     project: str, atelier: Atelier = Depends(get_atelier),
 ) -> list[ConduitDTO]:
-    return await list_conduits(_project(atelier, project))
+    return await list_conduits(atelier=_project(atelier, project))
 
 
 class MobileLaunch(RunMessage):
@@ -91,17 +91,14 @@ async def launch(
 async def _start(
     payload: MobileLaunch, runner: Atelier, request: Request, scope: RunScope | None,
 ) -> str:
+    started: asyncio.Future[str] = asyncio.get_running_loop().create_future()
 
-    async def execute(*, task_status: TaskStatus[str]) -> None:
-        started = False
-
+    async def execute() -> None:
         def on_start(flow_id: str) -> None:
-            nonlocal started
-            if not started:  # Child runs share this callback.
-                started = True
+            if not started.done():  # Child runs share this callback.
                 if scope is not None:
                     scope.root = flow_id
-                task_status.started(flow_id)
+                started.set_result(flow_id)
 
         try:
             conduit = runner.store.read_conduit(payload.conduit_name)
@@ -112,13 +109,17 @@ async def _start(
                 conduit, payload.inputs, on_flow_started=on_start, show_steps=False,
                 working_dir=runner.settings.atelier_dir.parent,
             )
-        except Exception:
-            if not started:
-                raise
-            logger.exception("Mobile run failed after launch")
+        except Exception as exc:
+            if not started.done():
+                started.set_exception(exc)
+            else:
+                logger.exception("Mobile run failed after launch")
+        finally:
+            started.cancel()  # Stopped before it started; otherwise already done.
 
+    request.app.state.server_runs.start(execute())
     try:
-        return await request.app.state.mobile_runs.start(execute)
+        return await started
     except FileNotFoundError as exc:
         raise HTTPException(404, "Conduit not found in the selected project") from exc
     except ValueError as exc:

@@ -4,7 +4,9 @@ import type {
   ServerWsMessage,
   BackendLogEntry,
   BackendTask,
+  RunOrigin,
   WsHitlRequestInput,
+  WsLiveRun,
 } from "@/types/ws";
 import type { HitlInput, HitlRequest, LogEntry, FlowTaskStatus } from "@/types/task";
 
@@ -71,6 +73,10 @@ export function waitingFlowIds(runs: LiveRun[]): Set<string> {
 }
 
 interface UseConduitOptions {
+  /** The screen this session's runs belong to. */
+  origin?: RunOrigin;
+  /** The server's answer to `attach`: every run of this screen still going. */
+  onAttached?: (runs: WsLiveRun[]) => void;
   onFlowStarted?: (flowId: string, conduitName: string) => void;
   onFlowComplete?: (flowId: string) => void;
   onError?: (message: string) => void;
@@ -137,13 +143,15 @@ export function mapStepStatus(raw: string): FlowTaskStatus {
 // ── Reducer ───────────────────────────────────────────────────────────────
 
 export type Action =
-  | { type: "WS_STARTED"; flowId: string; conduitName: string; runPath: string; inputs: Record<string, string>; parentFlowId?: string; parentTask?: string }
+  | { type: "WS_ATTACHED"; runs: WsLiveRun[] }
+  | { type: "WS_STARTED"; flowId: string; conduitName: string; runPath: string; inputs: Record<string, string>; parentFlowId?: string; parentTask?: string; t?: number }
   | { type: "WS_STEP"; flowId: string; line: LogEntry }
   | { type: "WS_LOG"; flowId: string; lines: LogEntry[] }
   | { type: "WS_STEP_STATUS"; flowId: string; step: string; status: FlowTaskStatus; marker?: LogEntry }
-  | { type: "WS_HITL_REQUEST"; flowId: string; inputs: WsHitlRequestInput[] | undefined; taskName?: string }
-  | { type: "WS_AGENT_MESSAGE"; flowId: string; text: string; taskName?: string }
+  | { type: "WS_HITL_REQUEST"; flowId: string; requestId?: string; inputs: WsHitlRequestInput[] | undefined; taskName?: string }
+  | { type: "WS_AGENT_MESSAGE"; flowId: string; text: string; taskName?: string; t?: number }
   | { type: "WS_AGENT_INPUT_REQUEST"; flowId: string; requestId: string; prompt: string; taskName?: string }
+  | { type: "WS_INPUT_CLOSED"; flowId: string; requestId: string }
   | { type: "WS_FLOW_COMPLETE"; flowId: string }
   | { type: "WS_FLOW_FAILED"; flowId: string; error: string }
   | { type: "CANCEL"; flowId: string }
@@ -164,7 +172,34 @@ export function reducer(state: State, action: Action): State {
   const next = new Map(state.runs);
 
   switch (action.type) {
+    case "WS_ATTACHED": {
+      // The server's list is the truth: what was running and is not on it has
+      // ended, and each run on it is rebuilt from the replay that follows.
+      for (const run of state.runs.values()) {
+        if (run.status === "running") next.delete(run.flowId);
+      }
+      for (const run of action.runs) {
+        for (const child of state.runs.values()) {
+          if (child.parentFlowId === run.flowId) next.delete(child.flowId);
+        }
+        const startedAt = Date.parse(run.startedAt) || Date.now();
+        next.set(run.flowId, {
+          flowId: run.flowId,
+          conduitName: run.conduitName,
+          startedAt,
+          status: "running",
+          logLines: [{ t: startedAt, text: "▸ flow started", level: "info" }],
+          taskStatuses: {},
+          agentRequests: [],
+          runPath: run.runPath,
+          inputs: run.inputs,
+        });
+      }
+      return { runs: next };
+    }
+
     case "WS_STARTED": {
+      const t = action.t ?? Date.now();
       const existing = next.get(action.flowId);
       if (existing) {
         // Resume case — run already exists, just add the log line
@@ -177,9 +212,9 @@ export function reducer(state: State, action: Action): State {
         next.set(action.flowId, {
           flowId: action.flowId,
           conduitName: action.conduitName,
-          startedAt: Date.now(),
+          startedAt: t,
           status: "running",
-          logLines: [{ t: Date.now(), text: "▸ flow started", level: "info" }],
+          logLines: [{ t, text: "▸ flow started", level: "info" }],
           taskStatuses: {},
           agentRequests: [],
           runPath: "",
@@ -193,7 +228,7 @@ export function reducer(state: State, action: Action): State {
           next.set(action.parentFlowId, {
             ...parent,
             logLines: [...parent.logLines, {
-              t: Date.now(),
+              t,
               text: `▸ sub-conduit started: ${action.conduitName}`,
               level: "info" as const,
               task: action.parentTask,
@@ -257,9 +292,10 @@ export function reducer(state: State, action: Action): State {
             comment: lastLog?.text ?? "",
             taskName: action.taskName,
             inputs: hitlInputs.length ? hitlInputs : undefined,
+            requestId: action.requestId,
             // A fresh identity per question, so a form keeps its draft across
             // rerenders but never carries it into a later question.
-            key: `${action.flowId}:${Date.now()}:${Math.random()}`,
+            key: action.requestId ?? `${action.flowId}:${Date.now()}:${Math.random()}`,
           },
         });
       }
@@ -273,7 +309,7 @@ export function reducer(state: State, action: Action): State {
           ...run,
           logLines: [
             ...run.logLines,
-            { t: Date.now(), text: action.text, level: "info", task: action.taskName },
+            { t: action.t ?? Date.now(), text: action.text, level: "info", task: action.taskName },
           ],
         });
       }
@@ -300,6 +336,19 @@ export function reducer(state: State, action: Action): State {
               taskName: action.taskName,
             },
           ],
+        });
+      }
+      return { runs: next };
+    }
+
+    case "WS_INPUT_CLOSED": {
+      const run = next.get(action.flowId);
+      if (run) {
+        next.set(action.flowId, {
+          ...run,
+          hitlRequest:
+            run.hitlRequest?.requestId === action.requestId ? undefined : run.hitlRequest,
+          agentRequests: run.agentRequests.filter((r) => r.requestId !== action.requestId),
         });
       }
       return { runs: next };
@@ -420,19 +469,17 @@ interface PendingRun {
 // Never includes the answer itself: it is typed text the user may not want
 // echoed into a toast.
 export const ANSWER_NOT_SENT =
-  "Answer not sent: this question's connection is not available. Your text is kept. Open the run page to check the run before resuming.";
+  "Answer not sent: there is no connection to the server. Your text is kept. Send it again when the connection is back.";
 
-/** The session that asked, if it is still this hook's current, open one. */
-function ownedSocket(
-  owner: RunConduitSocket | undefined,
-  current: RunConduitSocket | null,
-): RunConduitSocket {
-  // Not CONNECTING either: the wrapper would queue the answer for a session
-  // that never asked the question.
-  if (!owner || owner !== current || owner.readyState !== WebSocket.OPEN) {
-    throw new Error("question's session is not open");
-  }
-  return owner;
+// Wait before looking for the server again while it holds runs of this page.
+const RETRY_MS = 2000;
+
+/** The current socket, if it can carry an answer right now. */
+function openSocket(sock: RunConduitSocket | null): RunConduitSocket {
+  // Not CONNECTING either: the wrapper would queue the answer, and the question
+  // may be gone by the time the server hears it.
+  if (sock?.readyState !== WebSocket.OPEN) throw new Error("no open connection");
+  return sock;
 }
 
 export function useConduit(opts: UseConduitOptions = {}) {
@@ -440,6 +487,11 @@ export function useConduit(opts: UseConduitOptions = {}) {
   const socketRef = useRef<RunConduitSocket | null>(null);
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
+
+  const origin = opts.origin ?? "dashboard";
+
+  const onAttachedRef = useRef(opts.onAttached);
+  onAttachedRef.current = opts.onAttached;
 
   const onFlowStartedRef = useRef(opts.onFlowStarted);
   onFlowStartedRef.current = opts.onFlowStarted;
@@ -452,46 +504,41 @@ export function useConduit(opts: UseConduitOptions = {}) {
 
   const pendingRef = useRef<PendingRun[]>([]);
 
-  // The session that asked each pending question: HITL gates by flow id, agent
-  // turns by request id. Only that session can carry the answer, and only while
-  // it is open — a newer connection (even for the same flow id) never asked it.
-  const hitlOwnerRef = useRef(new Map<string, RunConduitSocket>());
-  const agentOwnerRef = useRef(new Map<string, RunConduitSocket>());
+  const retryRef = useRef<ReturnType<typeof setTimeout>>();
 
-  // Close the live-run socket when the owner unmounts. LiveRunsProvider owns
-  // the app's sessions above the routes, so that is the tab going away, never a
-  // move between screens; closing makes the server cancel this socket's runs.
+  // LiveRunsProvider owns the app's sessions above the routes, so an unmount is
+  // the tab going away, never a move between screens. The server keeps the
+  // runs; the next page finds them with `attach`.
   useEffect(() => {
     return () => {
+      clearTimeout(retryRef.current);
       socketRef.current?.close();
       socketRef.current = null;
     };
   }, []);
 
   const liveRuns = useMemo(() => Array.from(state.runs.values()), [state.runs]);
+  const liveRunsRef = useRef(liveRuns);
+  liveRunsRef.current = liveRuns;
 
-  // Closing this socket makes the server cancel every run started on it
-  // (routes/ws.py runs `broker.cancel_all()` on disconnect), and a tab that
-  // closes, reloads or leaves the site closes the socket. So while a run is
-  // in flight, ask first: the browser shows its own leave-page prompt when
-  // this event is cancelled. In-app navigation does not fire it and needs no
-  // guard: the session outlives the screen (LiveRunsProvider).
-  const running = liveRuns.some((r) => r.status === "running");
-  useEffect(() => {
-    if (!running) return;
-    const guard = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      // Chrome/Edge before 119 only prompt when returnValue is set as well.
-      e.returnValue = true;
-    };
-    window.addEventListener("beforeunload", guard);
-    return () => window.removeEventListener("beforeunload", guard);
-  }, [running]);
-
-  const handleWsMessage = useCallback((msg: ServerWsMessage) => {
+  const handleWsMessage = useCallback(function handle(msg: ServerWsMessage) {
     const d = dispatchRef.current;
+    const t = ("at" in msg && msg.at && Date.parse(msg.at)) || Date.now();
 
     switch (msg.type) {
+      case "attached": {
+        const ended = liveRunsRef.current.filter(
+          (r) =>
+            r.status === "running" &&
+            !r.parentFlowId &&
+            !msg.runs.some((live) => live.flowId === r.flowId),
+        );
+        d({ type: "WS_ATTACHED", runs: msg.runs });
+        msg.runs.forEach((run) => run.events.forEach(handle));
+        onAttachedRef.current?.(msg.runs);
+        ended.forEach((r) => onFlowCompleteRef.current?.(r.flowId));
+        break;
+      }
       case "started": {
         if (msg.parentFlowId) {
           // Child flow started by a sub-conduit — no pending run to match
@@ -503,6 +550,7 @@ export function useConduit(opts: UseConduitOptions = {}) {
             inputs: {},
             parentFlowId: msg.parentFlowId,
             parentTask: msg.parentTask,
+            t,
           });
         } else {
           // Top-level run — match to the pending run we sent earliest
@@ -535,21 +583,21 @@ export function useConduit(opts: UseConduitOptions = {}) {
         const status = mapStepStatus(msg.status);
         let marker: LogEntry | undefined;
         if (status === "running") {
-          marker = { t: Date.now(), text: `▸ ${msg.step}`, level: "info", task: msg.step };
+          marker = { t, text: `▸ ${msg.step}`, level: "info", task: msg.step };
         } else if (status === "done") {
-          marker = { t: Date.now(), text: `✓ ${msg.step}`, level: "ok", task: msg.step };
+          marker = { t, text: `✓ ${msg.step}`, level: "ok", task: msg.step };
         } else if (status === "failed") {
-          marker = { t: Date.now(), text: `✗ ${msg.step}`, level: "err", task: msg.step };
+          marker = { t, text: `✗ ${msg.step}`, level: "err", task: msg.step };
         }
         d({ type: "WS_STEP_STATUS", flowId: msg.flowId, step: msg.step, status, marker });
         break;
       }
       case "hitl_request":
-        d({ type: "WS_HITL_REQUEST", flowId: msg.flowId, inputs: msg.inputs, taskName: msg.task });
+        d({ type: "WS_HITL_REQUEST", flowId: msg.flowId, requestId: msg.requestId, inputs: msg.inputs, taskName: msg.task });
         break;
       case "agent_message":
         if (msg.text.trim()) {
-          d({ type: "WS_AGENT_MESSAGE", flowId: msg.flowId, text: msg.text, taskName: msg.task });
+          d({ type: "WS_AGENT_MESSAGE", flowId: msg.flowId, text: msg.text, taskName: msg.task, t });
         }
         break;
       case "agent_input_request":
@@ -560,6 +608,9 @@ export function useConduit(opts: UseConduitOptions = {}) {
           prompt: msg.prompt,
           taskName: msg.task,
         });
+        break;
+      case "input_closed":
+        d({ type: "WS_INPUT_CLOSED", flowId: msg.flowId, requestId: msg.requestId });
         break;
       case "flow_complete":
         d({ type: "WS_FLOW_COMPLETE", flowId: msg.flowId });
@@ -578,22 +629,34 @@ export function useConduit(opts: UseConduitOptions = {}) {
     }
   }, []);
 
-  const getOrCreateSocket = useCallback(() => {
+  const getOrCreateSocket = useCallback((): RunConduitSocket => {
     const existing = socketRef.current;
     if (existing && existing.readyState <= WebSocket.OPEN) return existing;
 
+    clearTimeout(retryRef.current);
     const sock = new RunConduitSocket();
-    sock.onMessage = (msg) => {
-      if (msg.type === "hitl_request") hitlOwnerRef.current.set(msg.flowId, sock);
-      if (msg.type === "agent_input_request") agentOwnerRef.current.set(msg.requestId, sock);
-      handleWsMessage(msg);
-    };
-    sock.onClose = () => {
-      if (socketRef.current === sock) socketRef.current = null;
+    sock.onMessage = handleWsMessage;
+    sock.onClose = (code) => {
+      if (socketRef.current !== sock) return;
+      socketRef.current = null;
+      // No `started` comes here any more: a run this socket started is on the
+      // next `attached` list.
+      pendingRef.current = [];
+      // 1008 is the server refusing the socket; asking again changes nothing.
+      if (code !== 1008 && liveRunsRef.current.some((r) => r.status === "running")) {
+        retryRef.current = setTimeout(getOrCreateSocket, RETRY_MS);
+      }
     };
     socketRef.current = sock;
+    // First on every connection, so it knows this screen's runs before anything
+    // else is asked of it.
+    sock.send({ type: "attach", origin });
     return sock;
-  }, [handleWsMessage]);
+  }, [handleWsMessage, origin]);
+
+  const attach = useCallback(() => {
+    getOrCreateSocket();
+  }, [getOrCreateSocket]);
 
   const run = useCallback(
     (conduitName: string, inputs: Record<string, string>, runPath: string) => {
@@ -605,7 +668,7 @@ export function useConduit(opts: UseConduitOptions = {}) {
       sock
         .waitForOpen()
         .then(() => {
-          sock.send({ type: "run", conduitName, inputs, runPath });
+          sock.send({ type: "run", conduitName, inputs, runPath, origin });
         })
         .catch((err) => {
           const i = pendingRef.current.indexOf(pending);
@@ -615,23 +678,27 @@ export function useConduit(opts: UseConduitOptions = {}) {
           );
         });
     },
-    [getOrCreateSocket],
+    [getOrCreateSocket, origin],
   );
 
   const cancel = useCallback(
     (flowId: string) => {
-      dispatch({ type: "CANCEL", flowId });
-      const sock = socketRef.current;
-      if (!sock) return;
-      try {
-        sock.send({ type: "cancel", flowId });
-      } catch (err) {
-        onErrorRef.current?.(
-          err instanceof Error ? err.message : "failed to cancel run",
-        );
-      }
+      const sock = getOrCreateSocket();
+      // Send first: the run goes on until the server is told, so a cancel that
+      // could not be sent must not look like one that was.
+      sock
+        .waitForOpen()
+        .then(() => {
+          sock.send({ type: "cancel", flowId });
+          dispatch({ type: "CANCEL", flowId });
+        })
+        .catch((err) => {
+          onErrorRef.current?.(
+            err instanceof Error ? err.message : "failed to cancel run",
+          );
+        });
     },
-    [],
+    [getOrCreateSocket],
   );
 
   const resume = useCallback(
@@ -641,7 +708,7 @@ export function useConduit(opts: UseConduitOptions = {}) {
       sock
         .waitForOpen()
         .then(() => {
-          sock.send({ type: "resume", flowId });
+          sock.send({ type: "resume", flowId, origin });
         })
         .catch((err) => {
           onErrorRef.current?.(
@@ -649,22 +716,18 @@ export function useConduit(opts: UseConduitOptions = {}) {
           );
         });
     },
-    [getOrCreateSocket],
+    [getOrCreateSocket, origin],
   );
 
   const answerHITL = useCallback(
     (flowId: string, answers: Record<string, string>) => {
+      const requestId = liveRunsRef.current.find((r) => r.flowId === flowId)?.hitlRequest?.requestId;
       try {
-        ownedSocket(hitlOwnerRef.current.get(flowId), socketRef.current).send({
-          type: "hitl_answer",
-          flowId,
-          answers,
-        });
+        openSocket(socketRef.current).send({ type: "hitl_answer", flowId, requestId, answers });
       } catch {
         onErrorRef.current?.(ANSWER_NOT_SENT);
         return;
       }
-      hitlOwnerRef.current.delete(flowId);
       dispatch({ type: "ANSWER_HITL", flowId, answers });
     },
     [],
@@ -675,24 +738,18 @@ export function useConduit(opts: UseConduitOptions = {}) {
       // Send first: an agent parked on this turn only unblocks if the answer
       // reaches it, so a failed send has to leave the prompt on screen.
       try {
-        ownedSocket(agentOwnerRef.current.get(requestId), socketRef.current).send({
-          type: "agent_input_answer",
-          flowId,
-          requestId,
-          answer,
-        });
+        openSocket(socketRef.current).send({ type: "agent_input_answer", flowId, requestId, answer });
       } catch {
         onErrorRef.current?.(ANSWER_NOT_SENT);
         return;
       }
-      agentOwnerRef.current.delete(requestId);
       dispatch({ type: "ANSWER_AGENT_INPUT", flowId, requestId, answer });
     },
     [],
   );
 
   return useMemo(
-    () => ({ run, cancel, resume, answerHITL, answerAgentInput, liveRuns }),
-    [run, cancel, resume, answerHITL, answerAgentInput, liveRuns],
+    () => ({ attach, run, cancel, resume, answerHITL, answerAgentInput, liveRuns }),
+    [attach, run, cancel, resume, answerHITL, answerAgentInput, liveRuns],
   );
 }

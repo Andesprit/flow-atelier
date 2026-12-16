@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from flow_atelier.modules.engine import current_flow_id, current_task
+from flow_atelier.services.api.run_inputs import RunScope
 from flow_atelier.services.api.ws_manager import WebSocketBroker
 
 if TYPE_CHECKING:
@@ -19,14 +20,14 @@ if TYPE_CHECKING:
 class WsPromptSink:
     """:class:`PromptSink` that streams intermediate steps over WebSocket.
 
-    :param broker: per-connection broker used to send envelopes
+    :param broker: the server's broker used to send envelopes
     :param flow_id: flow this sink instance is bound to
     """
 
     def __init__(self, broker: WebSocketBroker, flow_id: str) -> None:
         """Bind the sink to a broker and a specific flow.
 
-        :param broker: per-connection broker used to send envelopes
+        :param broker: the server's broker used to send envelopes
         :param flow_id: flow this sink instance is bound to
         """
         self._broker = broker
@@ -41,7 +42,7 @@ class WsPromptSink:
 
         :param text: agent text chunk to forward.
         """
-        await self._broker.send(
+        self._broker.send(
             {
                 "type": "agent_message",
                 "flow_id": current_flow_id(self._flow_id),
@@ -60,28 +61,25 @@ class WsPromptSink:
         """Ask the client for the next turn and wait for the matching answer.
 
         The request carries an opaque id so two interactive tasks prompting
-        at once can't consume each other's replies. The pending entry is
-        dropped on the way out whatever happens — answered, cancelled, or
-        failed — so a late answer can never satisfy a later prompt.
+        at once can't consume each other's replies. It stays waiting while no
+        page is connected and is withdrawn on the way out whatever happens
+        (answered, cancelled, or failed), so a late answer can never satisfy a
+        later prompt.
 
         :param prompt: prompt label shown to the user.
         :returns: the user's reply.
         """
-        flow_id = current_flow_id(self._flow_id)
-        request_id, future = self._broker.open_agent_input_request(flow_id)
-        try:
-            await self._broker.send(
-                {
-                    "type": "agent_input_request",
-                    "flow_id": flow_id,
-                    "task": current_task(""),
-                    "request_id": request_id,
-                    "prompt": prompt,
-                }
-            )
-            return await future
-        finally:
-            self._broker.close_agent_input_request(flow_id, request_id)
+        request = RunScope(self._broker.inputs, self._flow_id).request("question", prompt, [])
+        answer = await self._broker.ask(
+            request,
+            {
+                "type": "agent_input_request",
+                "flow_id": current_flow_id(self._flow_id),
+                "task": current_task(""),
+                "prompt": prompt,
+            },
+        )
+        return str(answer)
 
     async def display_step(self, step: IntermediateStep) -> None:
         """Forward an intermediate step as a ``step`` envelope over WebSocket.
@@ -91,7 +89,7 @@ class WsPromptSink:
 
         :param step: the :class:`IntermediateStep` to forward.
         """
-        await self._broker.send(
+        self._broker.send(
             {
                 "type": "step",
                 "flow_id": current_flow_id(self._flow_id),

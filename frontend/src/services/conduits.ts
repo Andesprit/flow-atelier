@@ -1,5 +1,5 @@
 import { USE_MOCK } from "@/services/client";
-import type { Conduit } from "@/types/conduit";
+import type { Conduit, ConduitList } from "@/types/conduit";
 import type { PriorFlow } from "@/types/flow";
 import type { ScheduledJob } from "@/types/schedule";
 
@@ -19,10 +19,10 @@ import { getSchedules as apiGetSchedules } from "@/services/api/schedules";
 
 // ── Conduit list ──────────────────────────────────────────────────────────
 
-let _conduitCache: Conduit[] | null = null;
+let _conduitCache: ConduitList | null = null;
 
-export async function fetchConduits(): Promise<Conduit[]> {
-  if (USE_MOCK) return mockConduits;
+export async function fetchConduits(): Promise<ConduitList> {
+  if (USE_MOCK) return { conduits: mockConduits, broken: [] };
   if (_conduitCache) return _conduitCache;
   _conduitCache = await apiGetConduits();
   return _conduitCache;
@@ -34,12 +34,12 @@ export function clearConduitCache() {
 
 export function getConduitCached(name: string): Conduit | undefined {
   if (USE_MOCK) return mockGetConduit(name);
-  return _conduitCache?.find((c) => c.name === name);
+  return _conduitCache?.conduits.find((c) => c.name === name);
 }
 
 export async function fetchConduit(name: string): Promise<Conduit | undefined> {
   if (USE_MOCK) return mockGetConduit(name);
-  if (_conduitCache) return _conduitCache.find((c) => c.name === name);
+  if (_conduitCache) return _conduitCache.conduits.find((c) => c.name === name);
   // Let real errors propagate; swallowing them to `undefined` made a network
   // or permission failure indistinguishable from "this conduit doesn't exist."
   return apiGetConduitByName(name);

@@ -23,7 +23,7 @@ afterEach(() => {
 
 describe("ConduitProvider polling", () => {
   it("stops fetching once a non-empty list has loaded", async () => {
-    fetchConduits.mockResolvedValue([{ name: "demo" }]);
+    fetchConduits.mockResolvedValue({ conduits: [{ name: "demo" }], broken: [] });
 
     render(
       <ConduitProvider>
@@ -45,7 +45,7 @@ describe("ConduitProvider polling", () => {
   });
 
   it("stops fetching after a successful empty response", async () => {
-    fetchConduits.mockResolvedValue([]);
+    fetchConduits.mockResolvedValue({ conduits: [], broken: [] });
 
     render(
       <ConduitProvider>

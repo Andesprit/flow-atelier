@@ -7,7 +7,7 @@ import type { Task, ColumnId } from "@/types/task";
 
 const selectByColumnCache = new Map<ColumnId, Task[]>();
 
-// Storage adapter that persists only when no task is actively running.
+// Storage adapter that, for mock runs, persists only when none is running.
 // Zustand v5's persist calls setItem on every state mutation — without this
 // gate, every log-line tick during a mock run serializes the whole task list
 // to localStorage at many writes per second.
@@ -20,8 +20,8 @@ const tasksStorage = {
     return raw ? JSON.parse(raw) : null;
   },
   setItem: (name: string, value: unknown) => {
-    const running = _getState?.()
-      .tasks.some((t) => t.column === "in_progress" && t.flow) ?? false;
+    const running = USE_MOCK &&
+      (_getState?.().tasks.some((t) => t.column === "in_progress" && t.flow) ?? false);
     if (!running) {
       localStorage.setItem(name, JSON.stringify(value));
     }
@@ -81,8 +81,12 @@ export const useTaskStore = create<TaskStoreState>()(
       name: TASKS_KEY,
       version: 1,
       storage: tasksStorage,
+      // A mock run ends with its page. A real one goes on in the server, so its
+      // card is kept and settled on the next load (LiveRunsProvider).
       partialize: (s) => ({
-        tasks: s.tasks.filter((t) => !(t.column === "in_progress" && t.flow)),
+        tasks: USE_MOCK
+          ? s.tasks.filter((t) => !(t.column === "in_progress" && t.flow))
+          : s.tasks,
       }),
       migrate: (persisted, version) => {
         // Clear stale mock seed data when switching to API mode

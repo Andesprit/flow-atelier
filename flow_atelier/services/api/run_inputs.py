@@ -83,7 +83,9 @@ class RunScope:
     inputs: RunInputs
     root: str | None = field(default=None)
 
-    def request(self, kind: str, prompt: str, fields: list[InputField]) -> InputRequest:
+    def request(
+        self, kind: str, prompt: str, fields: list[InputField], *, approval: bool = False
+    ) -> InputRequest:
         """Build a request for the task asking right now (child-aware)."""
         asking = current_flow_id(self.root or "")
         root = self.root or asking
@@ -95,6 +97,7 @@ class RunScope:
             kind=kind,  # type: ignore[arg-type]
             prompt=prompt,
             fields=fields,
+            approval=approval,
             asked_at=datetime.now(UTC).isoformat(),
         )
 
@@ -132,7 +135,7 @@ class ServerHitlExecutor(ExecutorBase):
     ) -> ExecutionResult:
         """Publish the step's form, wait for the answers, and save them."""
         fields = [InputField(name=n, description=d) for n, d in gate_questions(task).items()]
-        request = self._scope.request("form", resolved_command.strip(), fields)
+        request = self._scope.request("form", resolved_command.strip(), fields, approval=task.approval)
         answers = gate_answers(task, await self._scope.inputs.ask(request))
         for name, value in answers.items():
             context.store.append_input(context.flow_id, name, value)

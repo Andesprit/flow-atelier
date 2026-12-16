@@ -30,7 +30,10 @@ function convert<T>(value: unknown, renameKey: (k: string) => string): T {
   const obj = value as Record<string, unknown>;
   const result: Record<string, unknown> = {};
   for (const key of Object.keys(obj)) {
-    if (OPAQUE_MAP_KEYS.has(key)) {
+    if (key === "inputs" && !Array.isArray(obj[key])) {
+      // A task input can hold any value, whose own keys are the author's too.
+      result[key] = obj[key];
+    } else if (OPAQUE_MAP_KEYS.has(key)) {
       result[renameKey(key)] = convertOpaqueMap(obj[key], renameKey);
     } else {
       result[renameKey(key)] = convert(obj[key], renameKey);

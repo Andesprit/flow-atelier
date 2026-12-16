@@ -122,7 +122,12 @@ export default function Launch() {
       {!online && <p role="status">Offline. Reconnect to launch a run.</p>}
       {error && <p role="alert" className="break-words text-destructive">{error}</p>}
       {loading && <p role="status">Loading projects and conduits…</p>}
-      {project && !loading && !error && !conduits.length && <p>No conduits in this project.</p>}
+      {project && !loading && !error && !conduits.length && (
+        <p>
+          No conduits in this project. Run <code>atelier init</code> in that folder for the starters, or{" "}
+          <code>atelier create NAME</code> for a new one, then reload.
+        </p>
+      )}
       {conduits.length > 0 && (
         <label>Conduit
           <select className={selectStyle} value={selected} disabled={busy} onChange={(e) => setSelected(e.target.value)}>

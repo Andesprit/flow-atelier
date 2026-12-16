@@ -40,6 +40,31 @@ class ManagedPeer:
         return ManagedAck(stop=message.status == "started" and message.job == self.stop)
 
 
+def test_remote_shell_cannot_consume_the_runner_terminal(tmp_path, monkeypatch):
+    local, fid = prepared(tmp_path, Plane(), "user")
+    project = tmp_path / "project"
+    helper = project / ".atelier/conduits/run/helper"
+    helper.write_text("if read -r answer; then echo inherited; else echo closed; fi > input-state\n")
+    local.approve(fid, "run")
+    peer = ManagedPeer(fid)
+    spawn = asyncio.create_subprocess_exec
+    terminal = tmp_path / "terminal"
+    terminal.write_text("unrelated terminal input\n")
+
+    async def with_terminal(*args, **kwargs):
+        # Simulate a readable parent terminal on CI without modifying the
+        # test process's actual stdin. A redirected child must ignore it.
+        with terminal.open("rb") as stream:
+            if kwargs.get("stdin") is None:
+                kwargs["stdin"] = stream
+            return await spawn(*args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", with_terminal)
+    Worker(local, peer).dispatch(local.poll(peer).job)
+    assert peer.statuses == ["started", "completed"]
+    assert (project / "input-state").read_text().strip() == "closed"
+
+
 async def test_stop_active_process_confirmed_after_cleanup_and_safe_replay(tmp_path):
     local, fid = prepared(tmp_path, Plane(), "user")
     project = tmp_path / "project"

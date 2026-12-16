@@ -17,7 +17,9 @@ A connected computer handles **one dashboard job at a time**. Conduits run
 with local permissions and their saved defaults. A command can change files
 and an agent can use your provider account, send data or incur charges.
 Choose a trusted, low-impact project first. Keep workflows that ask questions
-or need interactive approval on the local dashboard.
+or need interactive approval on the local dashboard. On the current
+runner, shell steps receive end-of-file on standard input. Give them
+defaults or use a local file instead of waiting for terminal input.
 
 Google sign-in opens your Remote workspace. Each coding agent uses its own
 credentials on the paired computer. The sample and project check need no

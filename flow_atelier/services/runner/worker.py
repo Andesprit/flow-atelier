@@ -145,7 +145,12 @@ class Worker:
             settings = AtelierSettings(atelier_dir=project / ".atelier",
                                        global_atelier_dir=self.local.user_dir,
                                        _env_file=project / ".env")
-            atelier = Atelier(settings=settings.model_copy(update={"atelier_dir": base}))
+            # Pairing and approval use this terminal. A remote shell task
+            # must never wait on it or consume the user's next line.
+            atelier = Atelier(
+                settings=settings.model_copy(update={"atelier_dir": base}),
+                inherit_shell_stdin=False,
+            )
             recipe = atelier.store.read_conduit(name)
 
             def task_finished(event):

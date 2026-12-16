@@ -110,6 +110,8 @@ class Atelier:
         settings: AtelierSettings | None = None,
         base_dir: Path | str | None = None,
         prompt_sink: PromptSink | None = None,
+        *,
+        inherit_shell_stdin: bool = True,
     ) -> None:
         """Construct the facade, wiring store, executors, engine and schedule store.
 
@@ -119,6 +121,8 @@ class Atelier:
             ignored when ``settings`` is passed explicitly.
         :param prompt_sink: optional :class:`PromptSink` shared by harness
             executors; defaults to :class:`TerminalPromptSink`.
+        :param inherit_shell_stdin: let shell tasks read the caller's stdin.
+            Disable for unattended workers, including nested shell tasks.
         """
         if settings is None and base_dir is not None:
             project_dir = Path(base_dir)
@@ -136,7 +140,7 @@ class Atelier:
         )
         sink: PromptSink = prompt_sink if prompt_sink is not None else TerminalPromptSink()
         self.executors = {
-            "tool:bash": BashExecutor(),
+            "tool:bash": BashExecutor(inherit_stdin=inherit_shell_stdin),
             "tool:hitl": HitlExecutor(),
             "tool:conduit": ConduitExecutor(),
             "tool:error-to-pr": ErrorPrExecutor(self.settings),

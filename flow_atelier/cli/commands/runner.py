@@ -9,6 +9,7 @@ from pathlib import Path
 import typer
 
 from flow_atelier.cli.main import AtelierTyper, app
+from flow_atelier.cli.updater import service_executable
 from flow_atelier.core.settings import AtelierSettings
 from flow_atelier.services.runner.client import Client
 from flow_atelier.services.runner.local import Local
@@ -212,7 +213,7 @@ def _change_service(install: bool) -> None:
                 with file_lock(local.root / "poll.lock", wait=False) as stopped:
                     if not stopped:
                         raise ServiceError("Stop the foreground runner first.")
-            argv = [sys.executable]
+            argv = [service_executable()]
             if not getattr(sys, "frozen", False):
                 argv.extend(["-I", "-m", "flow_atelier.main"])
             argv.extend(["runner", "start", "--global-atelier-dir", str(local.user_dir)])

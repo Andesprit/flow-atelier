@@ -21,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from xml.sax.saxutils import escape
 
+from flow_atelier.cli.updater import service_executable
+
 LAUNCHD_LABEL = "com.andesprit.atelier.scheduler"
 SYSTEMD_UNIT = "atelier-scheduler.service"
 TASK_NAME = "Flow Atelier Scheduler"
@@ -77,7 +79,7 @@ def daemon_argv(store_dir: Path) -> list[str]:
     :param store_dir: the global Atelier directory the daemon must watch.
     """
     launcher = (
-        [sys.executable] if getattr(sys, "frozen", False)
+        [service_executable()] if getattr(sys, "frozen", False)
         else [sys.executable, "-m", "flow_atelier.main"]
     )
     return [

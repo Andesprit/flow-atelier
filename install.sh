@@ -4,12 +4,13 @@
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/Andesprit/flow-atelier/main/install.sh | bash
 #
-# Downloads the latest binary for the current platform to ~/.atelier/bin/
-# and adds it to PATH (idempotent).
+# Downloads the latest build for the current platform to ~/.atelier/app/, links
+# it as ~/.atelier/bin/atelier and adds that to PATH (idempotent).
 set -euo pipefail
 
 REPO="Andesprit/flow-atelier"
 INSTALL_DIR="$HOME/.atelier/bin"
+APP_DIR="$HOME/.atelier/app"
 # The release API allows 60 requests an hour per address; these links have no such limit.
 RELEASE_URL="https://github.com/${REPO}/releases/latest/download"
 PYTHON_HINT="With Python 3.13 or newer and uv, run: uv tool install flow-atelier"
@@ -37,7 +38,13 @@ TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
 echo "Downloading ${ASSET}..."
-curl -fsSL -o "${TMPDIR}/${ASSET}" "${RELEASE_URL}/${ASSET}"
+# The archive holds an unpacked build, which starts about five times faster than
+# the single file. Releases up to 0.14.1 have only the single file.
+if curl -fsSL -o "${TMPDIR}/${ASSET}.tar.gz" "${RELEASE_URL}/${ASSET}.tar.gz" 2>/dev/null; then
+    ASSET="${ASSET}.tar.gz"
+else
+    curl -fsSL -o "${TMPDIR}/${ASSET}" "${RELEASE_URL}/${ASSET}"
+fi
 
 echo "Downloading SHA256SUMS..."
 curl -fsSL -o "${TMPDIR}/SHA256SUMS" "${RELEASE_URL}/SHA256SUMS"
@@ -72,8 +79,23 @@ echo "SHA-256 verified."
 
 # --- Install ---
 mkdir -p "$INSTALL_DIR"
-cp "${TMPDIR}/${ASSET}" "${INSTALL_DIR}/atelier"
-chmod +x "${INSTALL_DIR}/atelier"
+# Remove the old one first: copying over a link would write through it.
+case "$ASSET" in
+    *.tar.gz)
+        # One folder per build, so a running atelier keeps the files it started with.
+        BUILD_DIR="${APP_DIR}/$(printf '%.12s' "$ACTUAL")"
+        mkdir -p "$APP_DIR"
+        tar -xzf "${TMPDIR}/${ASSET}" -C "$TMPDIR"
+        if [ ! -d "$BUILD_DIR" ]; then
+            mv "${TMPDIR}/atelier" "$BUILD_DIR"
+        fi
+        rm -f "${INSTALL_DIR}/atelier"
+        ln -s "${BUILD_DIR}/atelier" "${INSTALL_DIR}/atelier" ;;
+    *)
+        rm -f "${INSTALL_DIR}/atelier"
+        cp "${TMPDIR}/${ASSET}" "${INSTALL_DIR}/atelier"
+        chmod +x "${INSTALL_DIR}/atelier" ;;
+esac
 
 # --- Add to PATH (idempotent, persistent) ---
 # Key off the user's *login* shell ($SHELL), not the shell interpreting this

@@ -170,10 +170,20 @@ jobs:
       - name: Rename for upload
         shell: bash
         run: mv dist/${{ matrix.bin }} dist/${{ matrix.asset }}
+      # What install.sh installs. The single file above stays for Windows and for
+      # the updater of every version installed before 0.15.0.
+      - name: Build and test the folder archive
+        if: runner.os != 'Windows'
+        run: |
+          uv run --no-sync python scripts/build_binary.py --folder --output dist/folder --work build/folder
+          uv run --no-sync python scripts/release_smoke.py dist/folder/atelier/atelier
+          mv dist/folder/atelier.tar.gz dist/${{ matrix.asset }}.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.os }}
-          path: dist/${{ matrix.asset }}
+          path: |
+            dist/${{ matrix.asset }}
+            dist/${{ matrix.asset }}.tar.gz
           if-no-files-found: error
 
   publish-pypi:

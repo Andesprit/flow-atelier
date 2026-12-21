@@ -345,3 +345,52 @@ def test_rate_limited_update_verifies_two_assets_from_same_tag(monkeypatch, code
         with pytest.raises(UpdateError):
             self_update()
         swap.assert_called_once()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="unpacked builds are for macOS and Linux")
+def test_an_unpacked_build_updates_by_moving_its_link(tmp_path, monkeypatch):
+    """The new build lands beside the running one, and services keep one path."""
+    import io
+    import tarfile
+    import time
+
+    app, bin_dir = tmp_path / "app", tmp_path / "bin"
+    for name in ("running", "ancient"):
+        (app / name).mkdir(parents=True)
+        (app / name / "atelier").write_text(name)
+    os.utime(app / "ancient", (0, 0))
+    # Replaced by an update long after it was installed: it is still kept.
+    os.utime(app / "running", (0, 0))
+    bin_dir.mkdir()
+    link = bin_dir / "atelier"
+    link.symlink_to(app / "running" / "atelier")
+    monkeypatch.setattr(mod.sys, "executable", str(app / "running" / "atelier"))
+    assert mod.service_executable() == str(link)
+
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w:gz") as tar:
+        entry = tarfile.TarInfo("atelier/atelier")
+        entry.size, entry.mode = 3, 0o755
+        tar.addfile(entry, io.BytesIO(b"new"))
+    archive = packed.getvalue()
+    monkeypatch.setattr(mod, "_platform_asset_name", lambda: "atelier-linux-x86_64")
+    release = {"tag_name": "v99.0.0", "assets": [
+        {"name": n, "browser_download_url": f"https://x/{n}"}
+        for n in ("atelier-linux-x86_64", "atelier-linux-x86_64.tar.gz", "SHA256SUMS")
+    ]}
+    with (
+        patch.object(mod, "_latest_release", return_value=release),
+        patch.object(mod, "_download_and_verify", return_value=archive) as verify,
+    ):
+        assert self_update() == "v99.0.0"
+    assert verify.call_args.args[1] == "atelier-linux-x86_64.tar.gz"
+    assert link.read_text() == "new" and os.access(link, os.X_OK)
+    assert (app / "running" / "atelier").read_text() == "running"
+    assert (app / "running").stat().st_mtime > time.time() - 60
+    assert len(list(app.iterdir())) == 2
+
+
+def test_a_plain_executable_is_its_own_service_path(tmp_path, monkeypatch):
+    """A single file or a Python install has no link to follow."""
+    monkeypatch.setattr(mod.sys, "executable", str(tmp_path / "atelier"))
+    assert mod.service_executable() == str(tmp_path / "atelier")

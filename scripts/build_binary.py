@@ -1,12 +1,17 @@
 """Build the CLI from a synced, locked build environment.
 
 Release identity use is explicit. This command never accesses a notary profile
-or uploads a file. Sign embedded Mac libraries while producing the one-file archive.
+or uploads a file. Sign embedded Mac libraries while producing the build.
+
+The default is one file, which unpacks itself on every start (about a second).
+``--folder`` builds the unpacked form, which starts at once, plus the archive
+``install.sh`` and ``atelier self-update`` install it from.
 """
 
 import argparse
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +22,7 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--work", type=Path, default=ROOT / "build")
     parser.add_argument("--mac-signing-identity", help="Explicit Developer ID Application identity")
+    parser.add_argument("--folder", action="store_true", help="Build a folder and its archive")
     options = parser.parse_args()
     mac = options.mac_signing_identity
     if mac is not None and (
@@ -36,7 +42,7 @@ def main():
         str(work),
         "--specpath",
         str(work),
-        "--onefile",
+        "--onedir" if options.folder else "--onefile",
         "--name",
         "atelier",
         "--clean",
@@ -54,7 +60,7 @@ def main():
         command.extend(("--codesign-identity", mac))
     subprocess.run(command, cwd=ROOT, check=True)
     if sys.platform == "darwin":
-        binary = str(output / "atelier")
+        binary = str(output / "atelier" / "atelier" if options.folder else output / "atelier")
         subprocess.run(["codesign", "--verify", "--deep", "--strict", binary], check=True)
         details = subprocess.run(
             ["codesign", "--display", "--verbose=4", binary],
@@ -70,6 +76,9 @@ def main():
         elif "Signature=adhoc" not in details:
             raise SystemExit("Expected an ad hoc test build")
         print("Mac signing verified" if mac else "Mac ad hoc test signature verified")
+    if options.folder:
+        with tarfile.open(output / "atelier.tar.gz", "w:gz") as archive:
+            archive.add(output / "atelier", "atelier")
 
 
 if __name__ == "__main__":

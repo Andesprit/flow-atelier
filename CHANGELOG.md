@@ -19,6 +19,21 @@
   tab. Stored inputs from earlier dashboards are discarded. Check restored
   board cards before running them. Newly reviewed schedules reject a changed
   recipe or permission grant and show scheduler health and next fire time.
+- The macOS and Linux installer now installs an unpacked build. Commands
+  start in about 0.2 seconds instead of one. Run the installer again to
+  switch an existing install.
+- `atelier ask` no longer reports a question as a finished answer, or an
+  agent's own error as a question. Separate agent messages no longer run
+  together, and the live view no longer cuts lines inside a word.
+- The bundled agent list is current, so new Codex models work without
+  `atelier harness sync`. If you use `atelier harness install` or dashboard
+  chat, run `atelier harness install` again for the new versions.
+- With current Codex versions, `interaction.permissions: human` and
+  `supervisor` ask you or the supervisor again. Codex's own reviewer answered
+  instead.
+- The run page opens on the final result. Earlier steps and optional
+  commands are folded. History shows each run's project, and small text is
+  larger.
 - The updater can resolve a release from the GitHub release URL when the API
   is rate-limited. Asset checksums remain mandatory.
 

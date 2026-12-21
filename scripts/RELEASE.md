@@ -29,6 +29,12 @@ frontend/node_modules/.bin/playwright install chromium
 node frontend/scripts/browser-smoke.mjs dist/atelier
 ```
 
+`build_binary.py --folder` builds the unpacked form and `atelier.tar.gz`,
+which `install.sh` and `self-update` use on macOS and Linux. Publish it as
+`atelier-macos-arm64.tar.gz` and `atelier-linux-x86_64.tar.gz` beside the
+single files, which older installs still download to update. Sign and
+notarize both forms.
+
 The default Mac build verifies an ad hoc signature. Windows produces
 `dist/atelier.exe` and needs Bash on PATH. The artifact check verifies the
 simulated demo, real shell failure, resume and repeat, history preview,

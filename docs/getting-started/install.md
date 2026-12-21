@@ -6,9 +6,14 @@ The reference pages also describe the **0.15.0 preview**.
 
 ## One-command install (no Python needed)
 
-The quickest way. The script downloads a prebuilt `atelier` binary into
-`~/.atelier/bin`, verifies its SHA-256 checksum against the published
-release, and adds it to your `PATH`. It is safe to re-run to upgrade.
+The quickest way. The script downloads a prebuilt `atelier`, verifies its
+SHA-256 checksum against the published release, and adds `~/.atelier/bin` to
+your `PATH`. It is safe to re-run to upgrade.
+
+From 0.15.0 the macOS and Linux build is a folder in `~/.atelier/app`, linked
+from `~/.atelier/bin/atelier`. It starts in about 0.2 seconds; the single file
+used before took about one second. After upgrading from an earlier version,
+run the script once more to switch.
 
 Once a day the binary checks GitHub for a newer release and, if one
 exists, says so on stderr. Nothing is installed until you run

@@ -21,6 +21,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -62,6 +63,9 @@ url="${args[0]:-}"
 case "$url" in
     https://github.com/Andesprit/flow-atelier/releases/latest/download/SHA256SUMS)
         cp "$FIXTURE_DIR/SHA256SUMS" "$out" ;;
+    https://github.com/Andesprit/flow-atelier/releases/latest/download/atelier-*.tar.gz)
+        [ -f "$FIXTURE_DIR/archive" ] || exit 22
+        cp "$FIXTURE_DIR/archive" "$out" ;;
     https://github.com/Andesprit/flow-atelier/releases/latest/download/atelier-*)
         cp "$FIXTURE_DIR/binary" "$out" ;;
     *) echo "unexpected URL: $url" >&2; exit 22 ;;
@@ -211,6 +215,64 @@ def test_binary_is_installed_and_executable(sandbox) -> None:
     assert binary.read_bytes() == BINARY
     assert os.access(binary, os.X_OK)
     assert "SHA-256 verified." in result.stdout
+
+
+def _publish_archive(env, body: bytes) -> str:
+    """Add an unpacked build to the synthetic release and return its digest.
+
+    :param env: environment from the sandbox fixture.
+    :param body: contents of the ``atelier`` launcher inside the build.
+    """
+    fixture = Path(env["FIXTURE_DIR"])
+    build = fixture / "build" / "atelier"
+    (build / "_internal").mkdir(parents=True, exist_ok=True)
+    (build / "atelier").write_bytes(body)
+    (build / "atelier").chmod(0o755)
+    (build / "_internal" / "lib").write_text("lib")
+    with tarfile.open(fixture / "archive", "w:gz") as archive:
+        archive.add(build, "atelier")
+    digest = hashlib.sha256((fixture / "archive").read_bytes()).hexdigest()
+    (fixture / "SHA256SUMS").write_text(
+        "".join(f"{DIGEST}  {name}\n{digest}  {name}.tar.gz\n" for name in ASSETS)
+    )
+    return digest
+
+
+def test_unpacked_build_is_preferred_and_upgrades_in_place(sandbox) -> None:
+    """The fast build replaces an older single file, then the next build replaces it.
+
+    :param sandbox: isolated home + stubbed curl fixture.
+    """
+    home, env = sandbox
+    launcher = home / ".atelier" / "bin" / "atelier"
+    assert _run(env, SHELL="/bin/zsh").returncode == 0
+    assert not launcher.is_symlink()
+
+    for word in ("one", "two", "again"):
+        if word != "again":
+            said = word
+            digest = _publish_archive(env, f"#!/bin/sh\necho {word}\n".encode())
+        result = _run(env, SHELL="/bin/zsh")
+        assert result.returncode == 0, result.stderr
+        assert launcher.resolve() == (home / ".atelier/app" / digest[:12] / "atelier").resolve()
+        assert subprocess.check_output([launcher], text=True) == f"{said}\n"
+        assert (launcher.resolve().parent / "_internal" / "lib").is_file()
+    # A process started from the first build still has its files.
+    assert len(list((home / ".atelier" / "app").iterdir())) == 2
+
+
+def test_tampered_archive_is_refused(sandbox) -> None:
+    """A bad archive installs nothing, not even the single file.
+
+    :param sandbox: isolated home + stubbed curl fixture.
+    """
+    home, env = sandbox
+    _publish_archive(env, BINARY)
+    Path(env["FIXTURE_DIR"], "archive").write_bytes(b"tampered")
+    result = _run(env, SHELL="/bin/zsh")
+    assert result.returncode != 0
+    assert "SHA-256 mismatch" in result.stderr
+    assert not (home / ".atelier" / "bin" / "atelier").exists()
 
 
 def test_checksum_mismatch_aborts_before_install(sandbox) -> None:

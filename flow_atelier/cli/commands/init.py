@@ -26,13 +26,13 @@ READ_ONLY_CLIS = (
 )
 
 LOOK_PROMPT = """\
-Look around the current directory and work out what this project is.
+What is the project in the current directory?
 
-Reply in plain language a newcomer can follow:
-- what it does, in one sentence
-- who it is for
+Start from the README, the package manifest and the main entry points. Open
+other files only to check a claim. Then reply in plain words, 200 at most:
+- what it does and who it is for, in one or two sentences
 - three things it does well
-- the three spots most likely to confuse or break, with file paths
+- three places likely to confuse or break, each with its file path and why
 
 Read only: do not edit files, install anything, or run commands that change state.
 """
@@ -40,8 +40,9 @@ Read only: do not edit files, install anything, or run commands that change stat
 DRAFT_PROMPT = """\
 Goal: {{inputs.goal}}
 
-Read the code this goal touches, then reply with a short plan and the exact
-diff you would apply. If something is unclear, ask before you answer.
+Read the code this goal touches, then reply with a plan of at most five lines
+and the exact diff you would apply. Change only what the goal needs. Ask only
+when the answer would change the diff.
 
 Read only: do not edit files, install anything, or run commands that change state.
 """
@@ -51,8 +52,9 @@ Another agent proposed this change for the goal "{{inputs.goal}}":
 
 {{draft.output}}
 
-Check it against the code. List what must change, most important first,
-or reply LGTM if nothing must.
+Check it against the code. List only what must change, most important first,
+one line each: the file, the problem, the fix. Leave out praise and style.
+If nothing must change, reply with just LGTM.
 
 Read only: do not edit files, install anything, or run commands that change state.
 """
@@ -62,7 +64,8 @@ The reviewer replied:
 
 {{review.output}}
 
-Revise your proposal. Reply with the final plan and diff.
+Apply each point that holds up against the code; for any other, say why in one
+line. Reply with the final plan and the full diff.
 
 Read only: do not edit files, install anything, or run commands that change state.
 """

@@ -214,6 +214,26 @@ def test_native_chat_sandbox_denies_direct_source_access(tmp_path, monkeypatch, 
         assert outside.read_text() == "original"
 
 
+async def test_adapter_warnings_stay_out_of_the_answer(tmp_path):
+    """A warning ahead of a JSON action would stop the action from being read."""
+    from acp.schema import AgentMessageChunk, TextContentBlock
+
+    from flow_atelier.services.api.chat import ChatSession
+
+    chat = ChatSession("harness:codex", None, tmp_path, tmp_path)
+    chat.session_id, chat.receiving = "s", True
+    chat.turns["r"] = {"answer": ""}
+    for text, message_id in (
+        ("Warning: Code mode is unavailable.\n\n", None),
+        ('{"atelier":', "m"), ('{"op":"runs"}}', "m"),
+    ):
+        await chat.session_update("s", AgentMessageChunk(
+            session_update="agent_message_chunk", message_id=message_id,
+            content=TextContentBlock(type="text", text=text),
+        ))
+    assert json.loads(chat.turns["r"]["answer"]) == {"atelier": {"op": "runs"}}
+
+
 def test_linux_token_required_for_chat(chat_api, monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     chat_api.app.state.api_token = ""

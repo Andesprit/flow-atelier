@@ -192,9 +192,9 @@ MAX_INTERACTIVE_TURNS = 20
 # grouping the UI shows one rendered line per word.
 THINKING_FLUSH_CHARS = 200
 
-# Same batching for agent message chunks on non-interactive runs, so the
-# agent's narration appears in readable blocks rather than per token.
-MESSAGE_FLUSH_CHARS = 200
+# On non-interactive runs the agent's narration is shown in whole lines. One
+# line longer than this is shown in parts, cut between words.
+MESSAGE_FLUSH_CHARS = 1000
 
 # Cap on a serialized tool payload kept on an IntermediateStep.
 TOOL_PAYLOAD_CHARS = 500
@@ -584,13 +584,12 @@ def _payload_snippet(value: Any) -> str:
 # permissive one available so the agent rarely has to ask for tool
 # permission. Keyword matched against ``id`` case-insensitively.
 #
-# The pinned adapters offer: claude-agent-acp 0.62.0 ``default``,
-# ``acceptEdits``, ``plan``, ``dontAsk``, ``auto`` when the model supports it
-# and, unless it runs as root, ``bypassPermissions``; codex-acp 1.1.7
-# ``read-only``, ``agent`` and ``agent-full-access``. No tier matches a
-# codex-acp mode, so Codex stays in its default ``agent`` mode (it edits the
-# workspace and asks before leaving its sandbox) and the auto-approve
-# backstop answers what it asks.
+# claude-agent-acp offers ``default``, ``acceptEdits``, ``plan``, ``dontAsk``,
+# ``auto`` when the model supports it and, unless it runs as root,
+# ``bypassPermissions``. codex-acp 2 offers ``read-only``, ``workspace-write``,
+# ``agent`` and ``agent-full-access``; no tier matches one of them, so
+# :data:`CLIENT_REVIEWED_MODES` decides, and the auto-approve backstop answers
+# what Codex asks before leaving its sandbox.
 PERMISSIVE_MODE_KEYWORDS: tuple[str, ...] = (
     "bypass",      # claude-agent-acp's bypassPermissions
     "yolo",
@@ -600,6 +599,13 @@ PERMISSIVE_MODE_KEYWORDS: tuple[str, ...] = (
     "accept",      # claude-agent-acp's acceptEdits (weaker, but still skips edit prompts)
     "auto",        # claude-agent-acp's auto (a model classifier decides each prompt)
 )
+
+# Modes where the agent's own reviewer answers its permission requests, each
+# with the mode that has the same sandbox but sends them to us. In codex-acp
+# 2's default ``agent`` mode Codex approves or denies by itself, so neither a
+# person, a supervisor nor ``approve_all`` would be asked. codex-acp 1 has no
+# ``workspace-write``; there ``agent`` is the mode that asks.
+CLIENT_REVIEWED_MODES: dict[str, str] = {"agent": "workspace-write"}
 
 # The mode a safer level switches to, when the agent offers one. ``edits``
 # takes an accept-edits mode (claude-agent-acp's acceptEdits), else a
@@ -704,6 +710,19 @@ def _refuse_unenforced(level: str, why: str) -> None:
     )
 
 
+def _client_reviewed_mode(state: SessionModeState | None) -> str | None:
+    """Return the mode to move to so permission requests reach us, if any.
+
+    :param state: ACP session mode state advertised by the agent, or ``None``.
+    :returns: the :data:`CLIENT_REVIEWED_MODES` twin of the current mode when
+        the agent offers it, else ``None``.
+    """
+    if state is None:
+        return None
+    twin = CLIENT_REVIEWED_MODES.get(state.current_mode_id)
+    return twin if any(m.id == twin for m in state.available_modes or []) else None
+
+
 def _pick_permissive_mode(
     state: SessionModeState | None,
     keywords: tuple[str, ...] = PERMISSIVE_MODE_KEYWORDS,
@@ -735,11 +754,10 @@ def build_interactive_suffix(marker: str) -> str:
     :returns: instruction text instructing the agent to emit ``marker`` once.
     """
     return (
-        "\n\nWhen — and only when — you are completely finished answering, "
-        f"output the exact token {marker} to signal completion. "
-        "Do NOT echo or repeat the prompt back. Do NOT mention this "
-        f"instruction in your answer. The token {marker} must appear only "
-        "once, at the very end of your final response."
+        "\n\nIf you cannot go on without an answer from the user, ask for it and "
+        "end your turn. Otherwise finish, then end your final message with "
+        f"{marker}. Write that token only there; never mention it or repeat "
+        "this prompt."
     )
 
 
@@ -790,6 +808,24 @@ def _usage_limit(exc: Exception, client: _BufferingClient) -> UsageLimit | None:
     )
 
 
+def _error_in_words(text: str) -> str:
+    """Shorten an agent's own error reply to its message, with the fix if known.
+
+    :param text: the agent's reply, often warnings around a JSON error body.
+    :returns: one readable sentence, or ``text`` when it holds no message.
+    """
+    found = re.search(r'"message"\s*:\s*("(?:[^"\\]|\\.)*")', text)
+    try:
+        said = json.loads(found[1]) if found else text
+    except ValueError:
+        said = text
+    if "not supported when using codex" in text.lower():
+        said += (
+            " Run `atelier harness sync`, or name another model: codex:MODEL."
+        )
+    return said
+
+
 def _failure_in_words(
     client: _BufferingClient, output: str
 ) -> tuple[str, UsageLimit | None] | None:
@@ -823,7 +859,7 @@ def _failure_in_words(
         )
         return f"agent reported a usage limit: {text}", limit
     if _AGENT_ERROR_TEXT.search(text):
-        return f"agent reported an error instead of an answer: {text}", None
+        return f"agent reported an error: {_error_in_words(text)}", None
     return None
 
 
@@ -910,7 +946,12 @@ class _BufferingClient:
         self._pending_thinking: list[str] = []
         self._pending_thinking_len: int = 0
         self._pending_message: list[str] = []
-        self._pending_message_len: int = 0
+        # The message being streamed, and whether a tool ran since its last
+        # chunk: either change starts a new paragraph in the output.
+        self._message_id: str | None = None
+        self._tool_since_text = False
+        # A streamed tail that may be the first half of the done marker.
+        self._held_text = ""
         # Tool calls announced before their input, by id. See _dispatch_update.
         self._held_calls: dict[str, IntermediateStep] = {}
         # True once a message block reached the sink, so the caller knows a
@@ -976,29 +1017,56 @@ class _BufferingClient:
             return
         await self._record(IntermediateStep(kind=StepKind.thinking, text=text))
 
-    async def _flush_message(self) -> None:
+    async def _flush_message(self, *, partial: bool = False) -> None:
         """Emit any buffered agent message chunks as one block.
 
-        The block is handed over unstripped. Chunks are flushed every
-        :data:`MESSAGE_FLUSH_CHARS` or on a newline, so stripping each one
-        would delete exactly the blank lines and leading indentation that
-        separate an agent's prose from the code it is quoting — and a
-        message that streams sets ``live_streamed``, suppressing the result
-        panel that held the pristine copy. Only an all-whitespace block is
-        dropped.
+        The block is handed over unstripped: stripping each one would delete
+        exactly the blank lines and leading indentation that separate an
+        agent's prose from the code it is quoting — and a message that streams
+        sets ``live_streamed``, suppressing the result panel that held the
+        pristine copy. Only an all-whitespace block is dropped.
 
         No-op when the buffer is empty or contains only whitespace.
+
+        :param partial: the message is still arriving, so keep its unfinished
+            last line: every block starts its own line on screen, and a cut
+            inside a word or a file path would show as two.
         """
         if not self._pending_message:
             return
         text = "".join(self._pending_message).replace(self._done_marker, "")
-        self._pending_message.clear()
-        self._pending_message_len = 0
+        rest = ""
+        if partial:
+            # Newlines at the end wait too: more may follow, and a block of
+            # only newlines is dropped, which would lose the blank line.
+            cut = text.rfind("\n", 0, len(text.rstrip("\n"))) + 1
+            if len(text) - cut >= MESSAGE_FLUSH_CHARS:
+                cut = max(cut, text.rfind(" ") + 1) or len(text)
+            text, rest = text[:cut], text[cut:]
+        self._pending_message[:] = [rest] if rest else []
         if not text.strip():
             return
         if hasattr(self._sink, "display_message"):
             await self._sink.display_message(text)
             self.streamed_message = True
+
+    async def _stream_text(self, text: str) -> None:
+        """Show ``text`` live without ever showing the done marker.
+
+        An agent streams the marker in pieces, so a tail that could be its
+        beginning is held until the next chunk or the end of the turn.
+
+        :param text: the next piece of the agent's message.
+        """
+        text = (self._held_text + text).replace(self._done_marker, "")
+        held = next(
+            (n for n in range(min(len(self._done_marker) - 1, len(text)), 0, -1)
+             if self._done_marker.startswith(text[-n:])),
+            0,
+        )
+        self._held_text = text[len(text) - held:]
+        if shown := text[:len(text) - held]:
+            await self._sink.display(shown)
 
     async def flush_pending(self) -> None:
         """Flush partial thinking/message buffers at a turn boundary.
@@ -1012,6 +1080,9 @@ class _BufferingClient:
             await self._record(step)
         await self._flush_thinking()
         await self._flush_message()
+        if self._held_text:
+            text, self._held_text = self._held_text, ""
+            await self._sink.display(text)
         if hasattr(self._sink, "flush_steps"):
             await self._sink.flush_steps()
 
@@ -1118,20 +1189,28 @@ class _BufferingClient:
             content = update.content
             text = getattr(content, "text", None)
             if text:
+                message_id = update.message_id
+                # Ids settle it when the agent sends them: a tool may start in
+                # the middle of a message.
+                new_message = (
+                    message_id != self._message_id
+                    if message_id and self._message_id
+                    else self._tool_since_text
+                )
+                # Agents end a message without a newline, so two of them used
+                # to run together ("I'll check.The check passed").
+                if new_message and self.buffer and not self.buffer[-1].endswith("\n"):
+                    text = "\n\n" + text
+                self._message_id, self._tool_since_text = message_id, False
                 self.buffer.append(text)
                 if self._stream_messages:
-                    await self._sink.display(text.replace(self._done_marker, ""))
+                    await self._stream_text(text)
                 elif self._stream_steps:
                     # Non-interactive: batch the chunks and surface them
                     # between tool activity, so the run reads as narration
                     # rather than an unexplained sequence of tool calls.
                     self._pending_message.append(text)
-                    self._pending_message_len += len(text)
-                    if (
-                        self._pending_message_len >= MESSAGE_FLUSH_CHARS
-                        or "\n" in text
-                    ):
-                        await self._flush_message()
+                    await self._flush_message(partial=True)
             else:
                 self._saw_nontext_content = True
         elif isinstance(update, AgentThoughtChunk):
@@ -1143,6 +1222,7 @@ class _BufferingClient:
             if self._pending_thinking_len >= THINKING_FLUSH_CHARS or "\n" in text:
                 await self._flush_thinking()
         elif isinstance(update, ToolCallStart):
+            self._tool_since_text = True
             await self._flush_thinking()
             step = IntermediateStep(
                 kind=StepKind.tool_call,
@@ -1985,7 +2065,7 @@ class AcpHarnessExecutor(ExecutorBase):
         :param sess: the new-session response carrying advertised mode ids.
         """
         modes = getattr(sess, "modes", None)
-        picked = _pick_permissive_mode(modes)
+        picked = _pick_permissive_mode(modes) or _client_reviewed_mode(modes)
         if picked is None or picked == modes.current_mode_id:
             return
         try:
@@ -2153,6 +2233,9 @@ class AcpHarnessExecutor(ExecutorBase):
         modes = sess.modes
         if modes is None:
             return
+        if picked := _client_reviewed_mode(modes):
+            await conn.set_session_mode(session_id=sess.session_id, mode_id=picked)
+            return
         current = modes.current_mode_id.lower()
         if not any(word in current for word in PERMISSIVE_MODE_KEYWORDS):
             return
@@ -2213,10 +2296,12 @@ class AcpHarnessExecutor(ExecutorBase):
         # Sinks that don't render visually (e.g. API/queue transports)
         # may omit start_agent_turn; only call it if implemented.
         start_turn = getattr(self.sink, "start_agent_turn", None)
-        for _ in range(MAX_INTERACTIVE_TURNS):
+        for turn in range(MAX_INTERACTIVE_TURNS):
             if start_turn is not None:
                 await start_turn()
             prev_buffer_len = len(client.buffer)
+            # A new turn is already set apart; it needs no paragraph break.
+            client._message_id, client._tool_since_text = None, False
             client.session.append({"source": "user", "text": next_prompt})
             resp = await conn.prompt(
                 prompt=[TextContentBlock(type="text", text=next_prompt)],
@@ -2264,6 +2349,15 @@ class AcpHarnessExecutor(ExecutorBase):
                 continue
             if resp.stop_reason != "end_turn":
                 break
+            failure = _failure_in_words(client, turn_text) if turn_text.strip() else None
+            # Past the first turn a usage limit goes to the person: failing
+            # there would throw away the conversation.
+            if failure is not None and (turn == 0 or failure[1] is None):
+                reason, limit = failure
+                return ExecutionResult(
+                    exit_code=1, stdout=buffer_text, stderr=reason, output=buffer_text,
+                    steps=client.steps, usage=_usage_from_client(client), usage_limit=limit,
+                )
             if isinstance(self.sink, AskTurnSink):
                 return self._pending_question(client, turn_text, buffer_text)
             try:

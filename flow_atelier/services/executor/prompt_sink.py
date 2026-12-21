@@ -148,19 +148,26 @@ class TerminalPromptSink:
         # in parallel and bill the whole tally to whichever task happened to
         # flush it.
         self._tool_bursts: dict[str, Counter[str]] = {}
+        # Whether streamed text left the cursor inside a line.
+        self._mid_line = False
 
     async def display(self, text: str) -> None:
         """Stream ``text`` to the output verbatim.
 
         Agent output arrives as token-sized chunks, so this is a raw
         passthrough: no newline insertion, no prefix. Callers are
-        responsible for any terminal formatting.
+        responsible for any terminal formatting. The tally of the tools used
+        before this text is printed first.
 
         :param text: text to write to the output stream.
         """
         from flow_atelier.cli._shared import mark_activity
+        from flow_atelier.modules.engine import current_task
 
+        await self._flush_tool_burst(current_task())
         self._out.write(text)
+        if text:
+            self._mid_line = not text.endswith("\n")
         self._out.flush()
         mark_activity()
 
@@ -174,6 +181,7 @@ class TerminalPromptSink:
         """
         self._out.write("\n")
         self._out.flush()
+        self._mid_line = False
         self._console.rule(
             f"[bold cyan]🤖 {label}[/bold cyan]",
             align="left",
@@ -193,6 +201,7 @@ class TerminalPromptSink:
         """
         self._out.write("\n")
         self._out.flush()
+        self._mid_line = False
         self._console.rule(
             "[bold green]👤 you[/bold green]", align="left", style="green"
         )
@@ -242,6 +251,16 @@ class TerminalPromptSink:
             name.ljust(self._task_width),
         )
 
+    def _print_line(self, line: Text) -> None:
+        """Print a line of our own, below any text still being streamed.
+
+        :param line: the rendered line.
+        """
+        if self._mid_line:
+            self._out.write("\n")
+            self._mid_line = False
+        self._console.print(line)
+
     async def _flush_tool_burst(self, task: str) -> None:
         """Emit the tally for ``task``'s run of tool calls, if it has one.
 
@@ -258,7 +277,7 @@ class TerminalPromptSink:
 
         prefix, tag = self._tag(task=task)
         prefix.append(render_tool_burst_summary(counts, task=tag))
-        self._console.print(prefix)
+        self._print_line(prefix)
 
     async def flush_steps(self) -> None:
         """Close out the current task's open tool burst at a turn boundary.
@@ -286,7 +305,7 @@ class TerminalPromptSink:
         mark_activity()
         prefix, task = self._tag()
         prefix.append(render_agent_message(text, task=task))
-        self._console.print(prefix)
+        self._print_line(prefix)
 
     async def display_step(self, step: IntermediateStep) -> None:
         """Render an intermediate step, collapsing runs of tool calls.
@@ -326,7 +345,7 @@ class TerminalPromptSink:
                 burst = self._tool_bursts[owner] = Counter()
                 prefix, task = self._tag(step.timestamp)
                 prefix.append(render_tool_burst_start(task=task))
-                self._console.print(prefix)
+                self._print_line(prefix)
             burst[step.tool_name or "tool"] += 1
             return
 
@@ -334,7 +353,7 @@ class TerminalPromptSink:
         await self._flush_tool_burst(owner)
         prefix, task = self._tag(step.timestamp)
         prefix.append(_render_step(step, task=task))
-        self._console.print(prefix)
+        self._print_line(prefix)
 
 
 class PipedAskSink(TerminalPromptSink):

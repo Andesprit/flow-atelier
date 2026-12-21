@@ -488,8 +488,9 @@ service's idempotency key so the service can recognize a repeated request.
 When a harness task sets `interactive: true`, flow-atelier appends
 this line to every message it sends to the AI:
 
-> When — and only when — you are completely finished, output the exact
-> token `[ATELIER_DONE]` to signal completion.
+> If you cannot go on without an answer from the user, ask for it and end
+> your turn. Otherwise finish, then end your final message with
+> `[ATELIER_DONE]`.
 
 Then it keeps the conversation open: the AI replies, flow-atelier
 streams the reply to your terminal, and if the AI didn't write

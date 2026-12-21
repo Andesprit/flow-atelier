@@ -22,7 +22,8 @@ from flow_atelier.services.executor.harness import DEFAULT_DONE_MARKER, AcpHarne
 
 FAKE_AGENT = Path(__file__).resolve().parents[2] / "fixtures" / "fake_acp_agent.py"
 
-# The modes claude-agent-acp 0.62.0 offers, and the ones codex-acp 1.1.7 does.
+# The modes claude-agent-acp offers, and the ones codex-acp 2 does. In its
+# ``agent`` mode Codex answers its own permission requests.
 CLAUDE_MODES = [
     {"id": "auto", "name": "Auto"},
     {"id": "default", "name": "Manual"},
@@ -33,7 +34,8 @@ CLAUDE_MODES = [
 ]
 CODEX_MODES = [
     {"id": "read-only", "name": "Read Only"},
-    {"id": "agent", "name": "Agent"},
+    {"id": "workspace-write", "name": "Workspace access"},
+    {"id": "agent", "name": "Auto review"},
     {"id": "agent-full-access", "name": "Agent (full access)"},
 ]
 OPTIONS = [
@@ -117,9 +119,34 @@ async def test_full_is_the_default_and_keeps_todays_behaviour() -> None:
     assert "[perm:allow]" in result.output
 
 
-async def test_full_leaves_codex_in_its_default_mode() -> None:
-    """No full tier matches a codex-acp mode, as before this setting existed."""
+async def test_full_has_codex_send_its_requests_to_atelier() -> None:
+    """Codex's own reviewer could refuse what ``full`` and approve_all allow."""
     result = await _executor(_Sink(), modes=CODEX_MODES, current="agent").execute(
+        _task(), "x", _ctx("full")
+    )
+    assert result.exit_code == 0, result.stderr
+    assert "[mode_set:workspace-write]" in result.output
+    assert "[perm:allow]" in result.output
+
+
+async def test_codex_asks_the_person_not_its_own_reviewer() -> None:
+    """``interaction.permissions: human`` means a person, in Codex's default mode too."""
+    sink = _Sink()
+    result = await _executor(sink, modes=CODEX_MODES, current="agent").execute(
+        _task(), "x", _ctx(
+            interaction=InteractionPolicy(questions="human", permissions="human"),
+            interactive_harnesses=True,
+        )
+    )
+    assert result.exit_code == 0, result.stderr
+    assert "[mode_set:workspace-write]" in "".join(sink.shown)
+    assert len(sink.prompts) == 1
+
+
+async def test_an_older_codex_adapter_keeps_its_asking_default() -> None:
+    """codex-acp 1 has no ``workspace-write``; its ``agent`` mode asks already."""
+    modes = [m for m in CODEX_MODES if m["id"] != "workspace-write"]
+    result = await _executor(_Sink(), modes=modes, current="agent").execute(
         _task(), "x", _ctx("full")
     )
     assert result.exit_code == 0, result.stderr

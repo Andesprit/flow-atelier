@@ -227,6 +227,19 @@ def test_read_and_answer_pending_session(machine_ask, tmp_path, reload):
     assert len(prompts) == 2 and any(p.startswith("blue {{inputs.literal}}") for p in prompts)
 
 
+def test_an_agent_error_fails_the_ask_instead_of_waiting(machine_ask, tmp_path):
+    """The agent's own error is a failure, not a question for the person."""
+    error = "The 'gpt-x' model is not supported when using Codex with a ChatGPT account."
+    failure = machine_ask(
+        "Explain this", "--path", ".", "--harness", "fake",
+        script={"turns": [{"chunks": [error]}]}, success=False,
+    )
+    assert "gpt-x" in failure["message"] and "atelier harness sync" in failure["message"]
+    store = project_store(tmp_path)
+    [flow_id] = store.list_project_flows(tmp_path)
+    assert store.read_progress(flow_id).pending_ask is None
+
+
 @pytest.mark.parametrize(("args", "expected"), [([], 20), (["--timeout", "30"], 30)])
 def test_ask_uses_project_timeout_unless_explicit(machine_ask, tmp_path, args, expected):
     store = project_store(tmp_path)

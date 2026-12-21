@@ -1071,7 +1071,7 @@ def test_interactive_suffix_contains_marker() -> None:
     """Verify build_interactive_suffix injects the marker and an instruction."""
     suffix = build_interactive_suffix("[ATELIER_DONE]")
     assert "[ATELIER_DONE]" in suffix
-    assert "do not" in suffix.lower() or "not echo" in suffix.lower()
+    assert "ask for it and end your turn" in suffix
 
 
 class TestLastTurnOutput:

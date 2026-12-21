@@ -15,7 +15,7 @@ export function TopBar() {
   return (
     <header
       data-testid="top-bar"
-      className="group/top sticky top-0 z-sticky flex h-14 items-center gap-2 border-b border-border bg-background/90 px-3 backdrop-blur sm:gap-6 sm:px-6"
+      className="group/top sticky top-0 z-sticky flex h-14 items-center gap-1 border-b border-border bg-background/90 px-2 backdrop-blur sm:gap-6 sm:px-6"
     >
       {/* mr-auto replaces the empty aria-hidden flex-1 spacer that used to sit
           between the wordmark and the nav. min-w-0 + truncate lets the wordmark
@@ -46,7 +46,7 @@ export function TopBar() {
             to={n.to}
             className={({ isActive }) =>
               cn(
-                "flex h-11 items-center rounded-sm px-1.5 font-mono text-mini uppercase tracking-[0.08em] text-muted-foreground hover:text-foreground sm:px-2.5 sm:text-label sm:tracking-[0.12em]",
+                "flex h-11 items-center rounded-sm px-1.5 font-mono text-mini uppercase tracking-[0.02em] text-muted-foreground hover:text-foreground sm:px-2.5 sm:text-label sm:tracking-[0.12em]",
                 isActive && "text-foreground bg-muted",
                 launcher && n.to !== "/dashboard" && "hidden sm:flex",
               )

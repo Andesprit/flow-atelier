@@ -148,7 +148,7 @@ export default function Dashboard() {
           <h1 className="font-mono text-label uppercase tracking-[0.14em] text-foreground">
             run a conduit
           </h1>
-          <Link to="/launch" className="inline-flex min-h-11 items-center text-primary lg:hidden">
+          <Link to="/launch" className="inline-flex min-h-11 items-center whitespace-nowrap font-mono text-label text-primary lg:hidden">
             Mobile launcher
           </Link>
           <div className="font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">

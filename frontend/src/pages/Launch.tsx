@@ -117,7 +117,7 @@ export default function Launch() {
           }
         }}>
           <label className="min-w-0 flex-1">Folder on this server
-            <Input required value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="/path/to/project" />
+            <Input className="h-11" required value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="/path/to/project" />
           </label>
           <Button variant="outline">Use folder</Button>
         </form>

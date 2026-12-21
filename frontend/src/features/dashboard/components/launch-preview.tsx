@@ -47,8 +47,11 @@ export function useLaunchPreview(conduit: Conduit | undefined, path: string, sch
       {current?.error ? <div role="alert" className="text-destructive">{current.error}</div> :
         !data ? <div role="status">{path.trim() ? "Checking the project…" : "Choose a working folder."}</div> :
         <>
-          <div>Runs in <code className="text-foreground">{data.runPath}</code></div>
-          <div>{data.source === "global" ? "Global" : "Project"} recipe <code>{data.recipePath}</code></div>
+          {data.runPath !== path.trim() && <div>Runs in <code className="text-foreground">{data.runPath}</code></div>}
+          <div>
+            {data.source === "global" ? "Global" : "Project"} recipe{" "}
+            <code title={data.recipePath}>{data.recipePath.replace(data.runPath + "/", "")}</code>
+          </div>
           {data.effects.map((line, index) => <div key={index} className="whitespace-pre-wrap font-mono text-xs">{line}</div>)}
           {data.effects.some(line => line.includes("harness:")) && <div>Agents can send data to your provider and use paid quota.</div>}
           {schedule && <div>Schedules run unattended. Inputs are saved on this computer. Review changes before rescheduling.</div>}

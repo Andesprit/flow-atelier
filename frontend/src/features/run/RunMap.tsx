@@ -26,13 +26,14 @@ export function statusLabel(task: RunTask): string {
   }
 }
 
+// Opaque, so an edge that skips a column passes behind a node, not through it.
 const NODE_STYLE: Record<string, string> = {
-  completed: "border-ok/60 bg-ok/10",
+  completed: "border-ok/60 bg-[color-mix(in_oklab,var(--color-ok)_10%,var(--color-card))]",
   running: "border-2 border-primary bg-card",
-  failed: "border-destructive bg-destructive/10",
-  pending: "border-dashed border-border bg-transparent text-muted-foreground",
-  skipped: "border-dashed border-border bg-transparent text-muted-foreground",
-  cancelled: "border-dashed border-border bg-transparent text-muted-foreground",
+  failed: "border-destructive bg-[color-mix(in_oklab,var(--color-destructive)_10%,var(--color-card))]",
+  pending: "border-dashed border-border bg-card text-muted-foreground",
+  skipped: "border-dashed border-border bg-card text-muted-foreground",
+  cancelled: "border-dashed border-border bg-card text-muted-foreground",
 };
 
 const STATUS_TEXT: Record<string, string> = {

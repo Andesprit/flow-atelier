@@ -11,7 +11,13 @@ export interface Row {
   state: PriorFlow["status"];
   tag: string;
   isConduit?: boolean;
+  /** Folder the run belongs to; only its last part is shown. */
+  project?: string;
 }
+
+/** Shared with the header row. A phone has no room for the duration. */
+export const HIST_COLS =
+  "grid grid-cols-[8px_1fr_68px_80px] gap-3 pr-3 sm:grid-cols-[8px_1fr_64px_72px_80px] sm:gap-4";
 
 export const HistRow = React.forwardRef<
   HTMLLIElement,
@@ -25,7 +31,8 @@ export const HistRow = React.forwardRef<
       data-state={row.state}
       onClick={onClick}
       className={cn(
-        "grid grid-cols-[14px_1fr_90px_80px_60px] items-center gap-4 py-3 pr-5 font-mono text-body",
+        HIST_COLS,
+        "items-center py-2.5 font-mono text-body",
         onClick && "cursor-pointer hover:bg-muted/40 transition-colors",
       )}
     >
@@ -45,16 +52,16 @@ export const HistRow = React.forwardRef<
         <div className="truncate text-foreground">
           {row.conduit}
         </div>
-        <div className="mt-0.5">
-          <span
-            className="font-mono text-micro uppercase tracking-[0.12em]"
-            style={{ color: `var(--color-type-${row.isConduit ? "conduit" : "task"})` }}
-          >
-            {row.isConduit ? "conduit" : "task"}
-          </span>
+        {/* "conduit" sat under every row and told nobody anything; the project
+            tells two runs of the same recipe apart. */}
+        <div className="truncate text-micro text-muted-foreground" title={row.project}>
+          {!row.isConduit && (
+            <span className="mr-2" style={{ color: "var(--color-type-task)" }}>task</span>
+          )}
+          {row.project?.split(/[\\/]/).filter(Boolean).pop()}
         </div>
       </div>
-      <span className="text-muted-foreground">
+      <span className="hidden text-muted-foreground sm:inline">
         {fmtDuration(row.duration ?? 0)}
       </span>
       <span className="text-muted-foreground">
@@ -62,7 +69,7 @@ export const HistRow = React.forwardRef<
       </span>
       <span
         className={cn(
-          "text-right text-mini uppercase tracking-[0.14em]",
+          "text-right text-mini uppercase tracking-[0.08em]",
           running ? "text-primary" : "text-muted-foreground",
           (row.state === "failed" || row.state === "crashed") && "text-destructive",
           row.tag === "waiting" && "text-warning",

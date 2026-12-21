@@ -105,6 +105,7 @@ export default function RunPage() {
 
       {current && (
         <RunSummary
+          tasks={current.tasks}
           summary={summary.summary?.status === current.status ? summary.summary : undefined}
           error={summary.error}
           loading={summary.loading || (!!summary.summary && summary.summary.status !== current.status)}

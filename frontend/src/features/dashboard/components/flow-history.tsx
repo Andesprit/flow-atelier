@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { useConduits, getConduitSync } from "@/services/ConduitProvider";
 import { fetchFlows, fetchFlowLogs } from "@/services/conduits";
 import { openPath } from "@/services/api/conduits";
-import { HistRow, type Row } from "./hist-row";
+import { HIST_COLS, HistRow, type Row } from "./hist-row";
 import { ScheduledJobs } from "./scheduled-jobs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { FlowDrawer, type FlowDrawerTask, computeTaskDurations, buildChildRunsFromLogs, statusFromMarkers } from "@/components/FlowDrawer";
@@ -346,7 +346,7 @@ export function FlowHistory({
                 : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
-            · {tab.label}
+            {tab.label}
           </button>
         ))}
       </div>
@@ -375,13 +375,13 @@ export function FlowHistory({
           </div>
         ) : (
         <>
-          <div className="grid grid-cols-[14px_1fr_90px_80px_60px] items-center gap-4 border-b border-border pr-5 font-mono text-mini uppercase tracking-[0.14em] text-muted-foreground">
+          <div className={cn(HIST_COLS, "items-center border-b border-border font-mono text-mini uppercase tracking-[0.08em] text-muted-foreground")}>
             <span />
             {([
               { col: "flow" as SortCol, label: "flow", align: "" },
-              { col: "duration" as SortCol, label: "duration", align: "" },
+              { col: "duration" as SortCol, label: "duration", align: "hidden sm:flex" },
               { col: "started" as SortCol, label: "started", align: "" },
-              { col: "state" as SortCol, label: "state", align: "justify-end" },
+              { col: "state" as SortCol, label: "state", align: "flex-row-reverse" },
             ]).map(({ col, label, align }) => (
               <button
                 key={col}
@@ -407,7 +407,7 @@ export function FlowHistory({
               {rows.map((row, i) => (
                 <HistRow
                   key={row.flowId}
-                  row={row}
+                  row={project === "all" ? { ...row, project: projectByFlow.get(row.flowId) } : row}
                   ref={i === 0 ? rowRef : undefined}
                   onClick={() => handleRowClick(row)}
                 />

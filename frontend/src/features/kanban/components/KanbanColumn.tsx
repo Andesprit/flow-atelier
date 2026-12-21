@@ -34,7 +34,7 @@ export function KanbanColumn({ id, title, count, children, onAdd }: Props) {
       data-column={id}
       className={`flex min-w-0 flex-col transition-colors ${isOver ? "bg-primary/5" : ""}`}
     >
-      <header className="flex items-center justify-between border-b border-border">
+      <header className="flex h-9 items-center justify-between border-b border-border">
         <span className="font-mono text-body uppercase tracking-[0.16em] text-muted-foreground">
           {title}
           <span className="ml-2 tabular-nums text-muted-foreground">

@@ -156,6 +156,23 @@ describe("run page results and next step", () => {
     expect(screen.getByTestId("run-map-node-finish")).toBeTruthy();
   });
 
+  it("opens a finished run on its last task's result, with the rest folded", async () => {
+    onOpen = (feed) =>
+      feed.handlers.onFlow({
+        ...view(FAILED_ID, "completed", "completed"),
+        tasks: [task("prepare", "completed"), { ...task("finish", "completed"), dependsOn: ["prepare"] }],
+      });
+    renderAt(`/runs/${FAILED_ID}`);
+    await screen.findByTestId("run-summary-loading");
+    await answer(0, COMPLETED);
+
+    expect(screen.getByTestId("run-result-finish").closest("details")).toBeNull();
+    const folded = screen.getByTestId("run-result-prepare").closest("details");
+    expect(folded?.open).toBe(false);
+    // Nothing to recover is not a next step.
+    expect(screen.queryByTestId("run-next-steps")).toBeNull();
+  });
+
   it("refetches when the run moves on, and drops the old advice at once", async () => {
     renderAt(`/runs/${FAILED_ID}`);
     await screen.findByTestId("run-summary-loading");

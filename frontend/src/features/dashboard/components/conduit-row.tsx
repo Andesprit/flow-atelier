@@ -32,7 +32,15 @@ export function ConduitRow({
         >
           {conduit.name}
         </div>
-        <div className="text-body leading-snug text-muted-foreground">
+        {/* Clamped: a real description can run to 15 lines, and one of those
+            pushes the run button off the screen. */}
+        <div
+          title={conduit.description}
+          className={cn(
+            "text-body leading-snug text-muted-foreground",
+            active ? "line-clamp-4" : "line-clamp-2",
+          )}
+        >
           {conduit.description}
         </div>
       </div>
@@ -44,7 +52,7 @@ export function ConduitRow({
           active ? "text-primary" : "text-muted-foreground",
         )}
       >
-        {conduit.tasks.length} tasks
+        {conduit.tasks.length} {conduit.tasks.length === 1 ? "task" : "tasks"}
         {active && <span className="mt-0.5 block text-primary">selected</span>}
       </span>
     </button>

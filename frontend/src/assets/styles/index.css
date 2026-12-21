@@ -9,12 +9,12 @@
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   /* Type scale. rem, not px, so the UI honours the reader's font-size setting.
-     Values match what the app rendered before at a 16px root; the ramp is
-     deliberately tight (~1.1) because this is a dense tool, not prose. */
-  --text-micro: 0.5625rem; /*  9px — dense metadata, log lines */
-  --text-mini: 0.625rem; /* 10px — small caps labels */
-  --text-label: 0.6875rem; /* 11px — the default label size */
-  --text-body: 0.75rem; /* 12px — body copy, descriptions */
+     Nothing is under 11px; the ramp stays tight because this is a dense tool,
+     not prose. */
+  --text-micro: 0.6875rem; /* 11px — dense metadata, log lines */
+  --text-mini: 0.6875rem; /* 11px — small caps labels */
+  --text-label: 0.75rem; /* 12px — the default label size */
+  --text-body: 0.8125rem; /* 13px — body copy, descriptions */
   --text-data: 0.8125rem; /* 13px — field values, task names */
   --text-panel: 1.125rem; /* 18px — panel headings */
   --text-head: 1.5rem; /* 24px — section headings */

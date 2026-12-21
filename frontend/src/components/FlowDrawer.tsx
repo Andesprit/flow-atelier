@@ -180,7 +180,7 @@ export function FlowDrawer({
       >
         <SheetHeader>
           <SheetTitle className="font-mono">{title}</SheetTitle>
-          {subtitle && <SheetDescription>{subtitle}</SheetDescription>}
+          {subtitle && subtitle !== title && <SheetDescription>{subtitle}</SheetDescription>}
           {(badge || hasLogs || onOpenPath) && (
             <div className="flex items-center gap-2 pt-2">
               {badge && (
@@ -293,9 +293,7 @@ export function FlowDrawer({
           ))}
         </ScrollArea>
 
-        <div className="flex items-center justify-between gap-3 border-t border-border p-4">
-          <div className="font-mono text-mini text-muted-foreground">
-          </div>
+        <div className="flex items-center justify-end gap-3 border-t border-border p-4 empty:hidden">
           {onRemove && (
             <Button
               variant="ghost"

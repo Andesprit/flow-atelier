@@ -4,6 +4,7 @@ import {
   MessageSquare, Paperclip, PencilLine, Play, SendHorizontal, SlidersHorizontal, Square, Workflow, X, Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useLayer } from "@/hooks/useLayer";
 import { cn } from "@/lib/cn";
 import {
   act, addDraft, attach, clearSent, closeSession, deliver, loadAgents, nameFlow, newChat, open, openChat, openFile, recipeOf, setDraft, sideFlow, spaceName, stash, unstash, useDraft,
@@ -175,6 +176,7 @@ export function Composer({ chat, fresh, focused }: {
     return [...named, ...found].sort((a, b) => (mention.query ? b.points - a.points : 0)).map(({ choice }) => choice);
   }, [mention?.kind, mention?.query, chat.commands, chat.id, files, issues, workflows, workflow, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const listed = choices.length > 0 && closed !== draft.text;
+  useLayer(listed, () => setClosed(draft.text));
   useEffect(() => setPicked(0), [mention?.query]);
 
   function choose(index: number) {
@@ -353,7 +355,8 @@ export function Composer({ chat, fresh, focused }: {
   const ready = !attaching && (workflow ? !!info && !wrong && !wants.length : !empty);
   // While a workflow runs, an untouched box offers to stop it.
   const stops = working && (workflow ? !draft.text.trim() : empty);
-  const small = !used && writes && empty && !workflow;
+  // On a phone a box that nobody writes in leaves the room to the flow, also when a workflow in it asks something.
+  const small = !used && writes && empty && (!workflow || working);
   const placeholder = small ? (working ? "Write the next message" : "Ask for a change")
     : working ? "Write the next message. It waits for this turn to end."
     : workflow ? info?.inputs?.find((input) => input.name === info.main)?.about || `What should ${workflow} work on?`
@@ -420,7 +423,7 @@ export function Composer({ chat, fresh, focused }: {
             {attaching > 0 && <span role="status" className="text-label text-muted-foreground">Attaching…</span>}
           </div>
         )}
-        {info && !info.error && <Fields key={info.name} info={info} draft={draft} chat={chat.id} all={options} onSubmit={() => void submit()} />}
+        {info && !info.error && !small && <Fields key={info.name} info={info} draft={draft} chat={chat.id} all={options} onSubmit={() => void submit()} />}
         {writes && <textarea
           ref={box}
           rows={small ? 1 : 2}
@@ -458,12 +461,12 @@ export function Composer({ chat, fresh, focused }: {
           )}
           {!small && <Pickers chat={chat} working={working} workflows={workflows ?? []} agents={agents} onLook={() => loadAgents(true).then(setAgents, () => {})} />}
           {canAskMore && <Others chat={chat} agents={agents} chosen={others} onChange={setOthers} apart={chat.level !== "plan"} className={picker} />}
-          {info?.inputs?.some((input) => input.name !== info.main && input.default !== null) && (
+          {!small && info?.inputs?.some((input) => input.name !== info.main && input.default !== null) && (
             <button type="button" aria-pressed={options} onClick={() => setOptions(!options)} className={cn(picker, "aria-pressed:bg-muted aria-pressed:text-foreground")}>
               <SlidersHorizontal /> Options
             </button>
           )}
-          {!fresh && read?.review && <EffectsMenu review={read.review} space={chat.space} className={picker} />}
+          {!small && !fresh && read?.review && <EffectsMenu review={read.review} space={chat.space} className={picker} />}
           {stashed.length > 0 && empty && !small && writes && (
             <Menu label="Put aside" heading="Messages you put aside" className="w-80" items={stashed.map(({ at, draft: put }) => ({
               label: put.text.trim().split("\n")[0] || put.attached?.[0]?.name || "Picture", hint: `${ago(at / 1000)} ago`.replace("now ago", "just now"),

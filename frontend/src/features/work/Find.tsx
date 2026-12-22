@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { ArrowDown, ArrowUp, Search, X } from "lucide-react";
+import { useLayer } from "@/hooks/useLayer";
 import { cn } from "@/lib/cn";
 import { api } from "./api";
 import { Hold, scrollerOf } from "./follow";
@@ -119,6 +120,7 @@ function Bar({ flow }: { flow: string }) {
     useFind.setState({ flow: null });
     if (!isTouch()) toFront();
   };
+  useLayer(true, close);
   const show = (index: number) => {
     const hit = hits?.[index];
     if (!hit) return;

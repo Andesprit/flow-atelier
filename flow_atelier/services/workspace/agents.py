@@ -87,6 +87,7 @@ from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.shown import PICTURES
 
 if TYPE_CHECKING:
+    from flow_atelier.services.api.server_runs import ServerRuns
     from flow_atelier.services.workspace.tools import Given
     from flow_atelier.services.workspace.workflows import Workflows
 
@@ -179,6 +180,17 @@ def edit_patch(path: str, old: str | None, new: str) -> str:
     return "".join(f"{line}\n" for line in difflib.unified_diff(
         (old or "").splitlines(), new.splitlines(), f"a/{path}", f"b/{path}", lineterm="",
     ))
+
+
+def first_line(text: str) -> str:
+    """Return the first line with words in it, without its Markdown, for a list."""
+    lines = (line.strip("#*> ") for line in re.sub(r"\*\*|`", "", text).splitlines())
+    return next((line[:LINE_TEXT] for line in lines if line), "")
+
+
+def question(runs: ServerRuns, flow_id: str) -> str:
+    """Return what a run asks the person now, in one line."""
+    return next((first_line(asked.prompt) for asked in runs.inputs.pending(flow_id)), "")
 
 
 class AgentSession(_ProbeClient):
@@ -327,7 +339,9 @@ class AgentSession(_ProbeClient):
 
     @property
     def line(self) -> str:
-        """What a list says about this flow: what it does now, or what it said last."""
+        """What a list says about this flow: what it asks or does now, or what it said last."""
+        if self.waiting and (asked := question(self.workflows.runs, self.runs[-1])):
+            return asked
         for item in reversed(self.items):
             if item["kind"] == "form" and item["answer"] is None:
                 asked = [item["text"], *(field["text"] for field in item["fields"])]
@@ -335,9 +349,7 @@ class AgentSession(_ProbeClient):
             if item["kind"] == "tool" and self.turn is not None:
                 return str(item["title"])[:LINE_TEXT]
             if item["kind"] in ("assistant", "notice", "run") and not item.get("within"):
-                text = re.sub(r"\*\*|`", "", item["text"] or item.get("name", ""))
-                return next((line.strip("#*> ")[:LINE_TEXT] for line in text.splitlines()
-                             if line.strip("#*> ")), "")
+                return first_line(item["text"] or item.get("name", ""))
             if item["kind"] == "flow" and item.get("group"):
                 asked = sum(i.get("group") == item["group"] for i in self.items)
                 return f"Asked {asked} agents"

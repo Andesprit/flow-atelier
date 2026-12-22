@@ -55,12 +55,18 @@ export function afterLayers(change: () => void) {
   else change();
 }
 
-/** Let Back close this on a phone while it is `shown`. */
+/** The Back of the page itself: it closes what is still open, or does `leave`. */
+export function goBack(leave: () => void) {
+  if (layers.length) window.history.back();
+  else afterLayers(leave);
+}
+
+/** Let Back close this on a phone or a tablet while it is `shown`. */
 export function useLayer(shown = true, close: () => void = escape) {
   const latest = useRef(close);
   latest.current = close;
   useEffect(() => {
-    if (!shown || !window.matchMedia(PHONE).matches) return;
+    if (!shown || !window.matchMedia(`${PHONE}, (pointer: coarse)`).matches) return;
     const layer = () => latest.current();
     layers.push(layer);
     settle();

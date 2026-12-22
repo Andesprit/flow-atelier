@@ -291,7 +291,7 @@ function place(space: string, view: View, where: Where) {
   const layout = useLayout.getState();
   // A phone shows one pane at a time, and a view that is open already needs no second pane.
   const shown = () => (layout.desks[space] ?? EMPTY).tabs.some((tab) => panes(tab.root).some((pane) => sameView(pane.view, view)));
-  if (where === "tab" || (typeof where === "string" && (window.matchMedia(PHONE).matches || shown()))) return layout.show(space, view);
+  if (where === "tab" || shown() || (typeof where === "string" && window.matchMedia(PHONE).matches)) return layout.show(space, view);
   layout.setSpace(space);
   layout.edit(space, (desk) => {
     if (typeof where === "object") return setView(desk, where.pane, view);
@@ -301,11 +301,13 @@ function place(space: string, view: View, where: Where) {
   if (!useLayout.getState().desks[space]?.tabs.length) layout.show(space, view);
 }
 
+/** A flow of this folder that nothing was said in yet. It is as good as a new one, and its agent is ready. */
+const unusedFlow = (space: string, workflow: string | null) => useWork.getState().sessions.find((s) =>
+  s.kind === "agent" && s.space === space && s.title === "New flow" && !s.line && !s.parent && !s.archived && s.state === "idle"
+  && (workflowOf(s.harness) ?? null) === workflow);
+
 export async function openChat(space: string, where?: Where) {
-  // One that nothing was said in yet is as good as a new one, and its agent is ready.
-  const unused = where ? undefined : useWork.getState().sessions.find((s) =>
-    s.kind === "agent" && s.space === space && s.title === "New flow" && !s.line && !s.parent && !s.archived && s.state === "idle" && !workflowOf(s.harness));
-  const session = unused ?? (await newChat(space));
+  const session = (where ? undefined : unusedFlow(space, null)) ?? (await newChat(space));
   if (session) open(space, { kind: "chat", ref: session.id }, where);
   return session;
 }
@@ -374,7 +376,7 @@ export const recipeOf = (name: string) => `.atelier/conduits/${name}/conduit.yam
 
 /** Open a chat that a workflow answers. */
 export async function openWorkflow(space: string, name: string, where?: Where) {
-  const session = await newChat(space, undefined, WORKFLOW + name);
+  const session = unusedFlow(space, name) ?? (await newChat(space, undefined, WORKFLOW + name));
   if (session) open(space, { kind: "chat", ref: session.id }, where);
 }
 

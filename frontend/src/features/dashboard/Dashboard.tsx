@@ -146,7 +146,7 @@ export default function Dashboard() {
             wordmark in the top bar carries the brand voice now. */}
         <header className="mx-auto mb-6 flex max-w-[1280px] items-baseline justify-between gap-6 border-b border-border pb-4 lg:mb-8">
           <h1 className="font-mono text-label uppercase tracking-[0.14em] text-foreground">
-            run a conduit
+            conduits and runs
           </h1>
           <Link to="/launch" className="inline-flex min-h-11 items-center whitespace-nowrap font-mono text-label text-primary lg:hidden">
             Mobile launcher

@@ -5,7 +5,7 @@ import {
   MessageSquarePlus, Moon, PencilRuler, Search, Settings, SquareTerminal, Sun, X,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
-import { afterLayers } from "@/hooks/useLayer";
+import { afterLayers, goBack } from "@/hooks/useLayer";
 import { usePush } from "@/hooks/usePush";
 import { addDraft, open, openChat, openTerminal, showSession, useOpened } from "./actions";
 import { snoozedOnes } from "./attention";
@@ -34,8 +34,11 @@ export function usePhoneRoute(phone: boolean): boolean {
     if (!phone) return;
     const { space, desks } = useLayout.getState();
     const tab = space && desks[space]?.tabs.find((t) => t.id === desks[space].active);
+    // What is in front already, or came in its place, is no further step.
+    const now = state as { space?: string; tab?: string; pane?: string; drawer?: string } | null;
+    if (tab && pathname === OPEN && !now?.drawer && now?.space === space && now.tab === tab.id && now.pane === tab.focus) return;
     navigate(OPEN, { state: tab && { space, tab: tab.id, pane: tab.focus } });
-  }), [phone, navigate]);
+  }), [phone, navigate, pathname, state]);
 
   // Back goes to what was open before, if it still is.
   useEffect(() => {
@@ -204,7 +207,7 @@ export function ListHeader({ title, onAdd, onFind }: { title: string; onAdd: () 
         { label: "Add a folder", icon: <FolderPlus />, onSelect: onAdd },
         ...readAll(sessions).slice(1),
         null,
-        { label: "Run history", icon: <History />, onSelect: () => navigate("/dashboard") },
+        { label: "Conduits and runs", icon: <History />, onSelect: () => navigate("/dashboard") },
         { label: "Workflow designer", icon: <PencilRuler />, onSelect: () => navigate("/designer") },
         { label: "Task board", icon: <Kanban />, onSelect: () => navigate("/kanban") },
         null,
@@ -288,7 +291,7 @@ export function OpenHeader({ space, desk, onPanel, commands }: {
   const { name, icon } = viewName(space, view, sessions);
   const session = "ref" in view ? sessions.find((s) => s.id === view.ref || s.id === RUN + view.ref) : undefined;
   const { items, box } = useSessionItems(session);
-  const back = () => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(LIST, { replace: true }));
+  const back = () => goBack(() => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(LIST, { replace: true })));
   return (
     <header className="flex h-13 shrink-0 items-center gap-0.5 border-b border-border bg-card/50 px-1">
       <IconButton label="Back" onClick={back}><ArrowLeft /></IconButton>

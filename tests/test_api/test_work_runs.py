@@ -231,6 +231,7 @@ def test_an_approval_blocks_the_chat_until_it_is_answered(serve, project, workfl
     post(client, f"/work/chats/{chat}/messages", text="")
     view = wait(client, chat, state=("blocked",))
     flow = run_of(view)["flow"]
+    assert next(s for s in client.get("/work/flows").json() if s["id"] == chat)["line"] == "Ship it?"
     thread = chat_view(client, f"run:{flow}")
     assert thread["detail"]["state"] == "blocked"
     asked = next(i for i in thread["items"] if i["kind"] == "request")
@@ -399,11 +400,11 @@ def test_a_run_that_goes_on_in_a_flow_can_still_be_read(serve, project, workflow
     with client.websocket_connect("/ws/work", headers=HOST) as socket:
         socket.send_json({"type": "watch", "session": f"run:{flow}"})
         post(client, f"/work/runs/{flow}/chat", space=str(project), harness="fake")
-        while "unlisted" not in heard:
+        while not {"unlisted", "items"} <= set(heard):
             message = socket.receive_json()
             if message.get("session") == f"run:{flow}":
                 heard.append(message["type"])
-    assert "items" in heard and "gone" not in heard
+    assert "gone" not in heard
 
 
 def test_a_run_that_still_works_cannot_begin_a_chat(serve, project, workflow):

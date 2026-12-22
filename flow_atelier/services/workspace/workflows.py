@@ -19,7 +19,7 @@ from flow_atelier.services.api.launch import preview, resolve_folder
 from flow_atelier.services.api.server_runs import ServerRuns, project_atelier
 from flow_atelier.services.executor.login_files import replace_private
 from flow_atelier.services.store.events import RunRecordError
-from flow_atelier.services.workspace.agents import WORKFLOW
+from flow_atelier.services.workspace.agents import WORKFLOW, question
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.runs import Item, RunThread, _at, changes, main_input
 
@@ -258,6 +258,7 @@ class RunSessions:
             "title": mark.get("title") or flow.conduit_name, "workflow": flow.conduit_name,
             "created_at": begun, "updated_at": ended or begun, "status": flow.status,
             "archived": mark.get("archived", False), "pinned": mark.get("pinned", False),
+            "line": question(self.runs, flow.flow_id),
         }
 
     def waits(self, flow_id: str) -> bool:

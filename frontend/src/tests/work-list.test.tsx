@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router-dom";
 import { Toaster } from "@/components/ui/toaster";
 import { ThemeProvider } from "@/context/ThemeContext";
-import { useDrafts } from "@/features/work/actions";
+import { openWorkflow, useDrafts } from "@/features/work/actions";
 import { ChatPane } from "@/features/work/ChatPane";
 import { useData } from "@/features/work/data";
 import { useLayout } from "@/features/work/layout";
@@ -195,6 +195,15 @@ describe("the list of flows", () => {
     await waitFor(() => expect(useLayout.getState().space).toBe("/trees/one"));
     expect(called("bringFolder")).toEqual([["bringFolder", "t"]]);
     expect(useLayout.getState().desks["/trees/one"].tabs).toHaveLength(1);
+  });
+
+  it("looks at a workflow again without one more empty flow", async () => {
+    show([flow("a")]);
+    await openWorkflow("/demo", "ship");
+    await openWorkflow("/demo", "ship");
+    expect(called("newChat")).toHaveLength(1);
+    await openWorkflow("/demo", "other");
+    expect(called("newChat")).toHaveLength(2);
   });
 
   it("takes a flow back out of the archive", async () => {

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { ThemeProvider } from "@/context/ThemeContext";
+import { open } from "@/features/work/actions";
 import { useData } from "@/features/work/data";
 import { useLayout } from "@/features/work/layout";
 import { useWork } from "@/features/work/store";
@@ -68,6 +69,33 @@ it("closing a flow leads to what was there before it", async () => {
   press("More");
   await wait();
   press(/^Close this/);
+  await waitFor(() => expect(at()).toEqual({ page: "/work", route: "/work" }));
+});
+
+it("Back closes the box for a new name, and one more leaves the flow", async () => {
+  const at = await start(flow("a"));
+  fireEvent.click(within(list()).getByText("Flow a"));
+  await wait();
+  press("More");
+  await wait();
+  press("Rename");
+  await screen.findByRole("textbox", { name: "New name" });
+  await wait();
+  window.history.back();
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "New name" })).toBeNull());
+  await wait();
+  press("Back");
+  await waitFor(() => expect(at()).toEqual({ page: "/work", route: "/work" }));
+});
+
+it("what is in front already adds no step", async () => {
+  const at = await start(flow("a"));
+  fireEvent.click(within(list()).getByText("Flow a"));
+  await wait();
+  open("/demo", { kind: "chat", ref: "a" });
+  open("/demo", { kind: "chat", ref: "a" });
+  await wait();
+  press("Back");
   await waitFor(() => expect(at()).toEqual({ page: "/work", route: "/work" }));
 });
 

@@ -6,6 +6,7 @@ import {
   Check, Circle, CircleAlert, CircleCheck, CircleStop, CircleX, LoaderCircle, SquareTerminal,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { useLayer } from "@/hooks/useLayer";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { isMac, keys } from "./keys";
 import type { SessionState } from "./types";
@@ -204,7 +205,7 @@ export function Menu({
         )}
         {heading && <p className="px-2 pb-1 pt-1.5 text-label text-muted-foreground">{heading}</p>}
         {/* The end fades while there is more below it. */}
-        <div ref={(at) => { list.current = at; look(at); }} onScroll={(e) => look(e.currentTarget)}
+        <div ref={(at) => { list.current = at; requestAnimationFrame(() => look(at)); }} onScroll={(e) => look(e.currentTarget)}
           className={cn("min-h-0 overflow-y-auto", more && "[mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]")}>
           {shown.map((item, index) =>
             item === null ? (
@@ -263,6 +264,7 @@ export function RenameBox({ value, label, onDone }: {
     done.current = true;
     onDone(name && name.trim() !== value ? name.trim() : null);
   };
+  useLayer(true, () => finish(null));
   return (
     <input
       ref={box}

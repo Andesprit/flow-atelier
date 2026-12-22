@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { FindBar, findIn } from "@/features/work/Find";
 import { Menu } from "@/features/work/ui";
 
 const pause = (ms = 90) => new Promise((done) => setTimeout(done, ms));
@@ -22,6 +23,18 @@ it("Back closes what lies over the page, and stays on the page", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await pause();
   expect([window.location.pathname, window.history.state]).toEqual(["/here", { page: 1 }]);
+});
+
+it("Back closes the search in a flow", async () => {
+  vi.stubGlobal("CSS", {});
+  window.history.pushState({ page: 7 }, "", "/flow");
+  findIn("a");
+  render(<FindBar flow="a" />);
+  screen.getByRole("search");
+  await pause();
+  window.history.back();
+  await waitFor(() => expect(screen.queryByRole("search")).toBeNull());
+  expect(window.history.state).toEqual({ page: 7 });
 });
 
 it("a menu that closed by itself leaves no step behind", async () => {

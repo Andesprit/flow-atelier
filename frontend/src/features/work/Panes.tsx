@@ -70,7 +70,7 @@ export function viewName(space: string, view: View, sessions: Session[]): { name
     case "run":
       return {
         name: session?.title ?? (view.ref.split("_").slice(2).join("_") || "Run"),
-        icon: session ? <StateIcon state={session.state} /> : <Workflow />,
+        icon: session ? <StateIcon state={session.state} ended={session.ended} /> : <Workflow />,
       };
     case "workflow":
       return { name: "Workflows", icon: <Workflow /> };
@@ -281,7 +281,7 @@ export function Start({ space, pane }: { space: string; pane?: string }) {
                 <li key={session.id}>
                   <button type="button" className="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-body hover:bg-muted pointer-coarse:min-h-11"
                     onClick={() => open(space, viewOf(session), where)}>
-                    <StateIcon state={session.state} terminal={session.kind === "terminal"} /><span className="truncate">{session.title}</span>
+                    <StateIcon state={session.state} ended={session.ended} terminal={session.kind === "terminal"} /><span className="truncate">{session.title}</span>
                   </button>
                 </li>
               ))}

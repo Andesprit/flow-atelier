@@ -34,6 +34,8 @@ FOLLOW_SECONDS = 0.3
 LIST_SECONDS = 2
 LISTED_DAYS = 7
 OVER = {"completed": "done", "failed": "failed", "crashed": "failed"}
+# The same in the words of a flow's last turn.
+ENDED = {"completed": "end_turn", "failed": "failed", "crashed": "failed", "stopped": "cancelled"}
 
 
 class Workflows:
@@ -274,7 +276,7 @@ class RunSessions:
             "title": mark.get("title") or flow.conduit_name, "workflow": flow.conduit_name,
             "created_at": begun, "updated_at": ended or begun, "status": status,
             "archived": mark.get("archived", False), "pinned": mark.get("pinned", False),
-            "line": question(self.runs, flow.flow_id),
+            "line": question(self.runs, flow.flow_id), "ended": ENDED.get(status),
         }
 
     def waits(self, flow_id: str) -> bool:

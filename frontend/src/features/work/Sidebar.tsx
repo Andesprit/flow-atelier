@@ -207,7 +207,7 @@ function NowMenu() {
     <Menu label="Now" className="w-80" items={[...now.map(({ session, where, go }) => ({
       label: session.title,
       hint: [where, session.line].filter(Boolean).join(" · "),
-      icon: <StateIcon state={session.state} terminal={session.kind === "terminal"} />,
+      icon: <StateIcon state={session.state} ended={session.ended} terminal={session.kind === "terminal"} />,
       onSelect: go,
     })), ...readAll(sessions)]}>
       <button type="button" className="-ml-1.5 inline-flex h-7 max-w-full items-center gap-1 rounded-sm px-1.5 hover:bg-muted hover:text-foreground">

@@ -356,7 +356,7 @@ def test_a_failed_and_a_waiting_run_ask_for_attention(serve, project, workflow):
     asked = next(i for i in chat_view(client, f"run:{gate}")["items"] if i["kind"] == "request")
     post(client, f"/mobile/runs/{gate}/inputs/{asked['id']}", answers={"ok": "no"})
     listed(client, lambda s: s.get(f"run:{gate}", {}).get("status") == "stopped"
-           and s[f"run:{gate}"]["state"] == "idle")
+           and (s[f"run:{gate}"]["state"], s[f"run:{gate}"]["ended"]) == ("idle", "cancelled"))
 
 
 def test_a_run_of_a_chat_is_not_listed_twice(serve, project, workflow):

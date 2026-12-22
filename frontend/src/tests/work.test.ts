@@ -8,10 +8,10 @@ import { best } from "@/features/work/fuzzy";
 import {
   closePane, closeView, EMPTY, moveTab, openTab, panes, setRatio, show, split, stepPane, toggleZoom, type Desk, type Split,
 } from "@/features/work/layout";
-import { worst, worthALine } from "@/features/work/Sidebar";
+import { family, worst, worthALine } from "@/features/work/Sidebar";
 import { apply } from "@/features/work/store";
 import { gist } from "@/features/work/RunThread";
-import { blocks, summarise } from "@/features/work/Steps";
+import { blocks, nest, summarise } from "@/features/work/Steps";
 import type { ChatDetail, Item, Session, StepItem, ToolItem } from "@/features/work/types";
 
 const session = (id: string, over: Partial<Session> = {}): Session =>
@@ -195,5 +195,31 @@ describe("the sidebar", () => {
     const { shown, rest } = worthALine(all);
     expect(shown.map((s) => s.id)).toEqual(["chat", "on", "bad", "4", "5", "6"]);
     expect(rest).toBe(2);
+  });
+});
+
+describe("subflows", () => {
+  it("stand under their flow in the order they were started, wherever they work", () => {
+    const all = [
+      session("b2", { parent: "b", createdAt: 5, space: "/tree" }), session("a", { createdAt: 1 }), session("b1", { parent: "b", createdAt: 3 }),
+      session("b", { createdAt: 2 }), session("lost", { parent: "gone", createdAt: 0 }), session("deep", { parent: "b1", createdAt: 4 }),
+    ];
+    const { tops, under } = family(all);
+    expect(tops.map((s) => s.id)).toEqual(["b", "a", "lost"]);
+    expect([...under].map(([id, flows]) => [id, flows.map((s) => s.id)])).toEqual([["b", ["b1", "b2"]], ["b1", ["deep"]]]);
+  });
+
+  it("of the agent's own kind show inside the step that started them", () => {
+    const items: Item[] = [
+      tool("task", "think"), tool("read", "read", { within: "task" }), tool("own", "execute"),
+      { id: "said", at: 0, kind: "assistant", text: "found it", within: "task" }, tool("deep", "read", { within: "read" }),
+    ];
+    const [task, own] = nest(items) as ToolItem[];
+    expect([task.id, own.id]).toEqual(["task", "own"]);
+    expect(task.inside!.map((i) => i.id)).toEqual(["read", "said"]);
+    expect((task.inside![0] as ToolItem).inside!.map((i) => i.id)).toEqual(["deep"]);
+    expect(blocks(items)).toHaveLength(1);
+    // Nothing to nest costs nothing.
+    expect(nest([tool("x", "read")])).toHaveLength(1);
   });
 });

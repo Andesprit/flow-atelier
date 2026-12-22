@@ -201,7 +201,7 @@ export const RunCard = memo(function RunCard({ item, space, last }: {
             className="shrink-0 rounded-sm px-1.5 py-1 hover:bg-muted hover:text-foreground">{opened ? "Hide steps" : "Steps"}</button>
         )}
         <span className="flex-1" />
-        <IconButton label="Show this run beside the chat" onClick={() => open(space, { kind: "run", ref: item.flow }, "row")}><PanelRightOpen /></IconButton>
+        <IconButton label="Show this run beside" onClick={() => open(space, { kind: "run", ref: item.flow }, "row")}><PanelRightOpen /></IconButton>
       </div>
       {(live || opened) && <Followed flow={item.flow} space={space} />}
       {!live && !opened && item.text && (

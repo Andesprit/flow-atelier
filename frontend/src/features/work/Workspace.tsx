@@ -88,7 +88,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
   const commands = useMemo((): Command[] => {
     const here = (run: (space: string) => void) => () => { if (space) run(space); };
     return [
-      { id: "chat", name: "New chat", shortcut: "Alt+N", icon: <MessageSquarePlus />, run: here((s) => void openChat(s)) },
+      { id: "chat", name: "New flow", shortcut: "Alt+N", icon: <MessageSquarePlus />, run: here((s) => void openChat(s)) },
       { id: "terminal", name: "New terminal", shortcut: "Mod+J", icon: <SquareTerminal />, run: here((s) => void openTerminal(s)) },
       { id: "workflow", name: "Run a workflow", icon: <Workflow />, run: here((s) => open(s, { kind: "workflow", ref: "" })) },
       { id: "browser", name: "View a local site", icon: <AppWindow />, run: here((s) => open(s, { kind: "browser", ref: "" }, "row")) },
@@ -210,7 +210,7 @@ function Tabs({ space, tabs, active }: { space: string; tabs: Tab[]; active: str
       {tabs.map((tab) => <TabButton key={tab.id} tab={tab} space={space} active={tab.id === active} />)}
       <span className="sticky right-0 flex items-center bg-card px-1">
         <Menu label="Open in a new tab" items={[
-          { label: "Chat", icon: <MessageSquarePlus />, shortcut: "Alt+N", onSelect: () => void openChat(space) },
+          { label: "Flow", icon: <MessageSquarePlus />, shortcut: "Alt+N", onSelect: () => void openChat(space) },
           { label: "Terminal", icon: <SquareTerminal />, shortcut: "Mod+J", onSelect: () => void openTerminal(space) },
           { label: "Workflow", icon: <Workflow />, onSelect: () => edit(space, (desk) => openTab(desk, { kind: "workflow", ref: "" })) },
           { label: "Local site", icon: <AppWindow />, onSelect: () => edit(space, (desk) => openTab(desk, { kind: "browser", ref: "" })) },

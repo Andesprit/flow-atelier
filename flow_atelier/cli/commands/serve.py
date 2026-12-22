@@ -301,6 +301,8 @@ def serve_cmd(
         timeout_graceful_shutdown=1 if exit_with_stdin else None,
     )
     server = uvicorn.Server(config)
+    # A request that waits for something ends early, or it would hold up the stop.
+    api_app.state.stopping = lambda: server.should_exit
 
     def _flow_running_here() -> bool:
         """Return True while a flow under this directory's store is running."""
@@ -359,6 +361,9 @@ def serve_cmd(
                 actual = server.servers[0].sockets[0].getsockname()[1]
         except (AttributeError, IndexError, OSError):
             pass
+        page_host = "127.0.0.1" if wildcard_bind else f"[{host}]" if ":" in host else host
+        if server.started:
+            api_app.state.workspace.address = f"http://{page_host}:{actual}"
         stops = f", stops after {idle_exit:g} idle minutes" if idle_exit else ""
         console.print(
             f"[green]atelier serve[/green] running at "
@@ -367,7 +372,6 @@ def serve_cmd(
         typer.echo(f"Project store: {settings.atelier_dir.resolve()}")
         typer.echo(scheduler_status)
         if open_browser and server.started:
-            page_host = "127.0.0.1" if wildcard_bind else f"[{host}]" if ":" in host else host
             webbrowser.open(f"http://{page_host}:{actual}")
         await serve_task
         if exit_with_stdin:

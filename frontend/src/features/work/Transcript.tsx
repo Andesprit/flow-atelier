@@ -1,16 +1,19 @@
 import { memo, useMemo, useState } from "react";
-import { CopyPlus, CornerDownRight, FileText, History, ListTodo, PencilLine } from "lucide-react";
+import { CopyPlus, CornerDownRight, CornerLeftUp, FileText, History, ListTodo, PencilLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import { act, copyChat, newChat, open, openNamed, setDraft, workflowOf, type Draft } from "./actions";
+import { act, addTo, copyChat, newChat, open, openNamed, setDraft, workflowOf, type Draft } from "./actions";
 import { api } from "./api";
+import { Answered } from "./Asks";
 import { filesChanged } from "./data";
 import { CopyIcon, Markdown } from "./Markdown";
 import { RunCard } from "./RunThread";
 import { blocks, Fold, Plan, plural, Steps } from "./Steps";
+import { useWork } from "./store";
+import { FlowCard, Reported } from "./Subflows";
 import type { Item, TurnEndItem, UserItem } from "./types";
 import { Counts, fileName, IconButton, took } from "./ui";
 
@@ -54,7 +57,7 @@ function GoBack({ item, session, space, previous, opened, onClose }: {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Write this message again</DialogTitle>
-          <DialogDescription>The message and everything after it leave this chat. To keep them, write it in a copy.</DialogDescription>
+          <DialogDescription>The message and everything after it leave this flow. To keep them, write it in a copy.</DialogDescription>
         </DialogHeader>
         {item.snapshot && (
           <label className="flex items-start gap-2 text-body">
@@ -122,8 +125,17 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
   );
 });
 
-const TurnEnd = memo(function TurnEnd({ item, space, session, busy }: {
-  item: TurnEndItem; space: string; session: string; busy: boolean;
+/** Put what the agent said last in the message being written in the flow above. */
+function addToParent(id: string, parent: string, end: string) {
+  const { chats, sessions } = useWork.getState();
+  const items = chats[id]?.items ?? [];
+  const said = items.slice(0, items.findIndex((item) => item.id === end)).filter((item) => item.kind === "assistant" && !item.within).pop();
+  const flow = sessions.find((s) => s.id === parent);
+  if (flow && said?.kind === "assistant") addTo(flow, said.text.trim().replace(/^/gm, "> ") + "\n\n");
+}
+
+const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy }: {
+  item: TurnEndItem; space: string; session: string; parent?: string; busy: boolean;
 }) {
   const [all, setAll] = useState(false);
   const { files, before, after } = item;
@@ -141,8 +153,11 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, busy }: {
     <div className="group/end mb-2 mt-3">
       <p className="flex min-h-7 items-center gap-1 text-label text-muted-foreground">
         {ended} {took(item.seconds)}
-        <IconButton label="Copy the chat up to here" onClick={() => void copyChat(space, session, item.id)}
+        <IconButton label="Copy the flow up to here" onClick={() => void copyChat(space, session, item.id)}
           className="opacity-0 focus-visible:opacity-100 group-hover/end:opacity-100 pointer-coarse:opacity-100"><CopyPlus /></IconButton>
+        {parent && (
+          <IconButton label="Put the answer in the flow this belongs to" onClick={() => addToParent(session, parent, item.id)}><CornerLeftUp /></IconButton>
+        )}
       </p>
       {files.length > 0 && (
         <div className="mt-2 rounded-sm border border-border">
@@ -177,9 +192,11 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, busy }: {
 
 const PAGE = 120;
 
-export const Transcript = memo(function Transcript({ items, session, space, working, pinned }: {
+export const Transcript = memo(function Transcript({ items, session, parent, space, working, pinned }: {
   items: Item[];
   session: string;
+  /** The flow this one belongs to. */
+  parent?: string;
   space: string;
   working: boolean;
   /** The plan shown above the message box, so not here too. */
@@ -191,7 +208,7 @@ export const Transcript = memo(function Transcript({ items, session, space, work
   const lastRun = items.filter((item) => item.kind === "run").pop()?.id;
   // The messages after which someone else answers.
   const turns = useMemo(() => {
-    const users = items.filter((item) => item.kind === "user");
+    const users = items.filter((item) => item.kind === "user" && !item.flows) as UserItem[];
     return new Set(users.filter((item, at) => (at ? item.to !== users[at - 1].to : !!workflowOf(item.to))).map((item) => item.id));
   }, [items]);
   const onFile = useMemo(() => (path: string, line?: number) => openNamed(space, path, line), [space]);
@@ -210,10 +227,15 @@ export const Transcript = memo(function Transcript({ items, session, space, work
         const { item } = block;
         switch (item.kind) {
           case "user":
+            if (item.flows) return <Reported key={item.id} item={item} />;
             return <User key={item.id} item={item} session={session} space={space} previous={items[items.indexOf(item) - 1]?.id}
               busy={working} named={turns.has(item.id)} />;
           case "run":
             return <RunCard key={item.id} item={item} space={space} last={item.id === lastRun} />;
+          case "flow":
+            return <FlowCard key={item.id} item={item} space={space} />;
+          case "form":
+            return <Answered key={item.id} form={item} />;
           case "assistant":
             return (
               <div key={item.id} className="my-2 text-sm leading-relaxed">
@@ -240,7 +262,7 @@ export const Transcript = memo(function Transcript({ items, session, space, work
               </p>
             );
           case "turn_end":
-            return <TurnEnd key={item.id} item={item} space={space} session={session} busy={working} />;
+            return <TurnEnd key={item.id} item={item} space={space} session={session} parent={parent} busy={working} />;
           default:
             return null;
         }

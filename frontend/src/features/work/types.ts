@@ -21,6 +21,10 @@ export interface Session {
   program?: string | null;
   /** For a run, the workflow it runs. */
   workflow?: string;
+  /** The flow this one belongs to. */
+  parent?: string | null;
+  /** What it does now, or what it said last. */
+  line?: string;
 }
 
 export interface Worktree {
@@ -97,6 +101,8 @@ interface Base {
   at: number;
   /** In a run, the step this belongs to. */
   step?: string | null;
+  /** The step of an agent's own subagent that this belongs to. */
+  within?: string;
 }
 export interface UserItem extends Base {
   kind: "user";
@@ -108,6 +114,8 @@ export interface UserItem extends Base {
   to?: string;
   /** What a workflow was given beside the text. */
   inputs?: Record<string, string>;
+  /** Set when no person wrote this: it says how these subflows ended. */
+  flows?: { id: string; title: string }[];
 }
 export interface TextItem extends Base {
   kind: "assistant" | "thought";
@@ -123,6 +131,37 @@ export interface ToolItem extends Base {
   text?: string;
   command?: string;
   exitCode?: number;
+  /** Which of Atelier's own tools this is. */
+  name?: string;
+  /** What a subagent did in this step. */
+  inside?: Item[];
+}
+/** An agent started another flow. */
+export interface FlowItem extends Base {
+  kind: "flow";
+  flow: string;
+  title: string;
+  harness: string;
+}
+export interface FormField {
+  id: string;
+  text: string | null;
+  label: string | null;
+  type: "choice" | "choices" | "string" | "number" | "integer" | "boolean";
+  default: string | number | boolean | string[] | null;
+  /** The choice that this text field adds words to. */
+  of: string | null;
+  secret: boolean;
+  required: boolean;
+  options: { value: string; name: string; about: string | null; preview: string | null }[];
+}
+export type FormValue = string | number | boolean | string[];
+/** Questions from the agent. An empty answer means they were skipped. */
+export interface FormItem extends Base {
+  kind: "form";
+  text: string;
+  fields: FormField[];
+  answer: [string, FormValue][] | null;
 }
 export interface PlanItem extends Base {
   kind: "plan";
@@ -199,6 +238,8 @@ export interface RunEndItem extends Base {
 export type RunStatus = "running" | "completed" | "failed" | "crashed" | "stopped";
 export type Item =
   | RunItem
+  | FlowItem
+  | FormItem
   | StepItem
   | GateItem
   | RequestItem
@@ -226,6 +267,7 @@ export interface QueuedMessage {
   images?: { mime: string; data: string }[];
   attached?: Attached[];
   inputs?: Record<string, string>;
+  flows?: { id: string; title: string }[];
 }
 
 export interface ChatDetail extends Session {
@@ -235,6 +277,8 @@ export interface ChatDetail extends Session {
   usage: { used: number; size: number; cost: number | null } | null;
   queue: QueuedMessage[];
   paused: boolean;
+  /** An agent started this workflow, and the person has to allow it. */
+  held?: boolean;
   connecting: boolean;
   /** Set when the agent cannot be held to the chosen permissions. */
   note: string | null;

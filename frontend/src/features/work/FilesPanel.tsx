@@ -136,7 +136,7 @@ const TreeRow = memo(function TreeRow({ row, open, active, status, editing, onOp
       </button>
       {!row.folder && (
         <Menu label={`Actions for ${row.path}`} align="end" className="w-52" items={[
-          { label: "Add to chat", icon: <MessageSquarePlus />, onSelect: onTell },
+          { label: "Add to flow", icon: <MessageSquarePlus />, onSelect: onTell },
           { label: "Copy path", icon: <Copy />, onSelect: () => void navigator.clipboard?.writeText(row.path).then(() => toast.success("Path copied")) },
           { label: "Rename or move", icon: <PencilLine />, onSelect: onEdit },
           { label: "Delete", icon: <Trash2 />, danger: true, onSelect: onDelete },

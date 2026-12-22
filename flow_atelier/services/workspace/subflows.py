@@ -1,0 +1,434 @@
+"""Flows that belong to another flow, and the tools an agent gets to start them.
+
+An agent can give a part of its work to another agent, or to a workflow, and
+hear when it is done. Each subflow is a session like any other: the person can
+open it, answer it, stop it and write to it.
+"""
+from __future__ import annotations
+
+import asyncio
+import time
+from collections import Counter
+from collections.abc import Callable
+from contextlib import suppress
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from flow_atelier.services.workspace import git
+from flow_atelier.services.workspace.agents import WORKFLOW, AgentSession, _title
+from flow_atelier.services.workspace.git import WorkspaceError
+
+if TYPE_CHECKING:
+    from flow_atelier.services.workspace.hub import Workspace
+
+# How far subflows can start subflows, and how many one flow can have.
+DEPTH = 2
+RUNNING = 8
+TOTAL = 60
+# Agents give up on a tool that takes longer than a minute.
+WAIT_SECONDS = 50
+ANSWER_TEXT = 12_000
+READ_TEXT = 24_000
+
+BRIEF = """\
+You were started by another agent to do the task above, as its subflow. It sees none of your \
+work, only your last message. Finish with a message that says what you did or found, which files \
+you changed, how you checked it, and what is left or uncertain. Do only this task."""
+SHARED = "You work in the same folder as the agent that started you. Leave other changes alone."
+OWN_COPY = """\
+You work in your own copy of the repository, on the branch {branch}. Commit your work to that \
+branch before you finish: the agent that started you gets it from there."""
+
+INSTRUCTIONS = """\
+Tools to work with other agents in Atelier. A flow is one conversation with an agent, or one run \
+of a workflow. Start subflows for work that can go on beside yours, for another agent's opinion, \
+or for a workflow the person asks for. Do small things yourself."""
+
+_ID = {"type": "string", "description": "A subflow's id, as start_flow returned it."}
+
+
+def _tool(name: str, about: str, needs: tuple[str, ...] = (), reads: bool = False,
+          **fields: Any) -> dict[str, Any]:
+    return {
+        "name": name, "description": about,
+        "inputSchema": {"type": "object", "properties": fields, "required": list(needs),
+                        "additionalProperties": False},
+        "annotations": {"readOnlyHint": reads, "destructiveHint": False, "openWorldHint": False},
+    }
+
+
+TOOLS = [
+    _tool(
+        "start_flow",
+        "Start a subflow: another agent that works on one task beside you, or a workflow. It "
+        "returns at once. You get a message when the subflow ends, so finish your turn when you "
+        "have nothing else to do; use wait_for_flows only when you need the answer to go on in "
+        "this turn. The other agent does not see this conversation. Start several at once for "
+        "independent tasks.",
+        needs=("task",),
+        task={"type": "string", "description":
+              "Everything the agent needs: the goal, the files to look at, what is decided, and "
+              "what to report back. For a workflow, the text for its main input."},
+        title={"type": "string", "description": "A few words that name the task for the person."},
+        agent={"type": "string", "description":
+               "The agent, as list_agents names it. Leave it out to use the same agent as you."},
+        model={"type": "string", "description":
+               "One of the agent's models, as list_agents names them."},
+        worktree={"type": "boolean", "description":
+                  "Give it its own copy of the repository on a new branch. Use this when it "
+                  "changes files while you or another subflow do too. It starts from your last "
+                  "commit, without your uncommitted changes."},
+        workflow={"type": "string", "description":
+                  "Run this workflow, as list_workflows names it, in place of an agent."},
+        inputs={"type": "object", "additionalProperties": {"type": "string"}, "description":
+                "The workflow's other inputs, by name."},
+    ),
+    _tool(
+        "wait_for_flows",
+        f"Wait until subflows end, at most {WAIT_SECONDS} seconds, and return their answers. Call "
+        "it again while they work. It returns early when one asks the person something.",
+        reads=True,
+        flows={"type": "array", "items": _ID,
+               "description": "Which subflows. Leave it out for all that work."},
+        any={"type": "boolean", "description": "Return as soon as one of them ends."},
+    ),
+    _tool("read_flow", "Read a subflow's conversation so far, the latest part of it.",
+          needs=("flow",), reads=True, flow=_ID),
+    _tool(
+        "send_to_flow",
+        "Write to a subflow: a follow-up after it ended, which it answers with all it knows, or a "
+        "correction while it works. You get a message when it ends again.",
+        needs=("flow", "message"), flow=_ID, message={"type": "string"},
+        now={"type": "boolean", "description":
+             "Stop what it does and send this first. Otherwise it waits for the current turn."},
+    ),
+    _tool("stop_flow", "Stop a subflow. Its conversation and its changes stay.",
+          needs=("flow",), flow=_ID),
+    _tool("list_flows", "List your subflows and how each one is doing.", reads=True),
+    _tool("list_agents", "List the agents on this computer, with the models known for each.",
+          reads=True),
+    _tool("list_workflows", "List the workflows of this folder, with their inputs.", reads=True),
+]
+_NAMES = {tool["name"]: tool for tool in TOOLS}
+
+
+class Subflows:
+    """Start, follow and end the flows that belong to other flows.
+
+    :param hub: the workspace that holds them.
+    """
+
+    def __init__(self, hub: Workspace) -> None:
+        self.hub = hub
+        # Subflows an agent waits for in this moment: they answer there, not by a message.
+        self._awaited: Counter[str] = Counter()
+
+    # --- The tree ---------------------------------------------------------------------
+
+    def of(self, parent: AgentSession) -> list[AgentSession]:
+        """Return a flow's own subflows, the first started first."""
+        return sorted((s for s in self.hub.agents.values() if s.parent == parent.id),
+                      key=lambda s: s.created_at)
+
+    def under(self, parent: AgentSession) -> list[AgentSession]:
+        """Return a flow's subflows and theirs."""
+        return [found for child in self.of(parent) for found in (child, *self.under(child))]
+
+    def _root(self, session: AgentSession) -> tuple[AgentSession, int]:
+        depth = 0
+        while session.parent and (parent := self.hub.agents.get(session.parent)):
+            session, depth = parent, depth + 1
+        return session, depth
+
+    def _one(self, parent: AgentSession, id: str) -> AgentSession:
+        found = [s for s in self.under(parent) if id and s.id.startswith(id.strip().lower())]
+        if len(found) != 1:
+            raise WorkspaceError(f"You have no subflow {id}. list_flows shows the ones you have.")
+        return found[0]
+
+    # --- What agents can do --------------------------------------------------------------
+
+    async def call(self, caller: AgentSession, name: str, given: dict[str, Any],
+                   gone: Callable[[], Any]) -> str:
+        """Use one tool for a flow's agent, and return what the agent reads.
+
+        :param gone: tells whether the agent stopped listening for the answer.
+        """
+        tool = _NAMES.get(name)
+        if tool is None:
+            raise WorkspaceError(f"There is no tool called {name}")
+        if caller.closed or caller.archived:
+            raise WorkspaceError("This flow was closed")
+        known = tool["inputSchema"]
+        if unknown := given.keys() - known["properties"].keys():
+            raise WorkspaceError(f"{name} does not take {', '.join(sorted(unknown))}")
+        if missing := [n for n in known["required"] if not given.get(n)]:
+            raise WorkspaceError(f"{name} needs {', '.join(missing)}")
+        if name == "wait_for_flows":
+            return await self._wait(caller, given.get("flows") or [], bool(given.get("any")), gone)
+        return str(await getattr(self, f"_{name}")(caller, **given))
+
+    async def _start_flow(self, caller: AgentSession, task: str, title: str = "",
+                          agent: str = "", model: str = "", worktree: bool = False,
+                          workflow: str = "", inputs: dict[str, str] | None = None) -> str:
+        root, depth = self._root(caller)
+        family = self.under(root)
+        if depth >= DEPTH:
+            raise WorkspaceError("A subflow this deep cannot start its own. Do the work here.")
+        if sum(s.turn is not None for s in family) >= RUNNING:
+            raise WorkspaceError(f"{RUNNING} subflows already work. Wait for one to end.")
+        if len(family) >= TOTAL:
+            raise WorkspaceError(f"This flow already started {TOTAL} subflows. Do the rest here.")
+        message: dict[str, Any] = {"text": task}
+        if workflow:
+            if caller.level == "plan":
+                raise WorkspaceError("A workflow can change files, and you may only plan now")
+            harness, picked = WORKFLOW + workflow, {}
+            message["inputs"] = {n: str(v) for n, v in (inputs or {}).items()}
+            await self.hub.workflows.check(caller.space, workflow, message)
+        else:
+            harness = self._agent(agent) if agent else caller.harness
+            picked = self._model(harness, model) if model else (
+                dict(caller.picked) if harness == caller.harness else {})
+        self.hub.usable(harness)
+        space, branch = caller.space, None
+        if worktree:
+            if caller.level == "plan":
+                raise WorkspaceError("You may only plan now, so there is nothing to keep apart")
+            made = await self.hub.add_worktree(space, task=title or task, here=True)
+            space, branch = made["path"], made["branch"]
+        if not workflow:
+            message["brief"] = "\n\n".join(
+                [BRIEF, OWN_COPY.format(branch=branch) if branch else SHARED])
+        child = await self.hub.new_chat(space, harness, caller.level, picked, parent=caller.id)
+        if title:
+            child.title, child.named = _title(title), True
+        child.owes = True
+        caller._add("flow", flow=child.id, title=child.title or _title(task, child.workflow),
+                    harness=harness)
+        what = f"Started subflow {child.id[:8]}" + (f" on the branch {branch}" if branch else "")
+        if workflow and caller.level != "full":
+            # A workflow runs commands on its own, which this agent may not do without asking.
+            child.hold(message)
+            return (f"{what}, but the person has to allow the workflow first. You get a message "
+                    "when it ends. Finish your turn if you have nothing else to do.")
+        child.send(message)
+        return (f"{what}. You get a message when it ends, or use wait_for_flows if you cannot go "
+                "on without it.")
+
+    async def _read_flow(self, caller: AgentSession, flow: str) -> str:
+        child = self._one(caller, flow)
+        text = child.words() or "Nothing was said yet."
+        if len(text) > READ_TEXT:
+            text = "[earlier messages left out]\n" + text[-READ_TEXT:]
+        if child.turn is None:
+            caller.untell(child.id)
+        return f"{self._status(child)}\n\n{text}"
+
+    async def _send_to_flow(self, caller: AgentSession, flow: str, message: str,
+                            now: bool = False) -> str:
+        child = self._one(caller, flow)
+        if child.held:
+            raise WorkspaceError("The person has not allowed this workflow yet")
+        if child.workflow:
+            raise WorkspaceError("A workflow takes no messages. Start it again in its place.")
+        if child.archived:
+            raise WorkspaceError("The person put this subflow away")
+        child.owes = True
+        id = child.send({"text": message})
+        if now and any(waiting["id"] == id for waiting in child.queue):
+            await child.send_now(id)
+        return "Sent. You get a message when it ends."
+
+    async def _stop_flow(self, caller: AgentSession, flow: str) -> str:
+        child = self._one(caller, flow)
+        child.owes = False
+        await self.stop(child)
+        return self._status(child)
+
+    async def _list_flows(self, caller: AgentSession) -> str:
+        return "\n".join(self._status(s) for s in self.under(caller)) or "You have no subflows."
+
+    async def _list_agents(self, caller: AgentSession) -> str:
+        lines = []
+        for agent in self.hub.harnesses():
+            if not agent["available"] or not agent["favourite"]:
+                continue
+            models = [c["name"] if c["name"] == c["value"] else f"{c['name']} ({c['value']})"
+                      for o in self.hub.offers.get(agent["id"], []) if o["category"] == "model"
+                      for c in o["choices"]]
+            lines.append(f"- {agent['id']}" + (" (you)" if agent["id"] == caller.harness else "")
+                         + (f". Models: {', '.join(models)}" if models else ""))
+        return "\n".join(lines) or "No other agent is installed."
+
+    async def _list_workflows(self, caller: AgentSession) -> str:
+        lines = []
+        for found in await asyncio.to_thread(self.hub.workflows.listed, caller.space):
+            if found["error"]:
+                lines.append(f"- {found['name']}: cannot run, its file has an error")
+                continue
+            inputs = [
+                f"  - {i['name']}" + (" (main)" if i["name"] == found["main"] else "")
+                + ("" if i["default"] is None else f", default {i['default']!r}")
+                + (f": {i['about']}" if i["about"] else "") for i in found["inputs"]
+            ]
+            lines.append("\n".join([f"- {found['name']}: {found['description'] or ''}", *inputs]))
+        return "\n".join(lines) or "This folder has no workflows."
+
+    async def _wait(self, caller: AgentSession, ids: list[str], one: bool,
+                    gone: Callable[[], Any]) -> str:
+        flows = [self._one(caller, id) for id in ids] if ids else [
+            s for s in self.under(caller) if s.turn is not None or s.held or s.owes]
+        if not flows:
+            return "None of your subflows works now."
+        self._awaited.update(s.id for s in flows)
+        told: list[str] = []
+        try:
+            await self._until_over(flows, one, gone)
+            if not await gone():
+                for child in flows:
+                    over = child.turn is None and not child.held
+                    if over:
+                        child.owes = False
+                        caller.untell(child.id)
+                    told.append(self.report(child) if over else self._status(child))
+        finally:
+            self._awaited.subtract(s.id for s in flows)
+            for child in flows:
+                if child.turn is None and not child.held:
+                    self.rested(child)
+        return "\n\n".join(told)
+
+    @staticmethod
+    async def _until_over(flows: list[AgentSession], one: bool, gone: Callable[[], Any]) -> None:
+        """Wait until all these flows end, or one, or one needs the person."""
+        until = time.monotonic() + WAIT_SECONDS
+        blocked = {s.id for s in flows if s.state == "blocked"}
+        while left := max(0.0, until - time.monotonic()):
+            going = [s for s in flows if s.turn is not None or s.held]
+            if not going or (one and len(going) < len(flows)) or any(
+                s.state == "blocked" and s.id not in blocked for s in going
+            ):
+                return
+            if turns := {s.turn for s in going if s.turn is not None}:
+                # In short steps: a question to the person ends no turn.
+                await asyncio.wait(turns, timeout=min(1, left),
+                                   return_when=asyncio.FIRST_COMPLETED)
+            else:
+                await asyncio.sleep(min(1, left))
+            if await gone():
+                return
+
+    def _agent(self, name: str) -> str:
+        """Return the id of the agent a model named, which is often a little off."""
+        found = [a for a in self.hub.harnesses() if a["available"]]
+        ids = [a["id"] for a in found]
+        wanted = name.strip().lower()
+        for match in (lambda id: id.lower() == wanted, lambda id: id.lower().startswith(wanted),
+                      lambda id: wanted in id.lower()):
+            if id := next((id for id in ids if match(id)), None):
+                return id
+        names = ", ".join(a["id"] for a in found if a["favourite"])
+        raise WorkspaceError(f"There is no agent called {name}. You can use: {names}")
+
+    def _model(self, harness: str, name: str) -> dict[str, str]:
+        option = next((o for o in self.hub.offers.get(harness, []) if o["category"] == "model"),
+                      None)
+        if option is None:  # Not seen yet. The agent says when it does not know the name.
+            return {"model": name}
+        wanted = name.strip().lower()
+        for match in (lambda c: wanted in (c["value"].lower(), c["name"].lower()),
+                      lambda c: wanted in c["value"].lower() or wanted in c["name"].lower()):
+            if found := next((c["value"] for c in option["choices"] if match(c)), None):
+                return {option["id"]: found}
+        names = ", ".join(c["value"] for c in option["choices"])
+        raise WorkspaceError(f"{harness} has no model {name}. It offers: {names}")
+
+    # --- What agents are told ---------------------------------------------------------------
+
+    def _status(self, child: AgentSession) -> str:
+        going = {"working": "works", "blocked": "waits for the person"}.get(child.state)
+        if going is None:
+            end = next((i for i in reversed(child.items) if i["kind"] == "turn_end"), None)
+            going = "has not started" if end is None else {
+                "failed": "failed", "cancelled": "was stopped",
+            }.get(end["reason"], "is done")
+        line = f" Now: {child.line}" if child.state == "working" and child.line else ""
+        return f"Subflow {child.id[:8]} “{child.title or 'New flow'}” ({child.harness}) " \
+               f"{going}.{line}"
+
+    def report(self, child: AgentSession) -> str:
+        """Say how a subflow ended, in words for the agent that started it."""
+        parts, last = [self._status(child)], []
+        for item in reversed(child.items):
+            if item["kind"] == "user":
+                break
+            last.append(item)
+        end = next((i for i in last if i["kind"] == "turn_end"), {})
+        if files := end.get("files"):
+            names = [f["path"] for f in files]
+            more = f" and {len(names) - 30} more" if len(names) > 30 else ""
+            parts.append(f"It changed {', '.join(names[:30])}{more}.")
+        if Path(child.space) != Path(self._space(child)):
+            parts.append(f"Its folder is {child.space}.")
+        said = next((i["text"] for i in last if i["kind"] == "assistant" and i["text"].strip()
+                     and not i.get("within")), "")
+        for item in last:
+            if item["kind"] == "run":
+                said = "\n\n".join([item["text"], *(r["text"] for r in item.get("results", []))])
+            elif item["kind"] == "notice" and (item.get("tone") == "error" or not end):
+                parts.append(item["text"])
+        if len(said) > ANSWER_TEXT:
+            said = said[:ANSWER_TEXT] + "\n[the rest is left out; read_flow shows it]"
+        if said.strip():
+            parts.append(f"<answer>\n{said.strip()}\n</answer>")
+        return "\n".join(parts)
+
+    def _space(self, child: AgentSession) -> str:
+        parent = self.hub.agents.get(child.parent or "")
+        return parent.space if parent else child.space
+
+    def rested(self, child: AgentSession) -> None:
+        """Tell the agent that started a flow that it ended."""
+        if not child.owes or self.hub.closing or self._awaited[child.id] > 0:
+            return
+        child.owes = False
+        self.tell(child, self.report(child))
+
+    def tell(self, child: AgentSession, text: str) -> None:
+        """Give the flow that a subflow belongs to a report about it."""
+        parent = self.hub.agents.get(child.parent or "")
+        if parent is None or parent.archived or parent.closed:
+            return
+        if parent.workflow:  # Nobody there reads messages; the next agent is told.
+            parent._add("notice", text=text, tone="info")
+            return
+        parent.tell({"text": text, "flows": [
+            {"id": child.id, "title": child.title or "", "text": text}]})
+
+    # --- Together with the flow they belong to ---------------------------------------------------
+
+    async def stop(self, session: AgentSession) -> None:
+        """Stop a flow and the subflows its agent waits for."""
+        family = [s for s in self.under(session) if s.owes]
+        for child in family:
+            child.owes = False
+        await asyncio.gather(*(s.stop() for s in (session, *family)))
+
+    def catch_up(self) -> None:
+        """Keep the reports of subflows that the server's last stop cut short.
+
+        They wait in the queue: no agent starts again before the person says so.
+        """
+        for child in list(self.hub.agents.values()):
+            parent = self.hub.agents.get(child.parent or "")
+            if child.owes and not child.held and parent:
+                parent.paused = True
+                self.rested(child)
+
+
+async def head(root: Path) -> str | None:
+    """Return the commit a folder is on, or ``None`` before the first one."""
+    with suppress(WorkspaceError):
+        return (await git.run(root, "rev-parse", "HEAD")).strip()
+    return None

@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import re
+import secrets
 import shutil
 import time
 from collections.abc import AsyncIterator
@@ -22,6 +23,7 @@ from flow_atelier.services.workspace import git
 from flow_atelier.services.workspace.agents import WORKFLOW, AgentSession, Errand
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.spaces import Spaces
+from flow_atelier.services.workspace.subflows import Subflows, head
 from flow_atelier.services.workspace.terminals import Terminal
 from flow_atelier.services.workspace.workflows import RUN, RunSessions, Workflows
 
@@ -110,6 +112,12 @@ class Workspace:
         self.pages: set[Page] = set()
         self.workflows = Workflows(runs)
         self.runs = RunSessions(self, self.workflows)
+        self.subflows = Subflows(self)
+        # Where this server answers on this computer, once it does. Agents get tools from it.
+        self.address: str | None = None
+        # The models and other choices each agent offered the last time it started.
+        self.offers: dict[str, list[dict[str, Any]]] = {}
+        self.closing = False
         runs.inputs.changed = self._asked
         self._dirty: set[str] = set()
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -152,15 +160,13 @@ class Workspace:
                 continue
             try:
                 saved = json.loads(path.read_text(encoding="utf-8"))
-                session = AgentSession(
-                    saved, self._executor(saved["harness"]), self._emit, self._changed,
-                    self.workflows,
-                )
+                session = self._session(saved, self._executor(saved["harness"]))
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 logger.warning("could not read the saved chat %s: %s", path, exc)
                 continue
             self.agents[session.id] = session
             self.runs.claimed.update(session.runs)
+        self.subflows.catch_up()
         used = {id for session in self.agents.values() for id in session.attached}
         for path in self.attached.glob("*"):
             with suppress(OSError):
@@ -199,6 +205,7 @@ class Workspace:
         """Stop every agent and terminal, keeping the chats for the next start."""
         if not self.open:
             return
+        self.closing = True
         tasks = list(self._tasks)
         for task in tasks:
             task.cancel()
@@ -210,7 +217,7 @@ class Workspace:
         )
         self.save()
         self._lock.close()
-        self.open = False
+        self.open = self.closing = False
 
     # --- Pages ----------------------------------------------------------------
 
@@ -239,6 +246,8 @@ class Workspace:
     def _changed(self, session: AgentSession | Terminal) -> None:
         if isinstance(session, AgentSession):
             self._dirty.add(session.id)
+            if session.options:
+                self.offers[session.harness] = session.options
         self.say({"type": "session", "session": session.view()})
 
     def _gone(self, session_id: str) -> None:
@@ -299,14 +308,29 @@ class Workspace:
                           or name in self.atelier.settings.harnesses})
         return found
 
+    def _session(self, saved: dict[str, Any], executor: AcpHarnessExecutor | None) -> AgentSession:
+        session = AgentSession(saved, executor, self._emit, self._changed, self.workflows)
+        session.tools = lambda: self.address and f"{self.address}/mcp"
+        session.rested = self.subflows.rested
+        return session
+
+    def by_key(self, key: str) -> AgentSession | None:
+        """Return the flow whose agent has this key."""
+        return next((s for s in self.agents.values()
+                     if secrets.compare_digest(s.key.encode(), key.encode())), None)
+
     async def new_chat(self, space: str, harness: str, level: str,
-                       picked: dict[str, str] | None = None) -> AgentSession:
-        """Open a chat and start its agent, so its models are ready to choose from."""
+                       picked: dict[str, str] | None = None,
+                       parent: str | None = None) -> AgentSession:
+        """Open a chat and start its agent, so its models are ready to choose from.
+
+        :param parent: the flow this one belongs to.
+        """
         root = await self.spaces.resolve(space)
-        session = AgentSession(
+        session = self._session(
             {"id": uuid4().hex, "space": str(root), "harness": harness, "level": level,
-             "picked": picked or {}},
-            self.usable(harness), self._emit, self._changed, self.workflows,
+             "picked": picked or {}, "parent": parent},
+            self.usable(harness),
         )
         self.agents[session.id] = session
         self._changed(session)
@@ -337,13 +361,18 @@ class Workspace:
         try:
             return self.agents[session_id]
         except KeyError:
-            raise LookupError("This chat no longer exists") from None
+            raise LookupError("This flow no longer exists") from None
 
     async def delete_chat(self, session_id: str) -> None:
-        """Delete a chat, its saved file and its snapshots."""
+        """Delete a chat, its subflows, its saved file and its snapshots."""
         session = self.chat(session_id)
         await session.close()
+        for child in self.subflows.of(session):
+            await self.delete_chat(child.id)
         self.agents.pop(session_id, None)
+        if session.owes:  # It never began, so its end was not told.
+            session.owes = False
+            self.subflows.tell(session, f"The person deleted the subflow “{session.title}”.")
         for flow_id in session.runs:  # Its runs stay in the history, not in the list.
             self.runs.mark(flow_id, hidden=True)
         self._dirty.discard(session_id)
@@ -366,11 +395,17 @@ class Workspace:
             self.runs.mark(flow_id, hidden=True)
         return message
 
-    async def copy_chat(self, session_id: str, until: str | None) -> AgentSession:
-        """Open a chat that begins with a copy of another one."""
+    async def copy_chat(self, session_id: str, until: str | None,
+                        side: bool = False) -> AgentSession:
+        """Open a chat that begins with a copy of another one.
+
+        :param side: the copy belongs to the other one, and its next message names it.
+        """
         source = self.chat(session_id)
         saved = source.copy(until)
-        session = AgentSession(saved, source.executor, self._emit, self._changed, self.workflows)
+        if side:
+            saved |= {"parent": source.id, "title": None, "named": False}
+        session = self._session(saved, source.executor)
         kept = {
             f"{session.refs}/{item['id']}/{name}": item[name]
             for item in session.items for name in ("snapshot", "before", "after") if item.get(name)
@@ -485,6 +520,32 @@ class Workspace:
                 other.is_relative_to(root) or root.is_relative_to(other)
             ):
                 raise WorkspaceError("An agent is working in this folder. Stop it first.")
+
+    async def add_worktree(self, space: str, branch: str = "", task: str = "",
+                           base: str | None = None, here: bool = False) -> dict[str, str]:
+        """Check out a branch in its own folder, and run the commands that get it ready.
+
+        :param task: names a new branch when ``branch`` is empty.
+        :param here: begin at the commit ``space`` is on.
+        """
+        root = await self.spaces.repo(space)
+        main = Path((await git.worktrees(root))[0]["path"])
+        if not branch:
+            taken = set(await git.branches(root))
+            branch = wanted = branch_name(task)
+            number = 2
+            while branch in taken:
+                branch, number = f"{wanted}-{number}", number + 1
+        path = await git.add_worktree(main, self.spaces.worktree_dir / main.name, branch,
+                                      await head(root) if here else base)
+        folders = await self.spaces.view()
+        actions = next((f["actions"] for f in folders if f["path"] == str(main.resolve())), [])
+        for action in actions:
+            if action.get("setup"):
+                terminal = await self.new_terminal(str(path), action["command"])
+                terminal.name = action["name"]
+                self._changed(terminal)
+        return {"path": str(path), "branch": branch}
 
     async def remove_worktree(self, project: str, path: str, force: bool) -> None:
         """Close what runs in a worktree and delete its folder; its branch stays."""

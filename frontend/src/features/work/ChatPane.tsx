@@ -1,18 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bot, ChevronRight, ListTodo, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { act, agentToUse, newChat, open, setDraft, useDraft, workflowOf } from "./actions";
 import { api } from "./api";
+import { Asks, waiting } from "./Asks";
 import { Composer, Queue } from "./Composer";
 import { placeOf, useData } from "./data";
 import { Follow, useSeen } from "./follow";
 import { FIX } from "./RunPane";
 import { Requests } from "./RunThread";
-import { Plan, StepBody } from "./Steps";
+import { Plan } from "./Steps";
 import { useWork, watch, type Transcript as Conversation } from "./store";
+import { AtWork, Parent } from "./Subflows";
 import { Transcript } from "./Transcript";
-import type { AskItem, ChatDetail, Item, PlanItem, RunItem, ToolItem } from "./types";
+import type { ChatDetail, Item, PlanItem, RunItem } from "./types";
 import { Clock } from "./ui";
 import { About } from "./WorkflowForm";
 
@@ -27,7 +29,7 @@ export function ChatPane({ id, space, pane, focused, visible }: {
 
   if (chat) return <Chat key={id} items={chat.items} detail={chat.detail} space={space} focused={focused} />;
   if (link === "open" && !session) return <Gone id={id} space={space} pane={pane} />;
-  return <p role="status" className="p-6 text-body text-muted-foreground">Opening the chat…</p>;
+  return <p role="status" className="p-6 text-body text-muted-foreground">Opening the flow…</p>;
 }
 
 /** A chat that was deleted, or closed with the server before its first message. What was being written is still here. */
@@ -43,11 +45,11 @@ function Gone({ id, space, pane }: { id: string; space: string; pane: string }) 
   return (
     <div className="flex flex-col items-start gap-3 p-6 text-body">
       <p role="status" className="text-muted-foreground">
-        This chat is closed.{draft.text && " The message you were writing is still here:"}
+        This flow is closed.{draft.text && " The message you were writing is still here:"}
       </p>
       {draft.text && <p className="max-h-60 max-w-2xl overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-muted px-3.5 py-2.5 text-sm">{draft.text}</p>}
       <Button type="button" size="sm" variant="outline" onClick={() => void again()}>
-        {draft.text ? "Put it in a new chat" : "New chat"}
+        {draft.text ? "Put it in a new flow" : "New flow"}
       </Button>
     </div>
   );
@@ -67,15 +69,18 @@ function Chat({ items, detail, space, focused }: {
     return items.slice(Math.max(0, from));
   }, [items]);
   const plan = working ? turn.find((item): item is PlanItem => item.kind === "plan") : undefined;
-  const asks = turn.filter((item): item is AskItem => item.kind === "ask" && item.answer === null);
+  const asks = waiting(turn);
+  // The person's last message brings the end into view. A subflow's report does not.
+  const said = items.filter((item) => item.kind === "user" && !item.flows).pop()?.id;
   const run = useMemo(() => items.filter((item): item is RunItem => item.kind === "run").pop(), [items]);
   const waits = asks.length > 0 || detail.state === "blocked";
 
   const composer = (
     <>
-      {asks.length > 0 && <Ask key={asks[0].id} ask={asks[0]} more={asks.length - 1} items={turn} session={detail.id} focused={focused} />}
+      <Asks chat={detail} items={turn} focused={focused} />
       {plan && !asks.length && <PinnedPlan plan={plan} />}
       {run && working && <Requests flow={run.flow} focused={focused} />}
+      <AtWork id={detail.id} space={space} focused={focused && !waits} />
       {run && !working && (run.status === "failed" || run.status === "crashed") && <Failed run={run} chat={detail} />}
       <Queue chat={detail} />
       <Composer chat={detail} fresh={fresh} focused={focused && !waits} />
@@ -84,8 +89,9 @@ function Chat({ items, detail, space, focused }: {
 
   if (fresh) {
     return (
-      <div className="flex h-full flex-col overflow-y-auto p-4">
-        <div className="mx-auto my-auto w-full max-w-2xl pb-[8vh]">
+      <div className="flex h-full flex-col overflow-y-auto">
+        {detail.parent && <Parent id={detail.parent} space={space} />}
+        <div className="mx-auto my-auto w-full max-w-2xl p-4 pb-[8vh]">
           {workflow ? <About name={workflow} space={space} /> : (
             <h2 className="mb-4 text-center font-display text-head">
               What should change in {place?.space.name ?? "this folder"}?
@@ -98,8 +104,8 @@ function Chat({ items, detail, space, focused }: {
   }
 
   return (
-    <Follow footer={composer} reset={turn[0]?.kind === "user" ? turn[0].id : undefined}>
-      <Transcript items={items} session={detail.id} space={space} working={working} pinned={plan?.id} />
+    <Follow footer={composer} reset={said} header={detail.parent && <Parent id={detail.parent} space={space} />}>
+      <Transcript items={items} session={detail.id} parent={detail.parent ?? undefined} space={space} working={working} pinned={plan?.id} />
       {detail.state === "working" && (
         <p role="status" className="mt-3 flex items-center gap-2 text-body text-muted-foreground">
           <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />
@@ -150,55 +156,3 @@ function PinnedPlan({ plan }: { plan: PlanItem }) {
     </div>
   );
 }
-
-const ORDER = { allow_once: 0, allow_always: 1, reject_once: 2, reject_always: 3 };
-
-/** The agent waits for permission. Number keys answer while the message box is empty. */
-function Ask({ ask, more, items, session, focused }: {
-  ask: AskItem; more: number; items: Item[]; session: string; focused: boolean;
-}) {
-  const card = useRef<HTMLDivElement>(null);
-  const [sent, setSent] = useState(false);
-  const tool = items.find((item): item is ToolItem => item.kind === "tool" && item.id === ask.call);
-  // Agents that put the whole command in the title do not send it again.
-  const command = tool?.command ?? (ask.toolKind === "execute" ? ask.title : undefined);
-  const options = [...ask.options].sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
-  useEffect(() => { if (focused) card.current?.focus({ preventScroll: true }); }, [focused]);
-  const answer = async (option: string) => {
-    setSent(true);
-    if (!(await act(api.answer(session, ask.id, option).then(() => true)))) setSent(false);
-  };
-  return (
-    <div
-      ref={card}
-      tabIndex={-1}
-      role="group"
-      aria-label={`The agent asks: ${ask.title}`}
-      onKeyDown={(e) => {
-        const option = options[Number(e.key) - 1];
-        if (option && !e.metaKey && !e.ctrlKey && !e.altKey && !sent) { e.preventDefault(); void answer(option.id); }
-      }}
-      className="mb-2 rounded-md border border-warning bg-card p-3 outline-none"
-    >
-      <p className="mb-2 break-words text-sm font-medium">
-        {command ? "Run this command?" : tool?.patch ? "Make this edit?" : ask.title}
-      </p>
-      {(command || tool?.patch || tool?.text) && (
-        <StepBody step={{ title: ask.title, ...tool, command }} />
-      )}
-      <div className="mt-3 flex flex-wrap gap-2">
-        {options.map((option, index) => (
-          <Button key={option.id} type="button" size="sm" disabled={sent}
-            variant={index === 0 ? "default" : "outline"}
-            className="h-auto min-h-9 whitespace-normal py-1.5 text-left font-sans text-body normal-case tracking-normal pointer-coarse:min-h-11"
-            onClick={() => void answer(option.id)}>
-            <kbd aria-hidden className="text-micro opacity-70">{index + 1}</kbd>
-            {option.name}
-          </Button>
-        ))}
-      </div>
-      {more > 0 && <p className="mt-2 text-label text-muted-foreground">{more} more after this one.</p>}
-    </div>
-  );
-}
-

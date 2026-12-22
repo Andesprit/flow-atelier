@@ -1,11 +1,11 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import {
   Archive, ArchiveRestore, ChevronRight, CopyPlus, EllipsisVertical, FolderGit2, FolderMinus, FolderPlus,
-  MessageSquarePlus, PencilLine, Plus, SquareTerminal, Trash2, Workflow,
+  MessageSquarePlus, PencilLine, Plus, Split, SquareTerminal, Trash2, Workflow,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import {
-  act, archive, closeSession, copyChat, open, openChat, openTerminal, removeWorktree, rename, showSession, viewOf, workflowOf,
+  act, archive, closeSession, copyChat, open, openChat, openTerminal, removeWorktree, rename, showSession, sideFlow, viewOf, workflowOf,
 } from "./actions";
 import { api } from "./api";
 import { AddFolder, NewWorktree } from "./dialogs";
@@ -28,6 +28,24 @@ export function worthALine(sessions: Session[]): { shown: Session[]; rest: numbe
   return { shown: sessions.filter((s) => !old.includes(s)), rest: old.length };
 }
 
+/** Put each flow's subflows under it, in any folder. One whose flow is not in the list stands by itself. */
+export function family(sessions: Session[]): { tops: Session[]; under: Map<string, Session[]> } {
+  const known = new Set(sessions.map((s) => s.id));
+  const under = new Map<string, Session[]>();
+  const tops = sessions.filter((session) => {
+    if (!session.parent || !known.has(session.parent)) return true;
+    under.set(session.parent, [...(under.get(session.parent) ?? []), session]);
+    return false;
+  });
+  tops.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+  for (const flows of under.values()) flows.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+  return { tops, under };
+}
+
+/** Every state in a flow and its subflows. */
+const statesOf = (session: Session, under: Map<string, Session[]>): SessionState[] =>
+  [session.state, ...(under.get(session.id) ?? []).flatMap((child) => statesOf(child, under))];
+
 export function Sidebar({ onPick }: { onPick?: () => void }) {
   const spaces = useData((s) => s.spaces);
   const sessions = useWork((s) => s.sessions);
@@ -36,19 +54,19 @@ export function Sidebar({ onPick }: { onPick?: () => void }) {
   const [branching, setBranching] = useState<Space | null>(null);
   const hidden = sessions.some((s) => s.archived);
 
-  const bySpace = useMemo(() => {
+  const { bySpace, under } = useMemo(() => {
     const groups = new Map<string, Session[]>();
-    for (const session of sessions) {
-      if (!!session.archived !== archived) continue;
+    const { tops, under } = family(sessions.filter((session) => !!session.archived === archived));
+    for (const session of tops) {
       if (!groups.has(session.space)) groups.set(session.space, []);
       groups.get(session.space)!.push(session);
     }
-    for (const group of groups.values()) group.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-    return groups;
+    return { bySpace: groups, under };
   }, [sessions, archived]);
+  const states = (path: string) => (bySpace.get(path) ?? []).flatMap((session) => statesOf(session, under));
 
   return (
-    <nav aria-label="Folders and sessions" className="flex h-full flex-col bg-card/50" onClick={(e) => {
+    <nav aria-label="Folders and flows" className="flex h-full flex-col bg-card/50" onClick={(e) => {
       if ((e.target as HTMLElement).closest("[data-pick]")) onPick?.();
     }}>
       <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border pl-3 pr-1 text-body pointer-coarse:h-12">
@@ -58,12 +76,12 @@ export function Sidebar({ onPick }: { onPick?: () => void }) {
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {spaces?.map((space) => (
           <div key={space.path} className="mb-1.5">
-            <Group path={space.path} space={space} title={space.name} branch={space.branch} group={bySpace.get(space.path)}
-              states={[space.path, ...space.worktrees.map((w) => w.path)].flatMap((path) => (bySpace.get(path) ?? []).map((s) => s.state))}
+            <Group path={space.path} space={space} title={space.name} branch={space.branch} group={bySpace.get(space.path)} under={under}
+              states={[space.path, ...space.worktrees.map((w) => w.path)].flatMap(states)}
               onWorktree={() => setBranching(space)} />
             {space.worktrees.map((tree) => (
               <Group key={tree.path} path={tree.path} space={space} title={tree.branch ?? tree.name} branch={null} worktree={tree.managed ? "managed" : "own"}
-                group={bySpace.get(tree.path)} states={(bySpace.get(tree.path) ?? []).map((s) => s.state)} />
+                group={bySpace.get(tree.path)} under={under} states={states(tree.path)} />
             ))}
           </div>
         ))}
@@ -85,9 +103,9 @@ export function Sidebar({ onPick }: { onPick?: () => void }) {
   );
 }
 
-function Group({ path, space, title, branch, worktree, group = [], states, onWorktree }: {
+function Group({ path, space, title, branch, worktree, group = [], under, states, onWorktree }: {
   path: string; space: Space; title: string; branch: string | null; worktree?: "managed" | "own";
-  group?: Session[]; states: SessionState[]; onWorktree?: () => void;
+  group?: Session[]; under: Map<string, Session[]>; states: SessionState[]; onWorktree?: () => void;
 }) {
   const current = useLayout((s) => s.space === path);
   const folded = useLayout((s) => s.folded.includes(path));
@@ -100,7 +118,7 @@ function Group({ path, space, title, branch, worktree, group = [], states, onWor
   const state = folded ? worst(states) : undefined;
 
   const actions: (MenuItem | null)[] = [
-    { label: "New chat", icon: <MessageSquarePlus />, shortcut: "Alt+N", onSelect: () => void openChat(path) },
+    { label: "New flow", icon: <MessageSquarePlus />, shortcut: "Alt+N", onSelect: () => void openChat(path) },
     { label: "New terminal", icon: <SquareTerminal />, onSelect: () => void openTerminal(path) },
     { label: "Run a workflow", icon: <Workflow />, onSelect: () => open(path, { kind: "workflow", ref: "" }) },
   ];
@@ -137,7 +155,7 @@ function Group({ path, space, title, branch, worktree, group = [], states, onWor
           {state && <span className="ml-auto pr-1"><StateIcon state={state} /></span>}
         </button>
         <span className="flex opacity-0 focus-within:opacity-100 group-hover/space:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100">
-          <IconButton label={`New chat in ${title}`} data-pick className="size-6" onClick={() => void openChat(path)}><Plus /></IconButton>
+          <IconButton label={`New flow in ${title}`} data-pick className="size-6" onClick={() => void openChat(path)}><Plus /></IconButton>
           <Menu label={`Actions for ${title}`} align="start" items={actions}>
             <IconButton label={`More for ${title}`} className="size-6"><EllipsisVertical /></IconButton>
           </Menu>
@@ -145,7 +163,7 @@ function Group({ path, space, title, branch, worktree, group = [], states, onWor
       </div>
       {!folded && count > 0 && (
         <ul className="ml-3 border-l border-border pl-1.5">
-          {(all ? group : shown).map((session) => <SessionRow key={session.id} session={session} />)}
+          {(all ? group : shown).map((session) => <Family key={session.id} session={session} under={under} />)}
           {rest > 0 && (
             <li><button type="button" onClick={() => setAll(!all)}
               className="min-h-7 pl-1.5 text-label text-muted-foreground hover:text-foreground pointer-coarse:min-h-11">
@@ -159,20 +177,45 @@ function Group({ path, space, title, branch, worktree, group = [], states, onWor
 }
 
 /** True when this chat, terminal or run is in the pane in focus. */
-const useShown = (session: Session) => useLayout((s) => {
+const shows = (session: Session) => (s: ReturnType<typeof useLayout.getState>) => {
   if (s.space !== session.space) return false;
   const desk = s.desks[session.space];
   const tab = desk?.tabs.find((t) => t.id === desk.active);
   const view = tab && panes(tab.root).find((p) => p.id === tab.focus)?.view;
   return !!view && sameView(view, viewOf(session));
-});
+};
+
+/** A flow with its subflows below it. They fold away when they are all over and none is being looked at. */
+function Family({ session, under }: { session: Session; under: Map<string, Session[]> }) {
+  const flows = under.get(session.id);
+  const [chosen, setChosen] = useState<boolean>();
+  const near = useLayout((s) => !!flows && [session, ...flows].some((one) => shows(one)(s)));
+  if (!flows) return <SessionRow session={session} />;
+  const opened = chosen ?? (near || flows.some((flow) => worst(statesOf(flow, under))));
+  return (
+    <>
+      <SessionRow session={session} flows={flows.length} opened={opened} onFold={() => setChosen(!opened)} />
+      {opened && (
+        <li>
+          <ul aria-label={`Subflows of ${session.title}`} className="ml-3 border-l border-border pl-1">
+            {flows.map((flow) => <Family key={flow.id} session={flow} under={under} />)}
+          </ul>
+        </li>
+      )}
+    </>
+  );
+}
 
 const line = "group/row flex items-center rounded-sm hover:bg-muted aria-[current]:bg-muted";
 const inner = "flex min-h-7 min-w-0 flex-1 items-center gap-2 pl-1.5 text-left text-body pointer-coarse:min-h-11";
 
-const SessionRow = memo(function SessionRow({ session }: { session: Session }) {
+const SessionRow = memo(function SessionRow({ session, flows = 0, opened, onFold }: {
+  session: Session;
+  /** How many subflows it has, and whether they show. */
+  flows?: number; opened?: boolean; onFold?: () => void;
+}) {
   const [renaming, setRenaming] = useState(false);
-  const shown = useShown(session);
+  const shown = useLayout(shows(session));
   const lasts = session.kind !== "terminal";
   const run = session.kind === "run";
   const strong = session.state === "blocked" || session.state === "done" || session.state === "failed";
@@ -196,9 +239,19 @@ const SessionRow = memo(function SessionRow({ session }: { session: Session }) {
           {lasts ? session.updatedAt && <Ago at={session.updatedAt} /> : session.agent ?? ""}
         </span>
       </button>
+      {flows > 0 && (
+        <button type="button" onClick={onFold} aria-expanded={opened} aria-label={`${opened ? "Hide" : "Show"} ${flows} subflow${flows === 1 ? "" : "s"}`}
+          className="flex h-6 shrink-0 items-center gap-0.5 rounded-sm px-1 text-micro tabular-nums text-muted-foreground hover:text-foreground pointer-coarse:h-11 pointer-coarse:px-2">
+          {flows}<ChevronRight className={cn("size-3 transition-transform", opened && "rotate-90")} />
+        </button>
+      )}
       <span className="hidden group-focus-within/row:flex group-hover/row:flex has-[[aria-expanded=true]]:flex pointer-coarse:flex">
         <Menu label={`Actions for ${session.title}`} className="w-52" items={[
           { label: "Rename", icon: <PencilLine />, onSelect: () => setRenaming(true) },
+          ...(session.kind === "agent" && !session.archived && !workflowOf(session.harness) ? [{
+            label: "Ask on the side", hint: "In a subflow that knows this one", icon: <Split />,
+            onSelect: () => void sideFlow(session.space, session.id),
+          }] : []),
           ...(session.kind === "agent" ? [{
             label: "Make a copy", icon: <CopyPlus />, onSelect: () => void copyChat(session.space, session.id),
           }] : []),
@@ -211,7 +264,7 @@ const SessionRow = memo(function SessionRow({ session }: { session: Session }) {
           {
             label: lasts ? "Delete" : "Close", icon: <Trash2 />, danger: true,
             onSelect: () => {
-              const ask = lasts ? `Delete “${session.title}”? This cannot be undone.` : `Close ${session.title}? The program in it stops.`;
+              const ask = lasts ? `Delete “${session.title}”${flows ? ` and its ${flows === 1 ? "subflow" : `${flows} subflows`}` : ""}? This cannot be undone.` : `Close ${session.title}? The program in it stops.`;
               const quiet = !lasts && (session.state === "idle" || session.state === "ended");
               if (quiet || window.confirm(ask)) void closeSession(session);
             },

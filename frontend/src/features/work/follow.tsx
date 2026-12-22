@@ -3,8 +3,10 @@ import { ArrowDown } from "lucide-react";
 import { markSeen, useWork } from "./store";
 
 /** A conversation that keeps its end in view while the reader is there, and only then. */
-export function Follow({ children, footer, reset }: {
+export function Follow({ children, header, footer, reset }: {
   children: ReactNode;
+  /** Stays above. */
+  header?: ReactNode;
   /** Stays below, such as the message box. */
   footer?: ReactNode;
   /** Goes to the end again when this changes. */
@@ -27,6 +29,7 @@ export function Follow({ children, footer, reset }: {
   useLayoutEffect(() => { stick.current = true; setAway(false); toEnd(); }, [reset]);
   return (
     <div className="flex h-full flex-col">
+      {header}
       <div
         ref={scroller}
         onScroll={(e) => {

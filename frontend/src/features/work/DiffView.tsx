@@ -197,7 +197,7 @@ function CommentBox({ onSend, onCancel }: { onSend: (text: string) => void; onCa
         className="resize-y rounded-sm border border-border-strong bg-background p-2 text-body outline-none focus:border-primary"
       />
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={!text.trim()}>Add to chat</Button>
+        <Button type="submit" size="sm" disabled={!text.trim()}>Add to flow</Button>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
     </form>

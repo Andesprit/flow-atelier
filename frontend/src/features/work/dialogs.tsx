@@ -5,7 +5,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { act, addSpace, setUp } from "./actions";
+import { act, addSpace } from "./actions";
 import { api, reason } from "./api";
 import { loadSpaces, useData } from "./data";
 import { useLayout } from "./layout";
@@ -114,7 +114,6 @@ export function NewWorktree({ space, onClose }: { space: Space | null; onClose: 
     await loadSpaces();
     useLayout.getState().setSpace(tree.path);
     onClose();
-    void setUp(space.path, tree.path);
   };
   return (
     <Dialog open={!!space} onOpenChange={(next) => !next && onClose()}>

@@ -124,7 +124,7 @@ function Search({ mode, commands, space, onClose }: {
           }
           if (e.key === "Enter") { e.preventDefault(); run(found[picked]); }
         }}
-        placeholder={mode === "files" ? "Open a file" : "Find a chat, a file, a workflow or a command"}
+        placeholder={mode === "files" ? "Open a file" : "Find a flow, a file, a workflow or a command"}
         className="h-12 shrink-0 border-b border-border bg-transparent px-4 text-sm outline-none"
       />
       <div id="palette-list" role="listbox" aria-label="Results" className="min-h-0 overflow-y-auto p-1.5">

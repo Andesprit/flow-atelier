@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import {
-  act, clearSent, closeSession, loadAgents, newChat, open, setDraft, setUp, useDraft, useDrafts, usePrefs, WORKFLOW, workflowOf,
+  act, clearSent, closeSession, loadAgents, newChat, open, setDraft, sideFlow, useDraft, useDrafts, usePrefs, WORKFLOW, workflowOf,
 } from "./actions";
 import { api, type Message } from "./api";
 import { loadFiles, loadSpaces, placeOf, useData, useFiles, useWorkflows } from "./data";
@@ -43,6 +43,9 @@ export function mentionAt(text: string, caret: number): { kind: "file" | "comman
   const file = /(?:^|\s)@([^\s@]*)$/.exec(before);
   return file ? { kind: "file", query: file[1], from: caret - file[1].length - 1 } : null;
 }
+
+/** What a message starts with when it is a question beside the flow. */
+const SIDE = /^\/(?:side|btw)(?:\s+([\s\S]*))?$/;
 
 export function Composer({ chat, fresh, focused }: {
   chat: ChatDetail;
@@ -99,13 +102,14 @@ export function Composer({ chat, fresh, focused }: {
     if (mention.kind === "command") {
       const usable = (workflows ?? []).filter((w) => !w.error && w.name !== workflow);
       return best([
+        ...(fresh || workflow ? [] : [{ value: "/side", name: "/side", hint: "Ask something beside this flow, while it goes on", workflow: undefined as string | undefined }]),
         ...chat.commands.map((c) => ({ value: `/${c.name}`, name: `/${c.name}`, hint: c.description, workflow: undefined as string | undefined })),
         ...usable.map((w) => ({ value: "", name: `/${w.name}`, hint: `Workflow. ${w.description ?? ""}`, workflow: w.name })),
       ], mention.query, (c) => c.name, 40);
     }
     return best(files ?? [], mention.query, (path) => path, 30)
       .map((path) => ({ value: `@${path}`, name: fileName(path), hint: folderOf(path), workflow: undefined }));
-  }, [mention?.kind, mention?.query, chat.commands, files, workflows, workflow]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mention?.kind, mention?.query, chat.commands, files, workflows, workflow, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const listed = choices.length > 0 && closed !== draft.text;
   useEffect(() => setPicked(0), [mention?.query]);
 
@@ -140,13 +144,14 @@ export function Composer({ chat, fresh, focused }: {
       files: [...new Set([...text.matchAll(/(?:^|\s)@(\S+)/g)].map((m) => m[1].replace(/[.,;:)]+$/, "")).filter((f) => known.has(f)))],
     };
     setBusy(true);
-    if (fresh && apart && place) {
+    const aside = !fresh && SIDE.exec(text);
+    if (aside) {
+      const side = aside[1]?.trim() || message.images?.length || message.attached?.length ? { ...message, text: aside[1]?.trim() ?? "" } : undefined;
+      if (await sideFlow(chat.space, chat.id, side)) clearSent(chat.id, draft);
+    } else if (fresh && apart && place) {
       const tree = await act(api.newWorktree(place.space.path, { task: text }));
       const moved = tree && (await newChat(tree.path, message, chat.harness));
-      if (tree) {
-        await loadSpaces();
-        void setUp(place.space.path, tree.path);
-      }
+      if (tree) await loadSpaces();
       if (moved) {
         setDraft(moved.id, clearSent(chat.id, draft));
         await closeSession(chat);
@@ -164,7 +169,7 @@ export function Composer({ chat, fresh, focused }: {
   /** Bring back a message sent before, the way a terminal does. */
   function recall(step: 1 | -1): boolean {
     const sent = (useWork.getState().chats[chat.id]?.items ?? [])
-      .filter((item): item is UserItem => item.kind === "user" && !!item.text.trim());
+      .filter((item): item is UserItem => item.kind === "user" && !item.flows && !!item.text.trim());
     const next = recalled.current + step;
     if (next < 0 || next > sent.length || (recalled.current === 0 && draft.text)) return false;
     recalled.current = next;
@@ -434,7 +439,7 @@ function Pickers({ chat, working, workflows }: { chat: ChatDetail; working: bool
 /** Messages waiting for the current turn to end. */
 export function Queue({ chat }: { chat: ChatDetail }) {
   const draft = useDraft(chat.id);
-  if (!chat.queue.length) return null;
+  if (!chat.queue.length || chat.held) return null;
   const edit = async (id: string) => {
     const message = await act(api.unqueue(chat.id, id));
     if (!message) return;
@@ -458,9 +463,9 @@ export function Queue({ chat }: { chat: ChatDetail }) {
       {chat.queue.map((message) => (
         <div key={message.id} className="flex min-h-8 items-center gap-1 pl-2 text-body">
           <CornerDownRight className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate">{message.text || (message.images?.length ? "Picture" : message.attached?.[0]?.name ?? "Another run")}</span>
+          <span className="min-w-0 flex-1 truncate">{message.flows ? `${message.flows.map((flow) => flow.title).join(", ")} reported back` : message.text || (message.images?.length ? "Picture" : message.attached?.[0]?.name ?? "Another run")}</span>
           <IconButton label="Stop the agent and send this now" onClick={() => void act(api.sendNow(chat.id, message.id))}><Zap /></IconButton>
-          <IconButton label="Edit" onClick={() => void edit(message.id)}><PencilLine /></IconButton>
+          {!message.flows && <IconButton label="Edit" onClick={() => void edit(message.id)}><PencilLine /></IconButton>}
           <IconButton label="Remove" onClick={() => void act(api.unqueue(chat.id, message.id))}><X /></IconButton>
         </div>
       ))}

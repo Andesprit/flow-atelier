@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { PHONE } from "@/hooks/useIsMobile";
 import { api, reason, type Message } from "./api";
 import { filesChanged, loadSpaces, useData } from "./data";
 import { closeView, EMPTY, panes, sameView, setView, split, useLayout, type Split, type View } from "./layout";
@@ -129,7 +130,9 @@ type Where = "tab" | Split["dir"] | { pane: string };
 /** Show a view in its folder: in a tab, beside the pane in focus, or in one pane. */
 export function open(space: string, view: View, where: Where = "tab") {
   const layout = useLayout.getState();
-  if (where === "tab") return layout.show(space, view);
+  // A phone shows one pane at a time, and a view that is open already needs no second pane.
+  const shown = () => (layout.desks[space] ?? EMPTY).tabs.some((tab) => panes(tab.root).some((pane) => sameView(pane.view, view)));
+  if (where === "tab" || (typeof where === "string" && (window.matchMedia(PHONE).matches || shown()))) return layout.show(space, view);
   layout.setSpace(space);
   layout.edit(space, (desk) => {
     if (typeof where === "object") return setView(desk, where.pane, view);
@@ -153,21 +156,15 @@ export async function openTerminal(space: string, where?: Where) {
 }
 
 /** Run one of the folder's saved commands in a terminal with its name. */
-export async function runAction(space: string, { name, command }: FolderAction, show = true) {
+export async function runAction(space: string, { name, command }: FolderAction) {
   // A second run takes the place of the first, once that is over.
   const before = useWork.getState().sessions.find((s) =>
     s.kind === "terminal" && s.space === space && s.title === name && (s.state === "idle" || s.state === "ended") && !s.program);
   const session = await act(api.newTerminal(space, command).then((made) => api.renameTerminal(made.id, name)));
   if (!session) return;
   know(session);
-  if (show) open(space, { kind: "terminal", ref: session.id });
+  open(space, { kind: "terminal", ref: session.id });
   if (before) await closeSession(before);
-}
-
-/** Get a new worktree ready with the commands its folder has for that. */
-export async function setUp(space: string, tree: string) {
-  const folder = useData.getState().spaces?.find((s) => s.path === space);
-  for (const action of folder?.actions ?? []) if (action.setup) await runAction(tree, action, false);
 }
 
 /** Open a new chat with the same conversation, up to one of its items. */
@@ -177,6 +174,15 @@ export async function copyChat(space: string, id: string, until?: string, draft?
   know(session);
   if (draft) setDraft(session.id, draft);
   open(space, { kind: "chat", ref: session.id });
+}
+
+/** Ask something beside a flow: a copy of it that belongs to it, while it goes on. */
+export async function sideFlow(space: string, id: string, message?: Message) {
+  const session = await act(api.copyChat(id, undefined, true));
+  if (!session) return false;
+  know(session);
+  open(space, { kind: "chat", ref: session.id }, "row");
+  return !message || !!(await act(api.sendMessage(session.id, message).then(() => true)));
 }
 
 let stamp = 0;
@@ -257,10 +263,14 @@ function chatFor(space: string): Session | undefined {
 /** Add text to the message being written to an agent, and show that chat. A `new` one opens beside the pane in focus. */
 export async function tellAgent(space: string, text: string, to: "latest" | "new" = "latest") {
   const chat = (to === "new" ? undefined : chatFor(space)) ?? (await newChat(space));
-  if (!chat) return;
-  const was = useDrafts.getState().drafts[chat.id]?.text ?? "";
-  setDraft(chat.id, { text: was.trim() ? `${was.trimEnd()}\n\n${text}` : text });
-  open(space, { kind: "chat", ref: chat.id }, to === "new" ? "row" : "tab");
+  if (chat) addTo(chat, text, to === "new" ? "row" : "tab");
+}
+
+/** Add text to the message being written in a flow, and show it. */
+export function addTo(session: Session, text: string, where: Where = "tab") {
+  const was = useDrafts.getState().drafts[session.id]?.text ?? "";
+  setDraft(session.id, { text: was.trim() ? `${was.trimEnd()}\n\n${text}` : text });
+  open(session.space, viewOf(session), where);
 }
 
 export async function addSpace(path: string) {

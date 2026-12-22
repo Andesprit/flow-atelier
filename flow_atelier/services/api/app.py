@@ -243,6 +243,7 @@ class FastApiServer(ApiServerBase):
         app.state.atelier = atelier
         app.state.workspace = Workspace(atelier, app.state.server_runs)
         app.state.api_token = api_token or ""
+        app.state.stopping = lambda: False
         app.state.session_key = secrets.token_hex(32).encode()
 
         @app.post("/session", dependencies=[Depends(require_token)])

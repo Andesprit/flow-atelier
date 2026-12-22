@@ -24,7 +24,7 @@ from flow_atelier.services.api.base import origin_allowed, websocket_authenticat
 from flow_atelier.services.workspace import editors, git, spaces
 from flow_atelier.services.workspace.agents import LEVELS, WORKFLOW, check_image
 from flow_atelier.services.workspace.git import WorkspaceError
-from flow_atelier.services.workspace.hub import Page, Workspace, branch_name
+from flow_atelier.services.workspace.hub import Page, Workspace
 from flow_atelier.services.workspace.spaces import Conflict
 from flow_atelier.services.workspace.workflows import RUN
 
@@ -180,21 +180,7 @@ class NewWorktree(Body):
 @router.post("/worktrees")
 async def new_worktree(body: NewWorktree, work: Work) -> dict[str, str]:
     """Check out a branch in its own folder."""
-    root = await work.spaces.repo(body.space)
-    trees = await git.worktrees(root)
-    main = Path(trees[0]["path"])
-    branch = (body.branch or "").strip()
-    if not branch:
-        taken = set(await git.branches(root))
-        branch = wanted = branch_name(body.task)
-        number = 2
-        while branch in taken:
-            branch, number = f"{wanted}-{number}", number + 1
-    path = await git.add_worktree(
-        main, work.spaces.worktree_dir / main.name, branch, body.base
-    )
-    await work.spaces.view()
-    return {"path": str(path), "branch": branch}
+    return await work.add_worktree(body.space, (body.branch or "").strip(), body.task, body.base)
 
 
 @router.delete("/worktrees", status_code=204)
@@ -539,8 +525,10 @@ async def change_chat(chat_id: str, body: ChatChange, work: Work) -> dict[str, A
         chat.title, chat.named = body.title.strip() or chat.title, True
     if body.archived is not None:
         if body.archived:
-            await chat.stop()
-        chat.archived = body.archived
+            await work.subflows.stop(chat)
+        for one in (chat, *work.subflows.under(chat)):
+            one.archived = body.archived
+            one._refresh()
     if body.harness and body.harness != chat.harness:
         await chat.switch(body.harness, work.usable(body.harness))
         work._spawn(work._warm(chat))
@@ -570,7 +558,8 @@ async def send_message(chat_id: str, body: Send, work: Work) -> Response:
 
 @router.post("/chats/{chat_id}/stop", status_code=204)
 async def stop_chat(chat_id: str, work: Work) -> Response:
-    await work.chat(chat_id).stop()
+    """Stop a flow, and the subflows its agent waits for."""
+    await work.subflows.stop(work.chat(chat_id))
     return Response(status_code=204)
 
 
@@ -603,6 +592,18 @@ async def answer(chat_id: str, ask_id: str, body: Answer, work: Work) -> Respons
     return Response(status_code=204)
 
 
+class Filled(Body):
+    # Empty when the person skips the questions.
+    answer: list[tuple[str, str | float | bool | list[str]]] = Field(default_factory=list)
+
+
+@router.post("/chats/{chat_id}/forms/{form_id}", status_code=204)
+async def fill_form(chat_id: str, form_id: str, body: Filled, work: Work) -> Response:
+    """Answer the questions an agent asked."""
+    work.chat(chat_id).fill(form_id, dict(body.answer))
+    return Response(status_code=204)
+
+
 @router.post("/chats/{chat_id}/rewind/{message_id}")
 async def rewind(chat_id: str, message_id: str, work: Work) -> dict[str, Any]:
     """Put the files back as they were before a message."""
@@ -622,12 +623,14 @@ async def cut_chat(chat_id: str, message_id: str, body: Cut, work: Work) -> dict
 
 class Copy(Body):
     until: str | None = None
+    # Belongs to the flow it was copied from, for a question beside it.
+    side: bool = False
 
 
 @router.post("/chats/{chat_id}/copy")
 async def copy_chat(chat_id: str, body: Copy, work: Work) -> dict[str, Any]:
     """Open a new chat with this conversation, up to one of its items."""
-    return (await work.copy_chat(chat_id, body.until)).view()
+    return (await work.copy_chat(chat_id, body.until, body.side)).view()
 
 
 @router.post("/chats/{chat_id}/continue", status_code=204)
@@ -636,7 +639,7 @@ async def continue_run(chat_id: str, work: Work) -> Response:
     chat = work.chat(chat_id)
     run = next((item for item in reversed(chat.items) if item["kind"] == "run"), None)
     if run is None:
-        raise WorkspaceError("There is no run to continue in this chat")
+        raise WorkspaceError("There is no run to continue in this flow")
     if chat.workflow != run["name"]:  # An agent just fixed what was wrong.
         await chat.switch(WORKFLOW + run["name"], None)
     chat.send({"text": "Continue the run", "resume": run["flow"]})

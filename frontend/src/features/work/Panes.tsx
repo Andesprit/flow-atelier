@@ -51,7 +51,7 @@ export function useViewName(space: string, view: View): { name: string; icon: Re
       ? s.sessions.find((x) => x.id === (view.kind === "run" ? RUN + view.ref : view.ref)) : undefined);
   switch (view.kind) {
     case "chat":
-      return { name: session?.title ?? "Chat", icon: session ? <StateIcon state={session.state} /> : <MessageSquare /> };
+      return { name: session?.title ?? "Flow", icon: session ? <StateIcon state={session.state} /> : <MessageSquare /> };
     case "terminal":
       return { name: session?.title ?? "Terminal", icon: session ? <StateIcon state={session.state} terminal /> : <SquareTerminal /> };
     case "file":
@@ -223,7 +223,7 @@ export function Start({ space, pane }: { space: string; pane?: string }) {
   const where = pane ? { pane } : "tab" as const;
   const at = placeOf(useData((s) => s.spaces), space);
   const recent = sessions
-    .filter((s: Session) => s.space === space && !s.archived && s.title !== "New chat")
+    .filter((s: Session) => s.space === space && !s.archived && s.title !== "New flow")
     .sort((a, b) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0))
     .slice(0, 6);
   const choice = "flex min-h-12 w-full items-center gap-3 rounded-sm border border-border px-3 text-left text-sm transition-colors hover:border-border-strong hover:bg-muted [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-primary";
@@ -238,7 +238,7 @@ export function Start({ space, pane }: { space: string; pane?: string }) {
           </p>
         )}
         <div className="mt-5 grid gap-2">
-          <button type="button" className={choice} onClick={() => void openChat(space, where)}><MessageSquarePlus />Chat with an agent<kbd className={hint}>{keys("Alt+N")}</kbd></button>
+          <button type="button" className={choice} onClick={() => void openChat(space, where)}><MessageSquarePlus />New flow<kbd className={hint}>{keys("Alt+N")}</kbd></button>
           <button type="button" className={choice} onClick={() => void openTerminal(space, where)}><SquareTerminal />Open a terminal<kbd className={hint}>{keys("Mod+J")}</kbd></button>
           <button type="button" className={choice} onClick={() => open(space, { kind: "workflow", ref: "" }, where)}><Workflow />Run a workflow</button>
           <button type="button" className={choice} onClick={() => open(space, { kind: "browser", ref: "" }, where)}><AppWindow />View a local site</button>

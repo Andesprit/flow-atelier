@@ -1,5 +1,5 @@
 import { BASE_URL, fetchJson } from "@/services/client";
-import type { Attached, ChangedFile, Changes, CommitInfo, FolderAction, Harness, Level, Scope, Session, Space, WorkflowInfo } from "./types";
+import type { Attached, ChangedFile, Changes, CommitInfo, FolderAction, FormValue, Harness, Level, Scope, Session, Space, WorkflowInfo } from "./types";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 
@@ -120,13 +120,17 @@ export const api = {
     send<Message>("DELETE", `/work/chats/${id}/queue/${message}`),
   answer: (id: string, ask: string, option: string) =>
     send<void>("POST", `/work/chats/${id}/asks/${ask}`, { option }),
+  /** Answer an agent's questions. No answers skip them. */
+  fillForm: (id: string, form: string, answer: [string, FormValue][]) =>
+    send<void>("POST", `/work/chats/${id}/forms/${form}`, { answer }),
   rewind: (id: string, message: string) =>
     send<{ paths: string[] }>("POST", `/work/chats/${id}/rewind/${message}`),
   /** Take a message and all after it out of a chat, to write it again. */
   cutChat: (id: string, message: string, files: boolean) =>
     send<Message>("POST", `/work/chats/${id}/cut/${message}`, { files }),
   /** Open a new chat with this conversation, up to one of its items. */
-  copyChat: (id: string, until?: string) => send<Session>("POST", `/work/chats/${id}/copy`, { until }),
+  copyChat: (id: string, until?: string, side = false) =>
+    send<Session>("POST", `/work/chats/${id}/copy`, { until, side }),
   searchChats: (q: string) => get<{ session: string; text: string }[]>("/work/chats/search", { q }),
   attach: (file: File) => send<Attached>("POST", "/work/attachments", file, { name: file.name }),
   continueRun: (id: string) => send<void>("POST", `/work/chats/${id}/continue`),

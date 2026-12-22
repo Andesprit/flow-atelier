@@ -50,6 +50,14 @@ class Workflows:
 
         :returns: the run's id.
         """
+        return await self.runs.launch(space, name, await self.check(space, name, message),
+                                      message.get("digest"))
+
+    async def check(self, space: str, name: str, message: dict[str, Any]) -> dict[str, str]:
+        """Return the inputs a message gives a workflow.
+
+        :raises WorkspaceError: when it cannot run with them.
+        """
         conduit = await asyncio.to_thread(self._read, space, name)
         inputs = {n: v for n, v in (message.get("inputs") or {}).items() if v.strip()}
         if message["text"].strip():
@@ -64,7 +72,7 @@ class Workflows:
                    if spec.default is None and n not in inputs]
         if missing:
             raise WorkspaceError(f"{name} still needs: {', '.join(missing)}")
-        return await self.runs.launch(space, name, inputs, message.get("digest"))
+        return inputs
 
     def _read(self, space: str, name: str) -> Conduit:
         try:

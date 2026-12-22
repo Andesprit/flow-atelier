@@ -41,6 +41,8 @@ export function useAttention() {
       const said = SAY[session.state];
       const old = known.get(session.id);
       if (!said || !old || old === session.state) continue;
+      // It goes on when its subflows end.
+      if (session.state === "done" && sessions.some((s) => s.parent === session.id && (s.state === "working" || s.state === "blocked"))) continue;
       const notice = new Notification(`${session.title} ${said}`, { tag: session.id });
       notice.onclick = () => { window.focus(); showSession(session); notice.close(); };
     }

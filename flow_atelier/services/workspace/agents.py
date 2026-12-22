@@ -15,6 +15,7 @@ import copy
 import difflib
 import logging
 import re
+import secrets
 import sys
 import time
 from collections import deque
@@ -25,16 +26,22 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import acp
+from acp.router import Route
 from acp.schema import (
     AgentMessageChunk,
     AgentPlanUpdate,
     AgentThoughtChunk,
     AllowedOutcome,
     AvailableCommandsUpdate,
+    ClientCapabilities,
     ConfigOptionUpdate,
     CurrentModeUpdate,
     DeniedOutcome,
+    ElicitationCapabilities,
+    ElicitationFormCapabilities,
     FileEditToolCallContent,
+    HttpHeader,
+    HttpMcpServer,
     ImageContentBlock,
     RequestPermissionResponse,
     ResourceContentBlock,
@@ -73,10 +80,26 @@ TOOL_TEXT = 20_000
 CUT = "[earlier output left out]\n"
 DIFF_SOURCE = 200_000
 HANDOFF_TEXT = 24_000
+LINE_TEXT = 140
 CONNECT_SECONDS = 120
 SNAPSHOT_SECONDS = 30
 CANCEL_SECONDS = 5
 LEGACY_MODEL = "session_model"
+# The tools an agent gets from here to start and follow subflows, by server name.
+FLOW_TOOLS = "atelier_flows"
+# What the transcript calls them.
+_FLOW_TOOL_TITLES = {
+    "start_flow": "Start a subflow", "wait_for_flows": "Wait for subflows",
+    "read_flow": "Read a subflow", "send_to_flow": "Write to a subflow",
+    "stop_flow": "Stop a subflow", "list_flows": "List the subflows",
+    "list_agents": "List the agents", "list_workflows": "List the workflows",
+}
+# Every agent process says what this client can do: questions shown as a form, and the
+# steps of an agent's own subagents.
+CLIENT = ClientCapabilities(
+    elicitation=ElicitationCapabilities(form=ElicitationFormCapabilities()),
+    field_meta={"subagent-transcript": True},
+)
 # Colours and cursor moves in a command's output, which the chat shows as plain text.
 _ESCAPES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
 
@@ -142,6 +165,11 @@ class AgentSession(_ProbeClient):
         self.picked: dict[str, str] = saved.get("picked", {})
         self.unseen: bool = saved.get("unseen", False)
         self.archived: bool = saved.get("archived", False)
+        # The flow this one belongs to. ``owes`` while that flow's agent waits for its end.
+        self.parent: str | None = saved.get("parent")
+        self.owes: bool = saved.get("owes", False)
+        # An agent wants to run this, and the person has to allow it first.
+        self.held: bool = saved.get("held", False)
         self.usage: dict[str, Any] | None = saved.get("usage")
         self.queue: list[dict[str, Any]] = saved.get("queue", [])
         # The last item the agent's own session knows of. It is told what came after.
@@ -156,6 +184,11 @@ class AgentSession(_ProbeClient):
         self.changed = changed
         self.workflows = workflows
         self.waiting = False  # The workflow asks for something.
+        # Set by the hub: where this session's agent finds its flow tools, and who hears
+        # that nothing is left to do here.
+        self.key = secrets.token_urlsafe(32)
+        self.tools: Callable[[], str | None] = lambda: None
+        self.rested: Callable[[AgentSession], None] = lambda _: None
         self.options: list[dict[str, Any]] = []
         self.commands: list[dict[str, str]] = []
         self.images = False
@@ -166,7 +199,7 @@ class AgentSession(_ProbeClient):
         self._heard = False  # The agent got this turn's message.
         self.last_used = time.monotonic()
         self.turn: asyncio.Task[None] | None = None
-        self.asked: dict[str, asyncio.Future[str | None]] = {}
+        self.asked: dict[str, asyncio.Future[Any]] = {}
         self._items = {item["id"]: item for item in self.items}
         self._stack = AsyncExitStack()
         self._proc: asyncio.subprocess.Process | None = None
@@ -174,7 +207,8 @@ class AgentSession(_ProbeClient):
         self._stderr: deque[str] = deque(maxlen=20)
         self._lock = asyncio.Lock()
         self._ignore = False
-        self._open: tuple[str, str | None] | None = None
+        # The message being written, for the agent (``None``) and each of its own subagents.
+        self._open: dict[str | None, tuple[str, str | None, dict[str, Any]]] = {}
         self._mode: str | None = None  # The last mode set here, not by the agent.
         if saved.get("working"):
             self._settle_tools("failed")
@@ -202,9 +236,23 @@ class AgentSession(_ProbeClient):
                 for file in message.get("attached", [])}
 
     @property
+    def line(self) -> str:
+        """What a list says about this flow: what it does now, or what it said last."""
+        for item in reversed(self.items):
+            if item["kind"] == "tool" and self.turn is not None:
+                return str(item["title"])[:LINE_TEXT]
+            if item["kind"] in ("assistant", "notice", "run") and not item.get("within"):
+                text = item["text"] or item.get("name", "")
+                return next((line.strip("#*`> ")[:LINE_TEXT] for line in text.splitlines()
+                             if line.strip("#*`> ")), "")
+            if item["kind"] == "user":
+                break
+        return ""
+
+    @property
     def state(self) -> str:
         """``working``, ``blocked``, ``failed``, ``done`` or ``idle``."""
-        if self.asked or self.waiting:
+        if self.asked or self.waiting or self.held:
             return "blocked"
         if self.turn is not None:
             return "working"
@@ -216,9 +264,10 @@ class AgentSession(_ProbeClient):
         """Describe the session for the sidebar."""
         return {
             "id": self.id, "kind": "agent", "space": self.space, "state": self.state,
-            "title": self.title or "New chat", "harness": self.harness, "level": self.level,
+            "title": self.title or "New flow", "harness": self.harness, "level": self.level,
             "created_at": self.created_at, "updated_at": self.updated_at,
-            "unseen": self.unseen, "archived": self.archived,
+            "unseen": self.unseen, "archived": self.archived, "parent": self.parent,
+            "line": self.line,
         }
 
     def detail(self) -> dict[str, Any]:
@@ -226,7 +275,8 @@ class AgentSession(_ProbeClient):
         return {
             **self.view(), "options": self.options, "commands": self.commands,
             "images": self.images, "usage": self.usage, "queue": self.queue,
-            "paused": self.paused, "connecting": self.connecting, "note": self.note,
+            "paused": self.paused, "held": self.held, "connecting": self.connecting,
+            "note": self.note,
         }
 
     def dump(self) -> dict[str, Any]:
@@ -238,6 +288,7 @@ class AgentSession(_ProbeClient):
             "picked": self.picked, "unseen": self.unseen, "archived": self.archived,
             "usage": self.usage, "queue": self.queue, "outcome": self.outcome,
             "working": self.turn is not None, "told": self.told, "parked": self.parked,
+            "parent": self.parent, "owes": self.owes, "held": self.held,
             "items": self.items,
         }
 
@@ -248,6 +299,7 @@ class AgentSession(_ProbeClient):
             item = {"id": id or uuid4().hex, "kind": kind, "at": time.time()}
             self.items.append(item)
             self._items[item["id"]] = item
+            self._open.pop(fields.get("within"), None)
         item.update(fields)
         # A copy: the text added next is sent on its own.
         self.emit(self, {"type": "item", "item": dict(item)})
@@ -274,7 +326,7 @@ class AgentSession(_ProbeClient):
                 return
             await self._disconnect()
             if self.closed:
-                raise WorkspaceError("This chat was closed")
+                raise WorkspaceError("This flow was closed")
             if self.executor is None:
                 raise WorkspaceError(f"{self.harness} is not set up on this computer")
             if not Path(self.space).is_dir():
@@ -308,14 +360,16 @@ class AgentSession(_ProbeClient):
         )
         drain = asyncio.create_task(_drain_agent_stderr(self._proc.stderr, self._stderr))
         self._stack.callback(drain.cancel)
-        init = await self._conn.initialize(protocol_version=acp.PROTOCOL_VERSION)
+        init = await self._conn.initialize(protocol_version=acp.PROTOCOL_VERSION,
+                                           client_capabilities=CLIENT)
         caps = init.agent_capabilities
         self.images = bool(caps and caps.prompt_capabilities and caps.prompt_capabilities.image)
         opened = None
         if self.agent_session:
             opened = await self._continue(caps)
         if opened is None:
-            opened = await self._conn.new_session(cwd=self.space, mcp_servers=[])
+            opened = await self._conn.new_session(cwd=self.space,
+                                                  mcp_servers=self._servers(caps))
             self.agent_session = opened.session_id
             self.told = None
         self._session = opened
@@ -332,7 +386,7 @@ class AgentSession(_ProbeClient):
         """Reopen the agent's own session, or return ``None`` when it cannot."""
         sessions = getattr(caps, "session_capabilities", None)
         options: dict[str, Any] = {"cwd": self.space, "session_id": self.agent_session,
-                                   "mcp_servers": []}
+                                   "mcp_servers": self._servers(caps)}
         self._ignore = True  # A reload repeats the whole conversation.
         try:
             if getattr(sessions, "resume", None) is not None:
@@ -347,6 +401,20 @@ class AgentSession(_ProbeClient):
             self._ignore = False
         self.agent_session = None
         return None
+
+    def _servers(self, caps: Any) -> list[HttpMcpServer]:
+        """Return the tool servers to give the agent: this one's, when it can use them."""
+        address = self.tools()
+        mcp = getattr(caps, "mcp_capabilities", None)
+        if address is None or not getattr(mcp, "http", False):
+            return []
+        return [HttpMcpServer(type="http", name=FLOW_TOOLS, url=address, headers=[
+            HttpHeader(name="Authorization", value=f"Bearer {self.key}")])]
+
+    def on_connect(self, connection: Any) -> None:
+        """Answer an agent's questions, which this version of the ACP package has no route for."""
+        connection._conn._handler.add_route(
+            Route("elicitation/create", self._question, "request"))
 
     async def _disconnect(self) -> None:
         stack, self._stack = self._stack, AsyncExitStack()
@@ -455,10 +523,44 @@ class AgentSession(_ProbeClient):
             self._begin(message)
         return str(message["id"])
 
+    def tell(self, message: dict[str, Any]) -> None:
+        """Give the agent a report about its subflows, which no person wrote.
+
+        Reports that come while it works wait together, as one message.
+
+        :param message: its ``flows`` say, for each subflow, what to tell in ``text``.
+        """
+        last = self.queue[-1] if self.queue else None
+        if self.turn is None and not self.paused:
+            self._begin({"id": uuid4().hex, **message})
+            return
+        if last and last.get("flows"):
+            last["flows"] = [*last["flows"], *message["flows"]]
+            last["text"] = "\n\n".join(f["text"] for f in last["flows"])
+        else:
+            self.queue.append({"id": uuid4().hex, **message})
+        self._refresh()
+
+    def untell(self, flow: str) -> None:
+        """Take back a report that still waits: the agent just read it another way."""
+        for message in [m for m in self.queue if m.get("flows")]:
+            message["flows"] = [f for f in message["flows"] if f["id"] != flow]
+            message["text"] = "\n\n".join(f["text"] for f in message["flows"])
+            if not message["flows"]:
+                self.queue.remove(message)
+                self.paused = self.paused and bool(self.queue)
+
+    def hold(self, message: dict[str, Any]) -> None:
+        """Keep a first message until the person allows it."""
+        self.queue.append({"id": uuid4().hex, **message})
+        self.paused = self.held = True
+        self.title = self.title or _title(message["text"], self.workflow)
+        self._refresh()
+
     def _begin(self, message: dict[str, Any]) -> None:
         if self.closed:
-            raise WorkspaceError("This chat was closed")
-        self._stopping = self._heard = False
+            raise WorkspaceError("This flow was closed")
+        self._stopping = self._heard = self.held = False
         self.outcome, self.unseen = "idle", False
         self.last_used = time.monotonic()
         self.updated_at = time.time()
@@ -468,6 +570,9 @@ class AgentSession(_ProbeClient):
                          files=message.get("files", []), to=self.harness,
                          attached=message.get("attached", []),
                          inputs=message.get("inputs") or {},
+                         **({"flows": [{n: v for n, v in f.items() if n != "text"}
+                                       for f in message["flows"]]}
+                            if message.get("flows") else {}),
                          images=[{"mime": i["mime"], "data": i["data"]}
                                  for i in message.get("images", [])])
         # Cancelled until the turn says otherwise: it may be stopped at any step.
@@ -509,7 +614,7 @@ class AgentSession(_ProbeClient):
             if self._proc is not None and self._proc.returncode is not None:
                 await self._disconnect()
         finally:
-            self._open = None
+            self._open = {}
             self._answer_all(None)
             self._settle_tools("failed" if end["reason"] in ("failed", "cancelled")
                                else "completed")
@@ -567,7 +672,8 @@ class AgentSession(_ProbeClient):
         self.updated_at = time.time()
         self.last_used = time.monotonic()
         self.outcome = "failed" if end["reason"] == "failed" else "idle"
-        self.unseen = end["reason"] != "cancelled"
+        # The end of a subflow is news for the agent that waits for it, not for the person.
+        self.unseen = end["reason"] != "cancelled" and not self.owes
         # After a stop or an error the person decides whether the rest still applies. A stop
         # may also come when the agent is done and only its changes are being listed.
         self.paused = bool(self.queue) and (
@@ -577,6 +683,7 @@ class AgentSession(_ProbeClient):
             self._begin(self.queue.pop(0))
         else:
             self._refresh()
+            self.rested(self)
 
     async def _snapshot(self, turn: str, when: str) -> str | None:
         """Save the folder's files so this turn can be shown and undone."""
@@ -600,6 +707,8 @@ class AgentSession(_ProbeClient):
         if handoff:
             blocks.append(TextContentBlock(type="text", text=handoff))
         blocks.append(TextContentBlock(type="text", text=message["text"]))
+        if message.get("brief"):  # What a subflow's agent must know beside its task.
+            blocks.append(TextContentBlock(type="text", text=message["brief"]))
         for name in message.get("files", []):
             path = Path(self.space) / name
             blocks.append(ResourceContentBlock(
@@ -619,8 +728,25 @@ class AgentSession(_ProbeClient):
         """Tell the agent what was said here without it, before the message ``until``."""
         ids = [item["id"] for item in self.items]
         begin = ids.index(self.told) + 1 if self.told in ids else 0
+        text = self.words(begin, ids.index(until))
+        if not text:
+            return None
+        if len(text) > HANDOFF_TEXT:
+            text = "[earlier messages left out]\n" + text[-HANDOFF_TEXT:]
+        return (
+            ("This happened in the conversation since your last turn. " if begin else
+             "You are continuing a conversation that began in another session. This is what was "
+             "said so far. ")
+            + "The files may have changed since; read them before relying on it.\n\n"
+            f"<conversation>\n{text}\n</conversation>\n\nThe user's next message:"
+        )
+
+    def words(self, begin: int = 0, end: int | None = None) -> str:
+        """Return a part of the conversation as text, for an agent to read."""
         parts = []
-        for item in self.items[begin:ids.index(until)]:
+        for item in self.items[begin:end]:
+            if item.get("within"):  # The agent's own subagents: it told what they found.
+                continue
             if item["kind"] == "user":
                 parts.append(f"User: {item['text']}")
             elif item["kind"] == "assistant":
@@ -635,18 +761,7 @@ class AgentSession(_ProbeClient):
                     f"(The Atelier workflow {item['name']} ran. It ended as {item['status']}. "
                     f"`atelier diagnose {item['flow']}` says more.)\n" + "\n\n".join(said).strip()
                 )
-        if not parts:
-            return None
-        text = "\n\n".join(parts)
-        if len(text) > HANDOFF_TEXT:
-            text = "[earlier messages left out]\n" + text[-HANDOFF_TEXT:]
-        return (
-            ("This happened in the conversation since your last turn. " if begin else
-             "You are continuing a conversation that began in another session. This is what was "
-             "said so far. ")
-            + "The files may have changed since; read them before relying on it.\n\n"
-            f"<conversation>\n{text}\n</conversation>\n\nThe user's next message:"
-        )
+        return "\n\n".join(parts)
 
     def _explain(self, exc: Exception) -> str:
         """Say what went wrong, with the agent's last words when it died."""
@@ -712,6 +827,10 @@ class AgentSession(_ProbeClient):
         message = self._waiting(message_id)
         self.queue.remove(message)
         self.paused = self.paused and bool(self.queue)
+        if self.held:
+            self.held = False
+            self._add("notice", text="The person did not allow this workflow.", tone="info")
+            self.rested(self)
         self._refresh()
         return message
 
@@ -762,7 +881,7 @@ class AgentSession(_ProbeClient):
         async with self._lock:
             message = self._items.get(message_id)
             if message is None or message["kind"] != "user":
-                raise WorkspaceError("This message is no longer in the chat")
+                raise WorkspaceError("This message is no longer in the flow")
             notice = []
             if files:
                 await self._rewind(message_id, check)
@@ -796,7 +915,7 @@ class AgentSession(_ProbeClient):
         ids = [item["id"] for item in self.items]
         if until is not None:
             if until not in ids:
-                raise WorkspaceError("This message is no longer in the chat")
+                raise WorkspaceError("This message is no longer in the flow")
             end = ids.index(until) + 1
         else:
             end = len(ids)
@@ -806,7 +925,7 @@ class AgentSession(_ProbeClient):
             raise WorkspaceError("There is nothing to copy yet")
         return {
             "id": uuid4().hex, "space": self.space, "harness": self.harness, "level": self.level,
-            "title": _title(f"{self.title or 'New chat'} (copy)"), "named": True,
+            "title": _title(f"{self.title or 'New flow'} (copy)"), "named": True,
             "picked": dict(self.picked), "items": copy.deepcopy(self.items[:end]),
         }
 
@@ -848,6 +967,8 @@ class AgentSession(_ProbeClient):
                 self._add("tool", id=item["id"], status=status)
             elif item["kind"] == "ask" and item["answer"] is None:
                 self._add("ask", id=item["id"], answer="Cancelled", allowed=False)
+            elif item["kind"] == "form" and item["answer"] is None:
+                self._add("form", id=item["id"], answer=[])
 
     async def session_update(self, session_id: str, update: Any, **kwargs: Any) -> None:
         """Turn one agent update into a transcript item."""
@@ -862,7 +983,8 @@ class AgentSession(_ProbeClient):
     def _take(self, update: Any) -> None:
         if isinstance(update, AgentMessageChunk | AgentThoughtChunk):
             kind = "assistant" if isinstance(update, AgentMessageChunk) else "thought"
-            self._text(kind, getattr(update.content, "text", None) or "", update.message_id)
+            self._text(kind, getattr(update.content, "text", None) or "", update.message_id,
+                       _within(update))
         elif isinstance(update, ToolCallStart | ToolCallProgress):
             self._tool(update)
         elif isinstance(update, AgentPlanUpdate):
@@ -887,19 +1009,20 @@ class AgentSession(_ProbeClient):
             self.title = _title(update.title)
             self._refresh()
 
-    def _text(self, kind: str, text: str, message_id: str | None) -> None:
+    def _text(self, kind: str, text: str, message_id: str | None,
+              within: str | None = None) -> None:
         """Add to the message being written, or start the next one."""
         if not text:
             return
-        last = self.items[-1] if self.items else None
-        if last and last["kind"] == kind and self._open == (kind, message_id):
-            last["text"] += text
-            self.emit(self, {"type": "append", "item": last["id"], "text": text})
+        opened = self._open.get(within)
+        if opened and opened[:2] == (kind, message_id):
+            opened[2]["text"] += text
+            self.emit(self, {"type": "append", "item": opened[2]["id"], "text": text})
             return
         if not text.strip():
             return
-        self._open = (kind, message_id)
-        self._add(kind, text=text)
+        item = self._add(kind, text=text, **({"within": within} if within else {}))
+        self._open[within] = (kind, message_id, item)
 
     def _tool(self, update: Any) -> None:
         item_id = f"tool-{update.tool_call_id}"
@@ -941,6 +1064,13 @@ class AgentSession(_ProbeClient):
         item = self._items.get(item_id)
         if item is None:
             fields = {"title": "Tool", "tool": "other", "status": "pending", **fields}
+            if within := _within(update):
+                fields["within"] = within
+        if name := _flow_tool(update):
+            fields |= {"title": _FLOW_TOOL_TITLES.get(name, name), "tool": "flow", "name": name}
+        elif item and item["tool"] == "flow":
+            fields.pop("title", None)
+            fields.pop("tool", None)
         # Codex and Claude send a command's output beside the call, as it is printed.
         for name in ("terminal_output_delta", "terminal_output"):
             data = meta.get(name)
@@ -948,6 +1078,8 @@ class AgentSession(_ProbeClient):
                 printed = _ESCAPES.sub("", data["data"])
                 fields["text"] = _tail(fields.get("text", (item or {}).get("text", "")) + printed)
         self._add("tool", id=item_id, **fields)
+        if item is None:
+            self.changed(self)  # The list says what each flow is doing.
 
     def _short(self, path: str) -> str:
         """Return a path inside the folder without the folder's own name."""
@@ -977,8 +1109,9 @@ class AgentSession(_ProbeClient):
     async def request_permission(self, options: list[Any], session_id: str, tool_call: Any,
                                  **kwargs: Any) -> RequestPermissionResponse:
         """Answer from the permission level, or ask the person and wait."""
-        kind = tool_call.kind or self._items.get(f"tool-{tool_call.tool_call_id}", {}).get("tool")
         self._tool(tool_call)
+        tool = self._items[f"tool-{tool_call.tool_call_id}"]
+        kind = "flow" if tool["tool"] == "flow" else tool_call.kind or tool["tool"]
         decision = self._decide(kind)
         if decision is not None:
             wanted = ("allow_once", "allow_always") if decision else ("reject_once",
@@ -989,17 +1122,11 @@ class AgentSession(_ProbeClient):
                         return _chose(option.option_id)
             if not decision:
                 return RequestPermissionResponse(outcome=DeniedOutcome(outcome="cancelled"))
-        tool = self._items[f"tool-{tool_call.tool_call_id}"]
         ask = self._add("ask", call=tool["id"], title=tool["title"], tool_kind=kind, answer=None,
                         options=[{"id": o.option_id, "name": o.name, "kind": o.kind}
-                                 for o in options])
-        future: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
-        self.asked[ask["id"]] = future
-        self._refresh()
-        try:
-            answer = await future
-        finally:
-            self.asked.pop(ask["id"], None)
+                                 for o in options],
+                        **({"within": tool["within"]} if "within" in tool else {}))
+        answer = await self._answered(ask["id"])
         chosen = next((o for o in options if o.option_id == answer), None)
         self._add("ask", id=ask["id"], answer=chosen.name if chosen else "Cancelled",
                   allowed=bool(chosen and chosen.kind.startswith("allow")))
@@ -1008,8 +1135,42 @@ class AgentSession(_ProbeClient):
             return RequestPermissionResponse(outcome=DeniedOutcome(outcome="cancelled"))
         return _chose(chosen.option_id)
 
+    async def _answered(self, id: str) -> Any:
+        """Wait for the person's answer; ``None`` when the turn ends without one."""
+        self.asked[id] = asyncio.get_running_loop().create_future()
+        self._refresh()
+        try:
+            return await self.asked[id]
+        finally:
+            self.asked.pop(id, None)
+
+    async def _question(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Show the agent's questions as a form, and return what the person wrote."""
+        fields = form_fields(params.get("requestedSchema") or {})
+        if params.get("mode", "form") != "form" or not fields:
+            return {"action": "decline"}
+        form = self._add("form", text=str(params.get("message") or ""), fields=fields, answer=None)
+        answer = await self._answered(form["id"])
+        secret = {f["id"] for f in fields if f["secret"]}
+        self._add("form", id=form["id"], answer=[
+            (id, "(not kept)" if id in secret else value) for id, value in (answer or {}).items()])
+        self._refresh()
+        if answer is None:
+            return {"action": "cancel"}
+        return {"action": "accept", "content": answer} if answer else {"action": "decline"}
+
+    def fill(self, form_id: str, answer: dict[str, Any]) -> None:
+        """Give the person's answers to the agent's questions. An empty answer skips them."""
+        future, form = self.asked.get(form_id), self._items.get(form_id)
+        if future is None or future.done() or form is None or form["kind"] != "form":
+            raise WorkspaceError("These questions were already answered")
+        future.set_result(checked_answer(form["fields"], answer))
+
     def _decide(self, kind: str | None) -> bool | None:
         """Return the level's own answer to a request, or ``None`` to ask the person."""
+        # Its own subflows can do no more than this flow may.
+        if kind == "flow":
+            return True
         if self.level == "full" and kind != "switch_mode":
             return True
         if kind in READ_KINDS:
@@ -1025,7 +1186,7 @@ class AgentSession(_ProbeClient):
         """Give the person's answer to a waiting request."""
         future = self.asked.get(ask_id)
         item = self._items.get(ask_id)
-        if future is None or future.done() or item is None:
+        if future is None or future.done() or item is None or item["kind"] != "ask":
             raise WorkspaceError("This question was already answered")
         if option not in {o["id"] for o in item["options"]}:
             raise WorkspaceError("Choose one of the offered answers")
@@ -1055,6 +1216,9 @@ class Errand(AgentSession):
     def _decide(self, kind: str | None) -> bool:
         return kind in READ_KINDS  # Nobody is there to ask.
 
+    async def _question(self, params: dict[str, Any]) -> dict[str, Any]:
+        return {"action": "decline"}
+
     async def answer_to(self, question: str) -> str:
         """Ask, and return the last thing the agent said."""
         try:
@@ -1077,6 +1241,75 @@ class Errand(AgentSession):
         return str(said[-1])
 
 
+def _within(update: Any) -> str | None:
+    """Return the call of the agent's own subagent that this update belongs to."""
+    meta = (update.field_meta or {}).get("claudeCode")
+    parent = meta.get("parentToolUseId") if isinstance(meta, dict) else None
+    return f"tool-{parent}" if isinstance(parent, str) else None
+
+
+def _flow_tool(update: Any) -> str | None:
+    """Return the name of the flow tool a call uses, or ``None`` for any other call."""
+    meta, raw = (update.field_meta or {}).get("claudeCode"), update.raw_input
+    name = meta.get("toolName") if isinstance(meta, dict) else None
+    if isinstance(name, str) and name.startswith(f"mcp__{FLOW_TOOLS}__"):
+        return name.removeprefix(f"mcp__{FLOW_TOOLS}__")
+    if isinstance(raw, dict) and raw.get("server") == FLOW_TOOLS:  # Codex.
+        return str(raw.get("tool"))
+    return None
+
+
+def form_fields(schema: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return an agent's questions as fields the page can draw.
+
+    A text field that only adds words to a choice names that choice in ``of``.
+    """
+    fields: list[dict[str, Any]] = []
+    for id, spec in (schema.get("properties") or {}).items():
+        kind, own = spec.get("type"), (spec.get("_meta") or {}).get("codex") or {}
+        choices = spec.get("oneOf") or [{"const": v} for v in spec.get("enum") or []]
+        if kind == "array":
+            items = spec.get("items") or {}
+            choices = items.get("anyOf") or [{"const": v} for v in items.get("enum") or []]
+        text, label = spec.get("description"), spec.get("title")
+        if own:  # Codex puts the question in the title.
+            text, label = label, text
+        of = own.get("questionId") if own.get("role") == "user_note" else (
+            id.removesuffix("_custom") if id.endswith("_custom") else None)
+        fields.append({
+            "id": id, "text": text, "label": label, "default": spec.get("default"),
+            "type": "choices" if kind == "array" else "choice" if choices else kind or "string",
+            "of": of if any(f["id"] == of for f in fields) else None,
+            "secret": bool(own.get("isSecret")), "required": id in (schema.get("required") or []),
+            "options": [{
+                "value": c.get("const"), "name": c.get("title") or str(c.get("const")),
+                "about": c.get("description"),
+                "preview": next((m.get("preview") for m in (c.get("_meta") or {}).values()
+                                 if isinstance(m, dict)), None),
+            } for c in choices],
+        })
+    return fields
+
+
+def checked_answer(fields: list[dict[str, Any]], answer: dict[str, Any]) -> dict[str, Any]:
+    """Return a person's answers as the agent's form wants them, without the empty ones."""
+    found: dict[str, Any] = {}
+    for field in fields:
+        value, offered = answer.get(field["id"]), [o["value"] for o in field["options"]]
+        if value in (None, "", []):
+            continue
+        given = value if isinstance(value, list) else [value]
+        if offered and any(v not in offered for v in given):
+            raise WorkspaceError("Choose one of the offered answers")
+        if field["type"] in ("number", "integer"):
+            try:
+                value = float(value) if field["type"] == "number" else int(value)
+            except (TypeError, ValueError):
+                raise WorkspaceError(f"{field['label'] or field['id']} must be a number") from None
+        found[field["id"]] = given if field["type"] == "choices" else value
+    return found
+
+
 def _chose(option_id: str) -> RequestPermissionResponse:
     return RequestPermissionResponse(
         outcome=AllowedOutcome(outcome="selected", option_id=option_id)
@@ -1087,7 +1320,7 @@ def _title(text: str, workflow: str | None = None) -> str:
     line = next((line.strip() for line in text.splitlines() if line.strip()), None)
     if workflow:
         line = f"{workflow}: {line}" if line else workflow
-    line = line or "New chat"
+    line = line or "New flow"
     return line if len(line) <= 60 else line[:59].rstrip() + "…"
 
 

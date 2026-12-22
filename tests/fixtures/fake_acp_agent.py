@@ -32,6 +32,7 @@ Script schema::
                 "fail_auth": null | "login expired",  // after write, before chunks
                 "usage_limit": null | {"data": {...}, "meta": null | {...}},  // after chunks
                 "stop": "end_turn",
+                "question": null | {"message": "...", "requestedSchema": {...}},  // a form
                 "ask_permission": null | {
                     "summary": "...",
                     "kind": "execute",   // the ACP tool kind asked about
@@ -370,6 +371,12 @@ class FakeAgent:
                     content=TextContentBlock(type="text", text=f"[perm:{chosen_id}]"),
                 ),
             )
+
+        question = turn.get("question")
+        if question:
+            answer = await self._conn._conn.send_request(
+                "elicitation/create", {"sessionId": session_id, "mode": "form", **question})
+            await self._echo(session_id, f"[answer:{json.dumps(answer)}]")
 
         for chunk_text in turn.get("chunks", []):
             await self._conn.session_update(

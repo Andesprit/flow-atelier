@@ -1,16 +1,17 @@
 import { useState, useEffect } from "react";
 
-const MOBILE_BREAKPOINT = 1024;
+/** Matches a screen too narrow for panes beside each other. */
+export const PHONE = "(max-width: 1023px)";
 
 export function useIsMobile() {
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined"
-      ? window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`).matches
+      ? window.matchMedia(PHONE).matches
       : false,
   );
 
   useEffect(() => {
-    const mql = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`);
+    const mql = window.matchMedia(PHONE);
     const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
     mql.addEventListener("change", handler);
     return () => mql.removeEventListener("change", handler);

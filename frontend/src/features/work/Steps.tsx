@@ -1,7 +1,7 @@
 import { memo, useState, type ReactNode } from "react";
 import {
   ArrowRightLeft, Brain, ChevronRight, FileText, Globe, PencilLine, Search, ShieldCheck, ShieldX,
-  SquareTerminal, Trash2, Wrench,
+  SquareTerminal, Trash2, Waypoints, Wrench,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { DiffView } from "./DiffView";
@@ -15,11 +15,26 @@ export type Block =
   | { kind: "steps"; id: string; steps: Step[] }
   | { kind: "item"; id: string; item: Exclude<Item, ToolItem | AskItem> };
 
+/** Put what an agent's own subagents did inside the step that started each. */
+export function nest(items: Item[]): Item[] {
+  const inside = new Map<string, Item[]>();
+  for (const item of items) {
+    if (item.within) inside.set(item.within, [...(inside.get(item.within) ?? []), item]);
+  }
+  if (!inside.size) return items;
+  const known = new Set(items.map((item) => item.id));
+  const fill = (item: Item): Item =>
+    item.kind === "tool" && inside.has(item.id) ? { ...item, inside: inside.get(item.id)!.map(fill) } : item;
+  return items.filter((item) => !item.within || !known.has(item.within)).map(fill);
+}
+
 /** Put the agent's steps between two texts into one block. Open questions are left out: they have their own place. */
 export function blocks(items: Item[]): Block[] {
   const result: Block[] = [];
-  for (const item of items) {
-    if (item.kind === "ask" && item.answer === null) continue;
+  for (const item of nest(items)) {
+    if ((item.kind === "ask" || item.kind === "form") && item.answer === null) continue;
+    // The subflow itself shows there.
+    if (item.kind === "tool" && item.name === "start_flow" && item.status !== "failed") continue;
     if (item.kind === "tool" || item.kind === "thought" || item.kind === "ask") {
       const last = result[result.length - 1];
       if (last?.kind === "steps") last.steps.push(item as Step);
@@ -57,7 +72,7 @@ export function summarise(steps: Step[]): string {
 
 const ICONS: Record<string, typeof Wrench> = {
   read: FileText, edit: PencilLine, delete: Trash2, move: ArrowRightLeft, search: Search,
-  execute: SquareTerminal, think: Brain, fetch: Globe,
+  execute: SquareTerminal, think: Brain, fetch: Globe, flow: Waypoints,
 };
 
 export function Fold({ icon, title, end, children, start = false, tone }: {
@@ -125,26 +140,42 @@ const StepRow = memo(function StepRow({ step }: { step: Step }) {
   const Icon = ICONS[tool.tool] ?? Wrench;
   const failed = tool.status === "failed" || !!tool.exitCode;
   const lines = tool.patch ? parseDiff(tool.patch).hunks.flatMap((hunk) => hunk.lines) : [];
+  const running = tool.status === "pending" || tool.status === "in_progress";
+  const now = running && tool.inside?.filter((item): item is ToolItem => item.kind === "tool").pop();
   return (
     <Fold
       icon={<Icon className={cn(
         failed && "text-destructive",
-        (tool.status === "pending" || tool.status === "in_progress") && "animate-pulse text-primary",
+        running && "animate-pulse text-primary",
       )} />}
-      title={<span className={tool.command ? "font-mono text-label" : undefined}>{tool.command ?? tool.title}</span>}
+      title={<span className={tool.command ? "font-mono text-label" : undefined}>{tool.command ?? tool.title}{now && ` · ${now.title}`}</span>}
       end={
         <>
           {lines.length > 0 && (
             <Counts added={lines.filter((l) => l.kind === "add").length} removed={lines.filter((l) => l.kind === "del").length} />
           )}
+          {!!tool.inside && !now && <span className="shrink-0 text-label">{plural(tool.inside.filter((item) => item.kind === "tool").length, "step")}</span>}
           {failed && <span className="shrink-0 text-label text-destructive">{tool.exitCode ? `exit ${tool.exitCode}` : "failed"}</span>}
         </>
       }
     >
-      {(tool.patch || tool.text || tool.command) && <StepBody step={tool} />}
+      {(tool.patch || tool.text || tool.command || tool.inside) && (
+        <>
+          {tool.inside && <Subagent items={tool.inside} live={running} />}
+          <StepBody step={tool} />
+        </>
+      )}
     </Fold>
   );
 });
+
+/** What an agent's own subagent did and said. */
+function Subagent({ items, live }: { items: Item[]; live: boolean }) {
+  const all = blocks(items);
+  return all.map((block, index) => (block.kind === "steps"
+    ? <Steps key={block.id} steps={block.steps} live={live && index === all.length - 1} />
+    : "text" in block.item && block.item.text && <div key={block.id} className="my-1 px-1.5 text-body text-muted-foreground"><Markdown text={block.item.text} /></div>));
+}
 
 const LIVE_STEPS = 4;
 

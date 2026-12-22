@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { setUp, useDrafts } from "@/features/work/actions";
+import { useDrafts } from "@/features/work/actions";
 import { ChangesPanel } from "@/features/work/ChangesPanel";
 import { ChatPane } from "@/features/work/ChatPane";
 import { CommandMenu } from "@/features/work/Commands";
@@ -9,7 +9,7 @@ import { useData } from "@/features/work/data";
 import { panes, useLayout } from "@/features/work/layout";
 import { RunPane } from "@/features/work/RunPane";
 import { useWork } from "@/features/work/store";
-import type { ChatDetail, Item, RunDetail, StepItem } from "@/features/work/types";
+import type { ChatDetail, FormField, FormItem, Item, RunDetail, StepItem } from "@/features/work/types";
 import { WorkflowPane } from "@/features/work/WorkflowPane";
 
 const calls = vi.hoisted(() => ({ list: [] as unknown[][] }));
@@ -19,7 +19,7 @@ vi.mock("@/features/work/api", () => {
     files: { files: ["src/app.py", "README.md"], truncated: false },
     agents: [{ id: "codex", available: true, favourite: true }],
     unqueue: { id: "q1", text: "Earlier words", images: [] },
-    newChat: { id: "n", kind: "agent", space: "/demo", state: "idle", title: "New chat" },
+    newChat: { id: "n", kind: "agent", space: "/demo", state: "idle", title: "New flow" },
     changes: {
       repos: ["."], repo: ".", base: "main", branch: { name: "main", upstream: null, ahead: 0, behind: 0 },
       files: [{ path: "new.py", oldPath: "old.py", status: "R", added: 0, removed: 0 }],
@@ -31,7 +31,7 @@ vi.mock("@/features/work/api", () => {
     commits: [{ id: "c0ffee1234", parent: "p", author: "Ann", at: 0, subject: "Count to three", pushed: false }],
     commitFiles: { before: "p", after: "c0ffee1234", files: [] },
     cutChat: { text: "go", images: [], attached: [] },
-    copyChat: { id: "n", kind: "agent", space: "/demo", state: "idle", title: "New chat (copy)" },
+    copyChat: { id: "n", kind: "agent", space: "/demo", state: "idle", title: "New flow (copy)" },
     attach: { id: "f1", name: "brief.pdf" },
     editors: [{ id: "code", name: "VS Code" }],
     newTerminal: { id: "t", kind: "terminal", space: "/demo", state: "idle", title: "Terminal" },
@@ -75,7 +75,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("a chat", () => {
   const detail: ChatDetail = {
-    id: "c", kind: "agent", space: "/demo", state: "idle", title: "New chat", harness: "codex", level: "ask",
+    id: "c", kind: "agent", space: "/demo", state: "idle", title: "New flow", harness: "codex", level: "ask",
     options: [], commands: [{ name: "review", description: "Look at the changes" }], images: false, usage: null,
     queue: [], paused: false, connecting: false, note: null,
   };
@@ -139,7 +139,7 @@ describe("a chat", () => {
     useWork.setState({ sessions: [], chats: {} });
     useDrafts.setState({ drafts: { c: { text: "Half a thought", images: [] } } });
     render(<ChatPane id="c" space="/demo" pane="p" focused visible />);
-    fireEvent.click(screen.getByRole("button", { name: "Put it in a new chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Put it in a new flow" }));
     await waitFor(() => expect(useDrafts.getState().drafts).toEqual({ n: { text: "Half a thought", images: [] } }));
   });
 
@@ -301,6 +301,148 @@ describe("a chat", () => {
   });
 });
 
+describe("subflows", () => {
+  const flow = (id: string, over: Partial<ChatDetail> = {}): ChatDetail => ({
+    id, kind: "agent", space: "/demo", state: "idle", title: `Flow ${id}`, harness: "codex", level: "ask", createdAt: 1,
+    options: [], commands: [], images: false, usage: null, queue: [], paused: false, held: false, connecting: false, note: null, ...over,
+  });
+  const user: Item = { id: "u", at: 0, kind: "user", text: "go", files: [], images: [] };
+  const card: Item = { id: "f", at: 1, kind: "flow", flow: "b", title: "Read the tests", harness: "codex" };
+  const show = (all: ChatDetail[], items: Record<string, Item[]>) => {
+    useWork.setState({ sessions: all, chats: Object.fromEntries(all.filter((s) => items[s.id]).map((s) => [s.id, { items: items[s.id], detail: s }])) });
+    render(<ChatPane id="a" space="/demo" pane="p" focused visible />);
+  };
+  const shown = () => useLayout.getState().desks["/demo"].tabs.map((t) => panes(t.root).map((p) => ("ref" in p.view ? p.view.ref : "")));
+
+  it("show where they were started, with what they do now, and open beside", () => {
+    useLayout.getState().show("/demo", { kind: "chat", ref: "a" });
+    show([flow("a"), flow("b", { parent: "a", state: "working", title: "Tests", line: "Read pytest.ini" })], {
+      a: [user, { id: "t", at: 1, kind: "tool", title: "Start a subflow", tool: "flow", name: "start_flow", status: "completed" }, card],
+    });
+    expect(screen.queryByText("Start a subflow")).toBeNull();
+    const button = screen.getByTitle("Show this subflow beside");
+    expect(button.textContent).toBe("TestscodexRead pytest.ini");
+    fireEvent.click(button);
+    expect(shown()).toEqual([["a", "b"]]);
+    // It is open now, so it is not opened twice.
+    fireEvent.click(button);
+    expect(shown()).toEqual([["a", "b"]]);
+  });
+
+  it("are answered from the flow they belong to", async () => {
+    show([flow("a"), flow("b", { parent: "a", state: "blocked", title: "Tests" })], {
+      a: [user, card],
+      b: [user, { id: "q", at: 1, kind: "ask", call: "x", title: "rm -r build", toolKind: "execute", answer: null, options: [
+        { id: "yes", name: "Yes", kind: "allow_once" },
+      ] }],
+    });
+    const ask = screen.getByRole("group", { name: "The agent asks: rm -r build" });
+    expect(ask.textContent).toMatch(/^Tests/);
+    fireEvent.click(screen.getByRole("button", { name: /Yes/ }));
+    await waitFor(() => expect(called("answer")).toEqual([["answer", "b", "q", "yes"]]));
+  });
+
+  it("wait for the person before they run a workflow", async () => {
+    show([flow("a", { state: "blocked", held: true, paused: true, harness: "workflow:deploy", queue: [{ id: "m", text: "to staging", inputs: { region: "eu" } }] })], { a: [user] });
+    const ask = screen.getByRole("group", { name: "The agent wants to run a workflow" });
+    expect(ask.textContent).toContain("Run the workflow deploy?");
+    expect(ask.textContent).toContain("to stagingregion eu");
+    expect(screen.queryByText("Waiting messages are on hold.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Do not run it" }));
+    await waitFor(() => expect(called("unqueue")).toEqual([["unqueue", "a", "m"]]));
+    expect(called("resumeQueue")).toEqual([]);
+  });
+
+  it("report back without looking like the person", () => {
+    show([flow("a")], { a: [user, { ...user, id: "r", text: "Subflow b is done.\n<answer>\nAll 12 pass.\n</answer>", flows: [{ id: "b", title: "Tests" }] }] });
+    expect(screen.getAllByRole("button", { name: "Write this message again" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: /Tests reported back/ }));
+    screen.getByText("All 12 pass.", { exact: false });
+    expect(document.body.textContent).not.toContain("<answer>");
+  });
+
+  it("begin with a question beside the flow", async () => {
+    show([flow("a", { state: "working" })], { a: [user] });
+    const box = screen.getByLabelText<HTMLTextAreaElement>(/^Message to/);
+    fireEvent.change(box, { target: { value: "/btw what is a worktree?", selectionStart: 5 } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(called("copyChat")).toEqual([["copyChat", "a", undefined, true]]));
+    await waitFor(() => expect(called("sendMessage")[0]).toMatchObject(["sendMessage", "n", { text: "what is a worktree?" }]));
+    await waitFor(() => expect(box.value).toBe(""));
+  });
+
+  it("give their answer to the flow they belong to", () => {
+    show([flow("a", { parent: "top" }), flow("top", { title: "Main work" })], { a: [user,
+      { id: "s", at: 1, kind: "assistant", text: "Use a lock.\nIt is enough." },
+      { id: "e", at: 2, kind: "turn_end", reason: "end_turn", files: [], seconds: 1, before: null, after: null },
+    ] });
+    fireEvent.click(screen.getByRole("button", { name: "Put the answer in the flow this belongs to" }));
+    expect(useDrafts.getState().drafts.top.text).toBe("> Use a lock.\n> It is enough.\n\n");
+    expect(shown()).toEqual([["top"]]);
+  });
+});
+
+describe("questions from the agent", () => {
+  const field = (id: string, over: Partial<FormField>): FormField => ({
+    id, text: null, label: null, type: "string", default: null, of: null, secret: false, required: false, options: [], ...over,
+  });
+  const options = (...names: string[]) => names.map((name) => ({ value: name.toLowerCase(), name, about: null, preview: null }));
+  const ask = (fields: FormField[], answer: FormItem["answer"] = null) => {
+    const chat: ChatDetail = {
+      id: "c", kind: "agent", space: "/demo", state: "blocked", title: "x", harness: "claude-code", level: "ask", options: [], commands: [],
+      images: false, usage: null, queue: [], paused: false, connecting: false, note: null,
+    };
+    useWork.setState({ sessions: [chat], chats: { c: { detail: chat, items: [
+      { id: "u", at: 0, kind: "user", text: "go", files: [], images: [] }, { id: "f", at: 1, kind: "form", text: "", fields, answer },
+    ] } } });
+    render(<ChatPane id="c" space="/demo" pane="p" focused visible />);
+  };
+
+  it("take one key when there is one question with ready answers", async () => {
+    ask([field("q", { type: "choice", text: "Which database?", options: options("Postgres", "SQLite") }), field("q_custom", { of: "q" })]);
+    const form = screen.getByRole("form", { name: "Questions from the agent" });
+    expect(document.activeElement).toBe(form);
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    fireEvent.keyDown(form, { key: "2" });
+    await waitFor(() => expect(called("fillForm")).toEqual([["fillForm", "c", "f", [["q", "sqlite"]]]]));
+  });
+
+  it("take the person's own words in place of a ready answer", async () => {
+    ask([field("q", { type: "choice", required: true, text: "Which database?", options: options("Postgres", "SQLite") }), field("q_custom", { of: "q" })]);
+    const own = screen.getByLabelText("Your own answer: Which database?");
+    // A number typed there is text, not a choice.
+    fireEvent.keyDown(own, { key: "2" });
+    fireEvent.change(own, { target: { value: "2 of them" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(called("fillForm")).toEqual([["fillForm", "c", "f", [["q_custom", "2 of them"]]]]));
+  });
+
+  it("wait until every needed answer is there, and can be skipped", async () => {
+    ask([
+      field("a", { type: "choice", required: true, text: "Which one?", options: options("This", "That") }),
+      field("b", { type: "choices", text: "What else?", options: options("Docs", "Tests", "Types") }),
+    ]);
+    const send = () => screen.getByRole<HTMLButtonElement>("button", { name: "Send" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Docs" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Types" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Docs" }));
+    expect(send().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "That" }));
+    fireEvent.click(send());
+    await waitFor(() => expect(called("fillForm")).toEqual([["fillForm", "c", "f", [["b", ["types"]], ["a", "that"]]]]));
+    cleanup();
+    calls.list = [];
+    ask([field("a", { text: "Which one?" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Skip the question" }));
+    await waitFor(() => expect(called("fillForm")).toEqual([["fillForm", "c", "f", []]]));
+  });
+
+  it("stay in the flow with their answers", () => {
+    ask([field("q", { type: "choice", text: "Which database?", options: options("Postgres") }), field("n", { of: "q" })], [["q", "postgres"], ["n", "version 17"]]);
+    expect(screen.getByRole("definition").textContent).toBe("Postgres. version 17");
+  });
+});
+
 describe("the changes", () => {
   it("commits and discards both names of a renamed file", async () => {
     render(<ChangesPanel space="/demo" />);
@@ -366,12 +508,6 @@ describe("a folder's commands", () => {
     await waitFor(() => expect(called("newTerminal")).toEqual([["newTerminal", "/demo", "npm test"]]));
     await waitFor(() => expect(called("closeTerminal")).toEqual([["closeTerminal", "old"]]));
     expect(called("renameTerminal")).toEqual([["renameTerminal", "t", "Test"]]);
-  });
-
-  it("get a new worktree ready", async () => {
-    useData.setState({ spaces: [{ ...spaces[0], actions: [test, { ...test, name: "Serve", setup: false }] }] });
-    await setUp("/demo", "/tree");
-    expect(called("newTerminal")).toEqual([["newTerminal", "/tree", "npm test"]]);
   });
 
   it("are saved without the empty lines", async () => {

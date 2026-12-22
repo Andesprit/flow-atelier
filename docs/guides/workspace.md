@@ -26,6 +26,9 @@ you open it again.
 **New flow without a project** is for a question that belongs to no folder.
 These flows share one folder of their own.
 
+A folder that you moved, renamed or deleted stays in the list as **not found**,
+with its flows. Click it and show where it is now, and they go on there.
+
 The play button keeps the commands you run often in a folder, such as the tests
 or a local server, and runs them in a terminal. A command can also run by itself
 in each new worktree, to install what the project needs. They are saved in

@@ -1,13 +1,13 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlarmClock, Archive, ArrowLeft, CalendarClock, ChevronDown, ChevronRight, CircleCheck, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, GitPullRequest, History, MessageSquarePlus, Monitor, PencilLine, Pin, Plus, Settings, Smartphone,
+  AlarmClock, Archive, ArrowLeft, CalendarClock, ChevronDown, ChevronRight, CircleCheck, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, FolderSearch, FolderX, GitPullRequest, History, MessageSquarePlus, Monitor, PencilLine, Pin, Plus, Settings, Smartphone,
   SquareArrowOutUpRight, SquareTerminal, Trash2, Workflow,
 } from "lucide-react";
 import { HERE } from "@/config/env";
 import { PHONE } from "@/hooks/useIsMobile";
 import { useLayer } from "@/hooks/useLayer";
 import { cn } from "@/lib/cn";
-import { act, attach, bring, open, openChat, openComputer, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
+import { act, askWhere, attach, bring, dropLost, open, openChat, openComputer, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
 import { api, computerUrl } from "./api";
 import { snoozedOnes } from "./attention";
 import { AddFolder, NewWorktree, showSettings } from "./dialogs";
@@ -21,7 +21,7 @@ import { toggleChosen, useChosen, useSessionItems } from "./SessionMenu";
 import { choose, Several } from "./Several";
 import { RUN, useWork } from "./store";
 import type { Computer, Session, SessionState, Space } from "./types";
-import { ago, IconButton, isTouch, Menu, openMenu, RenameBox, StateIcon, type MenuItem } from "./ui";
+import { ago, fileName, IconButton, isTouch, Menu, openMenu, RenameBox, StateIcon, type MenuItem } from "./ui";
 
 const URGENT: SessionState[] = ["blocked", "failed", "working", "done"];
 /** The state a folded folder should show: the one that most needs a look. */
@@ -71,6 +71,7 @@ export function Sidebar({ phone, hidden, onPhone, onFind }: {
 }) {
   const spaces = useData((s) => s.spaces);
   const sessions = useWork((s) => s.sessions);
+  const lost = useData((s) => s.lost);
   const plans = useWork((s) => s.plans.length);
   const computers = useWork((s) => s.computers);
   const [adding, setAdding] = useState(false);
@@ -162,6 +163,9 @@ export function Sidebar({ phone, hidden, onPhone, onFind }: {
                 group={bySpace.get(tree.path)} under={under} states={states(tree.path)} />
             ))}
           </div>
+        ))}
+        {lost.filter(({ path, listed }) => bySpace.has(path) || (main && listed)).map(({ path }) => (
+          <Lost key={path} path={path} group={bySpace.get(path)} under={under} />
         ))}
         {spaces?.length === 0 && (
           <button type="button" onClick={() => setAdding(true)} className="w-full rounded-sm border border-dashed border-border-strong p-4 text-body text-muted-foreground hover:text-foreground">
@@ -289,6 +293,33 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
         </ul>
       )}
     </div>
+  );
+}
+
+/** A folder that is not where it was, with the flows that wait for it. */
+function Lost({ path, group = [], under }: { path: string; group?: Session[]; under: Map<string, Session[]> }) {
+  const name = fileName(path);
+  return (
+    <section aria-label={name} className="mb-1.5">
+      <div onContextMenu={openMenu} className="flex items-center rounded-sm hover:bg-muted">
+        <button type="button" title={path} onClick={() => askWhere(path)}
+          className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pl-1.5 text-left text-body pointer-coarse:min-h-11">
+          <FolderX className="size-3.5 shrink-0 text-warning" />
+          <span className="truncate font-medium">{name}</span>
+          <span className="shrink-0 text-label text-muted-foreground">not found</span>
+        </button>
+        <Menu label={`Actions for ${name}`} align="start" items={[
+          { label: "Show where it is now", icon: <FolderSearch />, onSelect: () => askWhere(path) },
+          { label: "Remove from the list", hint: group.length ? "Its flows go to the archive" : undefined, icon: <FolderMinus />,
+            onSelect: () => void dropLost(path, group) },
+        ]}>
+          <IconButton label={`More for ${name}`} className="size-6"><EllipsisVertical /></IconButton>
+        </Menu>
+      </div>
+      <ul className="ml-3 border-l border-border pl-1.5">
+        {group.map((session) => <Family key={session.id} session={session} under={under} />)}
+      </ul>
+    </section>
   );
 }
 

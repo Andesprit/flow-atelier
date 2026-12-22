@@ -98,6 +98,10 @@ class Spaces:
         listed = [self.home, *(Path(p) for p in self._saved())]
         return [p for p in dict.fromkeys(listed) if p.is_dir()]
 
+    def missing(self) -> set[str]:
+        """Return the listed folders that are not there now."""
+        return {p for p in self._saved() if not Path(p).is_dir()}
+
     def add(self, folder: str) -> Path:
         """List a folder."""
         path = Path(folder).expanduser()
@@ -118,6 +122,15 @@ class Spaces:
         if Path(folder) == self.home:
             raise WorkspaceError("This is the folder the server was started in")
         self._save(projects=[p for p in self._saved() if p != folder])
+        self._known.clear()
+
+    def replace(self, old: str, new: Path) -> None:
+        """List a folder where it is now, with the commands that are run often there."""
+        self.add(str(new))
+        actions = self._read().get("actions", {})
+        if old in actions:
+            actions.setdefault(str(new), actions.pop(old))
+        self._save(projects=[p for p in self._saved() if p != old], actions=actions)
         self._known.clear()
 
     async def view(self) -> list[dict[str, Any]]:

@@ -6,7 +6,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { act, addSpace } from "./actions";
+import { act, addSpace, foundSpace, useLost } from "./actions";
 import { api, reason } from "./api";
 import { loadSpaces, useData } from "./data";
 import { useLayout } from "./layout";
@@ -23,8 +23,14 @@ export function SettingsDialog() {
   return shown && <Suspense fallback={null}><Settings onClose={() => useSettings.setState({ shown: false })} /></Suspense>;
 }
 
-/** Choose a folder of the computer Atelier runs on. */
-export function AddFolder({ opened, onClose }: { opened: boolean; onClose: () => void }) {
+/** Asks where a folder is now. One serves the whole page. */
+export function LostDialog() {
+  const path = useLost((s) => s.path);
+  return <AddFolder opened={!!path} lost={path ?? undefined} onClose={() => useLost.setState({ path: null })} />;
+}
+
+/** Choose a folder of the computer Atelier runs on. It can be the new place of one that is `lost`. */
+export function AddFolder({ opened, lost, onClose }: { opened: boolean; lost?: string; onClose: () => void }) {
   const suggested = useData((s) => s.suggested);
   const [typed, setTyped] = useState("");
   const [at, setAt] = useState<Awaited<ReturnType<typeof api.folders>>>();
@@ -40,7 +46,7 @@ export function AddFolder({ opened, onClose }: { opened: boolean; onClose: () =>
   useEffect(() => { if (opened) void go("~"); }, [opened]);
 
   const add = async (path: string, name?: string) => {
-    if (!(await addSpace(path, name))) return;
+    if (!(await (lost ? foundSpace(lost, path) : addSpace(path, name)))) return;
     setName("");
     onClose();
   };
@@ -59,10 +65,11 @@ export function AddFolder({ opened, onClose }: { opened: boolean; onClose: () =>
     <Dialog open={opened} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Add a folder</DialogTitle>
-          <DialogDescription>Agents and terminals you start in it can read and change its files.</DialogDescription>
+          <DialogTitle>{lost ? `Where is ${fileName(lost)} now?` : "Add a folder"}</DialogTitle>
+          <DialogDescription>{lost ? `There is no folder at ${lost}. Its flows go on in the one you choose.`
+            : "Agents and terminals you start in it can read and change its files."}</DialogDescription>
         </DialogHeader>
-        {suggested.length > 0 && (
+        {!lost && suggested.length > 0 && (
           <div>
             <p className="mb-1 text-label text-muted-foreground">Folders with earlier runs</p>
             <div className="flex flex-wrap gap-1.5">
@@ -88,20 +95,20 @@ export function AddFolder({ opened, onClose }: { opened: boolean; onClose: () =>
           ))}
           {at && !at.folders.length && <p className="p-2 text-body text-muted-foreground">No folders inside.</p>}
         </div>
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (at) void add(at.path, name.trim()); }}>
+        {!lost && <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (at) void add(at.path, name.trim()); }}>
           <Input value={name} onChange={(e) => setName(e.target.value)} aria-label="Name of a new project here" required
             placeholder="Name of a new project" spellCheck={false} />
           <Button type="submit" size="sm" variant="outline" className="h-9" disabled={!at}>Create</Button>
-        </form>
-        <form className="flex gap-2" onSubmit={(e) => void clone(e)}>
+        </form>}
+        {!lost && <form className="flex gap-2" onSubmit={(e) => void clone(e)}>
           <Input value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Repository to clone here" required
             placeholder="Clone: owner/name, or an address" spellCheck={false} />
           <Button type="submit" size="sm" variant="outline" className="h-9" disabled={cloning || !at}>{cloning ? "Cloning…" : "Clone"}</Button>
-        </form>
+        </form>}
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
           <Button type="button" disabled={!at} onClick={() => at && void add(at.path)}>
-            <span className="max-w-52 truncate normal-case">Add {at ? fileName(at.path) : ""}</span>
+            <span className="max-w-52 truncate normal-case">{lost ? "It is" : "Add"} {at ? fileName(at.path) : ""}</span>
           </Button>
         </DialogFooter>
       </DialogContent>

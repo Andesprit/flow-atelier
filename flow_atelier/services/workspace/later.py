@@ -121,6 +121,13 @@ class Later:
             raise WorkspaceError("This message was already sent, or taken back")
         return plan
 
+    def moved(self, old: str, new: str) -> None:
+        """Open new flows in the place where a folder is now."""
+        for plan in self.plans:
+            if plan["space"] == old:
+                plan["space"] = new
+        self._changed()
+
     def change(self, id: str, on: bool | None = None, text: str | None = None,
                at: float | None = None, every: str | None = None) -> None:
         """Change a plan. Its time and how often it repeats change together."""

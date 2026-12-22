@@ -630,6 +630,11 @@ async def restore_worktree(root: Path, path: Path, branch: str, commit: str) -> 
     await run(root, "worktree", "add", *what, timeout=300)
 
 
+async def repair_worktrees(root: Path) -> None:
+    """Tell the worktrees of a repository that was moved where it is now."""
+    await run(root, "worktree", "repair")
+
+
 async def remove_worktree(root: Path, path: Path, force: bool) -> None:
     """Delete a worktree's folder. Its branch stays, unless all of it is in another one."""
     branch = (await run(path, "branch", "--show-current")).strip()

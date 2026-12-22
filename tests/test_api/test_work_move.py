@@ -190,3 +190,41 @@ def test_an_agent_starts_again_and_remembers(serve, project):
     wait(client, chat)
     assert client.post(f"/work/chats/{chat}/restart").status_code == 204
     assert said(write(client, chat, "two")) == ["before", "after"]
+
+
+def test_flows_go_on_where_their_renamed_folder_is(serve, project, tmp_path, heard):
+    old, now = tmp_path / "shop", tmp_path / "store"
+    old.mkdir()
+    git(old, "init", "-b", "main")
+    git(old, "commit", "--allow-empty", "-m", "one")
+    client = serve(record_path=heard.path, turns=[{"chunks": ["a"]}])
+    space = client.post("/work/spaces", json={"path": str(old)}).json()["path"]
+    client.put("/work/actions", json={
+        "space": space, "actions": [{"name": "test", "command": "pytest", "setup": False}]})
+    tree = client.post("/work/worktrees", json={"space": space, "task": "One"}).json()["path"]
+    chat, apart = new_chat(client, space, "Fix it"), new_chat(client, tree, "In a worktree")
+    wait(client, chat), wait(client, apart)
+    client.post("/work/later", json={
+        "message": {"text": "Look"}, "at": time.time() + 9000, "every": None, "chat": None,
+        "space": space, "harness": "fake", "level": "ask", "picked": {}})
+
+    old.rename(now)
+    assert client.get("/work/spaces").json()["lost"] == [{"path": space, "listed": True}]
+    assert client.post("/work/spaces/found", json={
+        "path": space, "now": str(tmp_path / "nowhere")}).status_code == 422
+    answer = client.post("/work/spaces/found", json={"path": space, "now": str(now)})
+    assert answer.status_code == 200, answer.text
+    found = answer.json()["path"]
+
+    spaces = client.get("/work/spaces").json()
+    shop = next(s for s in spaces["spaces"] if s["path"] == found)
+    assert spaces["lost"] == [] and shop["actions"][0]["name"] == "test"
+    # Git knows the worktree again, in which a flow never left its place.
+    assert [t["path"] for t in shop["worktrees"]] == [tree]
+    git(Path(tree), "status")  # Raises when it does not.
+    assert write(client, chat, "Go on")["state"] != "failed"
+    assert found in json.dumps(heard()[-1])
+    assert write(client, apart, "Go on")["state"] != "failed"
+    # One that is still there does not give its flows away.
+    refused = client.post("/work/spaces/found", json={"path": found, "now": str(project)})
+    assert refused.status_code == 422

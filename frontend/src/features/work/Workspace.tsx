@@ -16,7 +16,7 @@ import { ChangesPanel } from "./ChangesPanel";
 import { CommandMenu, OpenIn, useEditors, useFolder } from "./Commands";
 import { filesChanged, loadSpaces, placeOf, useData, usePoll } from "./data";
 import { askConnect, ConnectDialog } from "./Computers";
-import { AddFolder, SettingsDialog, showSettings } from "./dialogs";
+import { AddFolder, LostDialog, SettingsDialog, showSettings } from "./dialogs";
 import { FilesPanel, SearchPanel } from "./FilesPanel";
 import { findIn, stepMessage } from "./Find";
 import { IssuesDialog, showIssues } from "./Issues";
@@ -211,7 +211,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
     <>
       <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} flow={of} />
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
-      <LaterDialogs /><DeleteDialog /><MoveDialog /><PastDialog /><PlacesDialog /><IssuesDialog /><ConnectDialog /><SnoozeDialog /><SettingsDialog />
+      <LaterDialogs /><DeleteDialog /><MoveDialog /><LostDialog /><PastDialog /><PlacesDialog /><IssuesDialog /><ConnectDialog /><SnoozeDialog /><SettingsDialog />
       <ShortcutsDialog commands={commands} />
       {pairing && <Suspense fallback={null}><PhoneDialog onClose={() => setPairing(false)} /></Suspense>}
     </>

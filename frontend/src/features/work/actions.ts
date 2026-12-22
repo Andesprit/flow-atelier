@@ -357,6 +357,26 @@ export async function chatAboutRun(space: string, flow: string, draft: Partial<D
 export const viewOf = ({ kind, id }: Pick<Session, "kind" | "id">): View =>
   kind === "run" ? { kind, ref: id.slice(RUN.length) } : { kind: kind === "agent" ? "chat" : "terminal", ref: id };
 
+/** The folder whose new place is being asked for. */
+export const useLost = create<{ path: string | null }>(() => ({ path: null }));
+export const askWhere = (path: string) => useLost.setState({ path });
+
+/** Go on with what was in a folder in the place where it is now. */
+export async function foundSpace(path: string, now: string) {
+  const found = await act(api.foundSpace(path, now));
+  if (!found) return false;
+  await loadSpaces();
+  useLayout.getState().setSpace(found.path);
+  return true;
+}
+
+/** Take a folder that is not there any more off the list, and put its flows in the archive. */
+export async function dropLost(path: string, flows: Session[]) {
+  await act(api.removeSpace(path));
+  await archive(flows, true);
+  await loadSpaces();
+}
+
 /** Show a session. One whose worktree was deleted gets it back first. */
 export async function showSession(session: Session, where?: Where) {
   if (session.was) {
@@ -366,6 +386,7 @@ export async function showSession(session: Session, where?: Where) {
   }
   // Such as a worktree that an agent just made.
   if (!placeOf(useData.getState().spaces, session.space)) await loadSpaces();
+  if (useData.getState().lost.some((folder) => folder.path === session.space)) return askWhere(session.space);
   open(session.space, viewOf(session), where);
 }
 

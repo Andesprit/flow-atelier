@@ -543,6 +543,40 @@ class Workspace:
                     self._dirty.add(one.id)
                     one._refresh()
 
+    def lost(self) -> list[dict[str, Any]]:
+        """Return the folders, in the list or with flows, that are not where they were."""
+        places = {s.tree["project"] if s.tree else s.space for s in self.agents.values()}
+        listed = self.spaces.missing()
+        return [{"path": p, "listed": p in listed}
+                for p in sorted(places | listed) if not Path(p).is_dir()]
+
+    async def found(self, old: str, new: str) -> str:
+        """Go on elsewhere with all that was in a folder that is not where it was.
+
+        :returns: the full path of the folder it is now.
+        """
+        path = Path(new).expanduser()
+        if Path(old).is_dir():
+            raise WorkspaceError(f"{old} is still there")
+        if not path.is_absolute() or not path.is_dir():
+            raise WorkspaceError("Choose an existing folder, written as a full path")
+        here = [s for s in self.agents.values() if s.space == old]
+        if any(s.turn is not None or s.moving for s in here):
+            raise WorkspaceError("Stop the agents that work there first")
+        path = path.resolve()
+        self.spaces.replace(old, path)
+        if (path / ".git").is_dir():
+            await git.repair_worktrees(path)
+        for session in self.agents.values():
+            if session.tree and session.tree["project"] == old:
+                session.tree["project"] = str(path)
+                self._dirty.add(session.id)
+                session._refresh()
+        self.later.moved(old, str(path))
+        for session in here:
+            await session.move(str(path), path.name)
+        return str(path)
+
     async def move(self, session: AgentSession, space: str | None, files: bool) -> None:
         """Go on with a chat in another folder, or in a new worktree.
 

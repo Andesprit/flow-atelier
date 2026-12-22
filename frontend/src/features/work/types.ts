@@ -63,6 +63,13 @@ export interface Space {
   actions?: FolderAction[];
 }
 
+/** A folder that is not where it was. */
+export interface LostFolder {
+  path: string;
+  /** The person added it to the list. Others only have flows. */
+  listed: boolean;
+}
+
 export interface FolderAction {
   name: string;
   command: string;

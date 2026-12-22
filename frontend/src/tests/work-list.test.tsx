@@ -8,14 +8,14 @@ import { ChatPane } from "@/features/work/ChatPane";
 import { useData } from "@/features/work/data";
 import { useLayout } from "@/features/work/layout";
 import { Sidebar } from "@/features/work/Sidebar";
-import { SettingsDialog } from "@/features/work/dialogs";
+import { LostDialog, SettingsDialog } from "@/features/work/dialogs";
 import { IssuesDialog } from "@/features/work/Issues";
 import { SnoozeDialog } from "@/features/work/Snooze";
 import { nextWaiting } from "@/features/work/attention";
 import { useWork } from "@/features/work/store";
 import type { ChatDetail, Session } from "@/features/work/types";
 
-const calls = vi.hoisted(() => ({ list: [] as unknown[][], runs: [] as string[] }));
+const calls = vi.hoisted(() => ({ list: [] as unknown[][], runs: [] as string[], lost: [] as unknown[] }));
 vi.mock("@/features/work/api", () => ({
   reason: String,
   api: new Proxy({}, { get: (_, name: string) => (...args: unknown[]) => {
@@ -31,7 +31,9 @@ vi.mock("@/features/work/api", () => ({
       : name === "issues" ? [{ number: 7, title: "It rounds up", kind: "issue" }, { number: 9, title: "Round half up", kind: "pr" }]
       : name === "checkOut" ? { path: "/trees/pr-9", branch: "round", stranger: calls.runs.length > 0, runs: calls.runs }
       : name === "newChat" ? { id: "new", kind: "agent", state: "idle", title: "New flow", ...args[0] as object }
-      : name === "spaces" ? { spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], suggested: [] }
+      : name === "spaces" ? { spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], suggested: [], lost: calls.lost }
+      : name === "folders" ? { path: "/new/shop", parent: "/new", folders: [] }
+      : name === "foundSpace" ? { path: args[1] }
       : name === "agents" ? [{ id: "codex", available: true, installed: true }]
       : name === "files" ? { files: [] } : name === "limits" || name === "workflows" ? [] : {});
   } }),
@@ -42,7 +44,7 @@ const flow = (id: string, over: Partial<Session> = {}): Session =>
   ({ id, kind: "agent", space: "/demo", state: "idle", title: `Flow ${id}`, harness: "codex", createdAt: 1, updatedAt: 1, ...over });
 const show = (sessions: Session[]) => {
   useWork.setState({ link: "open", listed: true, sessions, chats: {}, gone: [] });
-  render(<ThemeProvider><MemoryRouter><Sidebar /><SnoozeDialog /><SettingsDialog /><IssuesDialog /><Toaster /></MemoryRouter></ThemeProvider>);
+  render(<ThemeProvider><MemoryRouter><Sidebar /><LostDialog /><SnoozeDialog /><SettingsDialog /><IssuesDialog /><Toaster /></MemoryRouter></ThemeProvider>);
 };
 const choose = (title: string, item: string | RegExp) => {
   fireEvent.click(screen.getByRole("button", { name: `More for ${title}` }));
@@ -59,6 +61,30 @@ beforeEach(() => {
   useData.setState({ spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], files: {}, workflows: {} });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe("a folder that is not where it was", () => {
+  const lost = [{ path: "/old/shop", listed: true }];
+  beforeEach(() => { calls.lost = lost; useData.setState({ lost }); });
+  afterEach(() => { calls.lost = []; useData.setState({ lost: [] }); });
+
+  it("asks where it is now when one of its flows is opened", async () => {
+    show([flow("a", { space: "/old/shop" })]);
+    const group = screen.getByRole("region", { name: "shop" });
+    fireEvent.click(within(group).getByText("Flow a"));
+    const dialog = await screen.findByRole("dialog", { name: "Where is shop now?" });
+    expect(useLayout.getState().space).toBe("/demo");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "It is shop" }));
+    await waitFor(() => expect(called("foundSpace")).toEqual([["foundSpace", "/old/shop", "/new/shop"]]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("can leave the list, with its flows in the archive", async () => {
+    show([flow("a", { space: "/old/shop" })]);
+    choose("shop", /Remove from the list/);
+    await waitFor(() => expect(called("changeChat")).toEqual([["changeChat", "a", { archived: true }]]));
+    expect(called("removeSpace")).toEqual([["removeSpace", "/old/shop"]]);
+  });
+});
 
 describe("the list of flows", () => {
   it("keeps a pinned flow at the top, and only there", () => {

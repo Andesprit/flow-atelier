@@ -89,7 +89,19 @@ async def list_spaces(work: Work) -> dict[str, Any]:
     return {
         "spaces": listed,
         "suggested": sorted({str(p) for p in past if Path(p).is_dir()} - known),
+        "lost": work.lost(),
     }
+
+
+class NewPlace(Body):
+    path: str
+    now: str
+
+
+@router.post("/spaces/found")
+async def found_space(body: NewPlace, work: Work) -> dict[str, str]:
+    """Go on with the flows of a folder that was moved, renamed or deleted."""
+    return {"path": await work.found(body.path, body.now)}
 
 
 class NewFolder(Body):

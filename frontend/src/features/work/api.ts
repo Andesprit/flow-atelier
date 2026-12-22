@@ -1,5 +1,5 @@
 import { BASE_URL, fetchJson } from "@/services/client";
-import type { Attached, ChangedFile, Changes, CommitInfo, Computer, Every, FolderAction, FormValue, Harness, Hit, Issue, Item, Level, PlanLimit, QueuedMessage, Scope, Session, Space, WorkflowInfo } from "./types";
+import type { Attached, ChangedFile, Changes, CommitInfo, Computer, Every, FolderAction, FormValue, Harness, Hit, Issue, Item, Level, LostFolder, PlanLimit, QueuedMessage, Scope, Session, Space, WorkflowInfo } from "./types";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 
@@ -72,7 +72,8 @@ export interface FileText {
 }
 
 export const api = {
-  spaces: () => get<{ spaces: Space[]; suggested: string[] }>("/work/spaces"),
+  spaces: () => get<{ spaces: Space[]; suggested: string[]; lost?: LostFolder[] }>("/work/spaces"),
+  foundSpace: (path: string, now: string) => send<{ path: string }>("POST", "/work/spaces/found", { path, now }),
   /** List a folder, or a new one with this name inside it. */
   addSpace: (path: string, name = "") => send<{ path: string }>("POST", "/work/spaces", { path, name }),
   /** List the folder for flows that are about no project. */

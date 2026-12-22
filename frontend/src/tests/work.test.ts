@@ -8,11 +8,11 @@ import { best } from "@/features/work/fuzzy";
 import {
   closePane, closeView, EMPTY, moveTab, openTab, panes, setRatio, show, split, stepPane, toggleZoom, type Desk, type Split,
 } from "@/features/work/layout";
-import { recentRuns, worst } from "@/features/work/Sidebar";
+import { worst, worthALine } from "@/features/work/Sidebar";
 import { apply } from "@/features/work/store";
-import { blocks, summarise } from "@/features/work/Transcript";
-import type { ChatDetail, Item, Session, ToolItem } from "@/features/work/types";
-import type { PriorFlow } from "@/types/flow";
+import { gist } from "@/features/work/RunThread";
+import { blocks, summarise } from "@/features/work/Steps";
+import type { ChatDetail, Item, Session, StepItem, ToolItem } from "@/features/work/types";
 
 const session = (id: string, over: Partial<Session> = {}): Session =>
   ({ id, kind: "agent", space: "/a", state: "idle", title: id, ...over });
@@ -20,13 +20,14 @@ const tool = (id: string, kind: string, over: Partial<ToolItem> = {}): ToolItem 
   ({ id, at: 0, kind: "tool", title: id, tool: kind, status: "completed", ...over });
 
 describe("what the server says", () => {
-  const start = { link: "open" as const, refusal: "", sessions: [session("a"), session("b")], chats: {} };
+  const start = { link: "open" as const, refusal: "", sessions: [session("a"), session("b")], chats: {}, gone: [] };
 
   it("changes one session and leaves the others as they are", () => {
     const next = apply(start, { type: "session", session: session("b", { state: "working" }) });
     expect(next.sessions.map((s) => s.state)).toEqual(["idle", "working"]);
     expect(next.sessions[0]).toBe(start.sessions[0]);
-    expect(apply(next, { type: "gone", session: "a" }).sessions.map((s) => s.id)).toEqual(["b"]);
+    const left = apply(next, { type: "gone", session: "a" });
+    expect([left.sessions.map((s) => s.id), left.gone]).toEqual([["b"], ["a"]]);
   });
 
   it("adds text to the item that is being written", () => {
@@ -138,6 +139,22 @@ describe("the transcript", () => {
   });
 });
 
+describe("a run's steps", () => {
+  const step = (tool: string, over: Partial<StepItem> = {}): StepItem => ({
+    id: "s", at: 0, kind: "step", name: "s", tool, about: "Check it", round: 1, of: 1, state: "completed", flow: "f",
+    seconds: 1, prompt: null, reason: null, ...over,
+  });
+
+  it("says in one line what each did", () => {
+    const said: Item = { id: "a", at: 0, kind: "assistant", text: "\n## All **good**\nMore" };
+    expect(gist(step("harness:codex"), [tool("r", "read"), said])).toBe("All good");
+    expect(gist(step("tool:bash"), [tool("x", "execute", { text: "one\ntwo\n" })])).toBe("two");
+    expect(gist(step("tool:hitl"), [{ id: "g", at: 0, kind: "gate", prompt: "Ship?", answer: "yes", allowed: true }])).toBe("yes");
+    expect(gist(step("tool:bash", { state: "skipped", reason: "no match" }), [])).toBe("no match");
+    expect(gist(step("tool:bash", { state: "pending" }), [])).toBe("Check it");
+  });
+});
+
 describe("finding things", () => {
   it("puts a match in the file name first", () => {
     const files = ["src/app/index.ts", "src/routes/work.py", "tests/test_work.py", "docs/network.md"];
@@ -172,11 +189,11 @@ describe("the sidebar", () => {
     expect(worst(["idle", "ended"])).toBeUndefined();
   });
 
-  it("lists every run that is going and the last three of today", () => {
-    const now = 1_000_000_000;
-    const run = (flowId: string, status: PriorFlow["status"], ago: number): PriorFlow =>
-      ({ flowId, status, conduitName: flowId, startedAt: now - ago, finishedAt: now - ago });
-    const runs = [run("old", "done", 90_000_000), run("1", "done", 1), run("2", "failed", 2), run("3", "done", 3), run("4", "done", 4), run("on", "waiting", 90_000_000)];
-    expect(recentRuns(runs, now).map((r) => r.flowId)).toEqual(["on", "1", "2", "3"]);
+  it("keeps chats, unread runs and the last three runs in the list", () => {
+    const run = (id: string, state: Session["state"], createdAt: number) => session(id, { kind: "run", state, createdAt });
+    const all = [session("chat"), run("on", "working", 0), run("bad", "failed", 1), ...[2, 3, 4, 5, 6].map((at) => run(`${at}`, "idle", at))];
+    const { shown, rest } = worthALine(all);
+    expect(shown.map((s) => s.id)).toEqual(["chat", "on", "bad", "4", "5", "6"]);
+    expect(rest).toBe(2);
   });
 });

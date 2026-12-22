@@ -9,6 +9,7 @@ server's memory: they end with their run, and the run ends with the server.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -29,6 +30,8 @@ class RunInputs:
 
     def __init__(self) -> None:
         self._waiting: dict[str, tuple[InputRequest, asyncio.Future[Any]]] = {}
+        # Told the run's id each time it starts or stops waiting.
+        self.changed: Callable[[str], None] = lambda flow_id: None
 
     async def ask(self, request: InputRequest) -> Any:
         """Publish ``request`` and wait for its answer.
@@ -41,10 +44,12 @@ class RunInputs:
         """
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._waiting[request.request_id] = (request, future)
+        self.changed(request.flow_id)
         try:
             return await future
         finally:
             self._waiting.pop(request.request_id, None)
+            self.changed(request.flow_id)
 
     def pending(self, flow_id: str | None = None) -> list[InputRequest]:
         """Requests still waiting, oldest first, optionally for one run."""

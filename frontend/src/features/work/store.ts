@@ -1,12 +1,15 @@
 import { create } from "zustand";
 import { BASE_URL, getApiToken } from "@/config/env";
 import { toCamelCase } from "@/services/transforms";
-import type { ChatDetail, Item, Session } from "./types";
+import type { ChatDetail, Item, RunDetail, Session } from "./types";
 
-export interface Transcript {
+export interface Transcript<Detail = ChatDetail | RunDetail> {
   items: Item[];
-  detail: ChatDetail;
+  detail: Detail;
 }
+
+/** How a run's conversation is told apart from a chat's. */
+export const RUN = "run:";
 
 interface WorkState {
   /** `refused` when another server on this computer has the workspace open. */
@@ -14,16 +17,18 @@ interface WorkState {
   refusal: string;
   sessions: Session[];
   chats: Record<string, Transcript>;
+  /** Chats and runs the server says do not exist. */
+  gone: string[];
 }
 
 export type WorkMessage =
   | { type: "sessions"; sessions: Session[] }
   | { type: "session"; session: Session }
   | { type: "gone"; session: string }
-  | { type: "items"; session: string; items: Item[]; detail: ChatDetail }
+  | { type: "items"; session: string; items: Item[]; detail: ChatDetail | RunDetail }
   | { type: "item"; session: string; item: Item }
   | { type: "append"; session: string; item: string; text: string }
-  | { type: "detail"; session: string; detail: ChatDetail }
+  | { type: "detail"; session: string; detail: ChatDetail | RunDetail }
   | { type: "refused"; message: string };
 
 /** Apply one server message. Only what changed gets a new identity, so the rest does not redraw. */
@@ -40,7 +45,10 @@ export function apply(state: WorkState, message: WorkMessage): WorkState {
     }
     case "gone": {
       const { [message.session]: _, ...chats } = state.chats;
-      return { ...state, chats, sessions: state.sessions.filter((s) => s.id !== message.session) };
+      return {
+        ...state, chats, sessions: state.sessions.filter((s) => s.id !== message.session),
+        gone: [...state.gone, message.session],
+      };
     }
     case "refused":
       return { ...state, link: "refused", refusal: message.message };
@@ -48,6 +56,7 @@ export function apply(state: WorkState, message: WorkMessage): WorkState {
       return {
         ...state,
         chats: { ...state.chats, [message.session]: { items: message.items, detail: message.detail } },
+        gone: state.gone.filter((id) => id !== message.session),
       };
     default: {
       const chat = state.chats[message.session];
@@ -82,6 +91,7 @@ export const useWork = create<WorkState>(() => ({
   refusal: "",
   sessions: [],
   chats: {},
+  gone: [],
 }));
 
 export function socketUrl(path: string): string {
@@ -139,7 +149,7 @@ export function connect(): () => void {
   };
 }
 
-/** Follow one chat's transcript while something shows it. */
+/** Follow one chat's or run's transcript while something shows it. */
 export function watch(id: string): () => void {
   watched.set(id, (watched.get(id) ?? 0) + 1);
   if (watched.get(id) === 1) tell("watch", id);

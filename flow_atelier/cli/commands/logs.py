@@ -322,8 +322,10 @@ def _stream_logs(
                         raise KeyboardInterrupt
             else:
                 for record in steps:
-                    # A shell task's entry prints these lines when it ends.
-                    if record.step.kind not in (StepKind.stdout, StepKind.stderr):
+                    # The task's entry prints these when it ends.
+                    if record.step.kind not in (
+                        StepKind.stdout, StepKind.stderr, StepKind.message,
+                    ):
                         console.print(_render_step(record.step, task=record.task))
                 for entry in fresh_entries:
                     _render_log_entry(entry, show, console)

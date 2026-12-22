@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { FileText, Folder, FolderGit2, SquareTerminal, Workflow } from "lucide-react";
+import { FileText, Folder, FolderGit2, MessageSquare, SquareTerminal, Workflow } from "lucide-react";
 import { DialogOverlay, DialogPortal } from "@/components/ui/dialog";
-import { open, openFile, showSession } from "./actions";
-import { loadWorkflows, useData, useFiles } from "./data";
+import { openFile, openWorkflow, showSession } from "./actions";
+import { api } from "./api";
+import { useData, useFiles, useWorkflows } from "./data";
 import { best } from "./fuzzy";
 import { useLayout } from "./layout";
 import { useWork } from "./store";
@@ -50,8 +51,7 @@ function Search({ mode, commands, space, onClose }: {
   const sessions = useWork((s) => s.sessions);
   const spaces = useData((s) => s.spaces);
   const files = useFiles(space ?? "")?.files;
-  const workflows = useData((s) => s.workflows[space ?? ""]);
-  useEffect(() => { if (space) loadWorkflows(space).catch(() => {}); }, [space]);
+  const workflows = useWorkflows(space ?? "");
 
   const others = useMemo((): Command[] => {
     if (mode === "files") return [];
@@ -62,9 +62,9 @@ function Search({ mode, commands, space, onClose }: {
         icon: <StateIcon state={session.state} terminal={session.kind === "terminal"} />, run: () => showSession(session),
       })),
       ...commands,
-      ...(workflows ?? []).map((name): Command => ({
-        id: `workflow ${name}`, name: `Run ${name}`, hint: "Workflow", icon: <Workflow />,
-        run: () => open(space!, { kind: "workflow", ref: name }),
+      ...(workflows ?? []).filter((w) => !w.error).map(({ name, description }): Command => ({
+        id: `workflow ${name}`, name: `Run ${name}`, hint: description, icon: <Workflow />,
+        run: () => void openWorkflow(space!, name),
       })),
       ...(spaces ?? []).flatMap((s): Command[] => [
         { id: s.path, name: s.name, hint: "Folder", icon: <Folder />, run: () => setSpace(s.path) },
@@ -73,14 +73,31 @@ function Search({ mode, commands, space, onClose }: {
     ];
   }, [mode, sessions, commands, workflows, spaces, space]);
 
+  // What was said in chats is on the server only.
+  const [said, setSaid] = useState<{ session: string; text: string }[]>([]);
+  const words = mode === "all" ? query.trim() : "";
+  useEffect(() => {
+    if (words.length < 3) return setSaid([]);
+    let active = true;
+    const timer = setTimeout(() => {
+      api.searchChats(words).then((read) => active && setSaid(read), () => active && setSaid([]));
+    }, 200);
+    return () => { active = false; clearTimeout(timer); };
+  }, [words]);
+
   const found = useMemo((): Command[] => {
     const asFile = (path: string): Command => ({
       id: `file ${path}`, name: fileName(path), hint: folderOf(path), icon: <FileText />, run: () => openFile(space!, path),
     });
     if (mode === "files") return best(files ?? [], query, (path) => path, 50).map(asFile);
     const named = best(others, query, (c) => c.name, 40);
-    return query.trim().length > 1 ? [...named, ...best(files ?? [], query, (path) => path, 15).map(asFile)] : named;
-  }, [mode, others, files, query, space]);
+    const chats = said.flatMap(({ session: id, text }): Command[] => {
+      const session = sessions.find((s) => s.id === id);
+      return !session || named.some((c) => c.id === id) ? []
+        : [{ id: `said ${id}`, name: session.title, hint: text, icon: <MessageSquare />, run: () => showSession(session) }];
+    });
+    return query.trim().length > 1 ? [...named, ...chats, ...best(files ?? [], query, (path) => path, 15).map(asFile)] : named;
+  }, [mode, others, files, query, space, said, sessions]);
   useEffect(() => setPicked(0), [query]);
 
   const run = (command?: Command) => {

@@ -1,20 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { useDrafts } from "@/features/work/actions";
+import { setUp, useDrafts } from "@/features/work/actions";
 import { ChangesPanel } from "@/features/work/ChangesPanel";
 import { ChatPane } from "@/features/work/ChatPane";
+import { CommandMenu } from "@/features/work/Commands";
 import { useData } from "@/features/work/data";
 import { panes, useLayout } from "@/features/work/layout";
 import { RunPane } from "@/features/work/RunPane";
 import { useWork } from "@/features/work/store";
-import type { ChatDetail, Item } from "@/features/work/types";
+import type { ChatDetail, Item, RunDetail, StepItem } from "@/features/work/types";
 import { WorkflowPane } from "@/features/work/WorkflowPane";
-import type { RunFeedHandlers } from "@/services/api/runs";
-import type { RunView } from "@/types/run";
 
 const calls = vi.hoisted(() => ({ list: [] as unknown[][] }));
-let feed: RunFeedHandlers;
 
 vi.mock("@/features/work/api", () => {
   const answers: Record<string, unknown> = {
@@ -28,9 +26,28 @@ vi.mock("@/features/work/api", () => {
     },
     commit: { commit: "abcdef123", pushed: null, pushError: null },
     discard: { snapshot: "s", paths: ["old.py", "new.py"] },
-    runInputs: [],
-    launchedWith: { inputs: { to_whom: "Ann" } },
-    workflows: [{ name: "note", description: "", inputs: { to_whom: "Who gets it" }, tasks: [] }],
+    writeCommitMessage: { message: "Rename the module" },
+    branches: { branches: ["main", "work"], remote: ["theirs"], base: "main" },
+    commits: [{ id: "c0ffee1234", parent: "p", author: "Ann", at: 0, subject: "Count to three", pushed: false }],
+    commitFiles: { before: "p", after: "c0ffee1234", files: [] },
+    cutChat: { text: "go", images: [], attached: [] },
+    copyChat: { id: "n", kind: "agent", space: "/demo", state: "idle", title: "New chat (copy)" },
+    attach: { id: "f1", name: "brief.pdf" },
+    editors: [{ id: "code", name: "VS Code" }],
+    newTerminal: { id: "t", kind: "terminal", space: "/demo", state: "idle", title: "Terminal" },
+    renameTerminal: { id: "t", kind: "terminal", space: "/demo", state: "idle", title: "Test" },
+    chatAboutRun: { id: "n", kind: "agent", space: "/demo", state: "idle", title: "note" },
+    reviewWorkflow: { effects: ["note.write · Shell"], digest: "d1", file: "/demo/.atelier/conduits/note/conduit.yaml" },
+    workflows: [
+      {
+        name: "note", source: "project", description: "Write a note", main: "text", error: null, steps: [],
+        inputs: [
+          { name: "text", about: "What to say", default: null }, { name: "to_whom", about: "Who gets it", default: null },
+          { name: "tone", about: "How it sounds", default: "plain" },
+        ],
+      },
+      { name: "bad", source: "project", error: "tasks: not a list" },
+    ],
   };
   return {
     reason: (error: unknown) => String(error),
@@ -42,21 +59,6 @@ vi.mock("@/features/work/api", () => {
     }),
   };
 });
-vi.mock("@/services/api/flows", () => ({ getFlows: () => Promise.resolve([]) }));
-vi.mock("@/features/dashboard/components/launch-preview", () => ({
-  useLaunchPreview: () => ({ ready: true, panel: null, data: undefined }),
-}));
-vi.mock("@/services/api/runs", () => ({
-  fetchRunSummary: (flowId: string) => Promise.resolve({
-    flowId, status: "failed", failures: [{ task: "check", excerpt: "it broke" }], results: [], unavailable: [],
-    nextSteps: [{ acts: true, copyText: `atelier run --resume ${flowId}` }],
-  }),
-  openRunFeed: (_: string, handlers: RunFeedHandlers) => {
-    feed = handlers;
-    return { watch: () => {}, close: () => {} };
-  },
-}));
-
 const called = (name: string) => calls.list.filter((c) => c[0] === name);
 
 beforeEach(() => {
@@ -64,10 +66,10 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   Element.prototype.scrollIntoView = () => {};
-  useWork.setState({ link: "open", sessions: [], chats: {} });
+  useWork.setState({ link: "open", sessions: [], chats: {}, gone: [] });
   useDrafts.setState({ drafts: {} });
   useLayout.setState({ space: "/demo", desks: {} });
-  useData.setState({ spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], files: {} });
+  useData.setState({ spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], files: {}, workflows: {} });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -81,7 +83,7 @@ describe("a chat", () => {
     const chat = { ...detail, ...over };
     useWork.setState({ sessions: [chat], chats: { c: { items, detail: chat } } });
     render(<ChatPane id="c" space="/demo" pane="p" focused visible />);
-    return screen.getByLabelText<HTMLTextAreaElement>("Message to the agent");
+    return screen.getByLabelText<HTMLTextAreaElement>(/^Message to/);
   };
   const type = (box: HTMLTextAreaElement, text: string) =>
     fireEvent.change(box, { target: { value: text, selectionStart: text.length } });
@@ -159,6 +161,144 @@ describe("a chat", () => {
     open([user, notice, { ...user, id: "u2" }]);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
+
+  it("brings back sent messages with the arrow keys, and never over what is being written", () => {
+    const user = (id: string, text: string): Item => ({ id, at: 0, kind: "user", text, files: [], images: [] });
+    const box = open([user("1", "first"), user("2", "second")]);
+    const press = (key: string) => fireEvent.keyDown(box, { key });
+    press("ArrowUp");
+    expect(box.value).toBe("second");
+    press("ArrowUp");
+    press("ArrowUp");
+    expect(box.value).toBe("first");
+    press("ArrowDown");
+    press("ArrowDown");
+    expect(box.value).toBe("");
+    type(box, "new words");
+    press("ArrowUp");
+    expect(box.value).toBe("new words");
+  });
+
+  const spoken: Item[] = [
+    { id: "u", at: 0, kind: "user", text: "first", files: [], images: [] },
+    { id: "e", at: 0, kind: "turn_end", reason: "end_turn", files: [], seconds: 1, before: null, after: null },
+    { id: "u2", at: 0, kind: "user", text: "second", files: [], images: [], snapshot: "s" },
+  ];
+
+  it("takes a message back to write it again, with or without the files", async () => {
+    const box = open(spoken);
+    fireEvent.click(screen.getAllByRole("button", { name: "Write this message again" })[1]);
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Write here" }));
+    await waitFor(() => expect(called("cutChat")).toEqual([["cutChat", "c", "u2", true]]));
+    await waitFor(() => expect(box.value).toBe("second"));
+  });
+
+  it("writes a message again in a copy that ends before it", async () => {
+    open(spoken);
+    fireEvent.click(screen.getAllByRole("button", { name: "Write this message again" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Write in a copy" }));
+    await waitFor(() => expect(called("copyChat")).toEqual([["copyChat", "c", "e"]]));
+    await waitFor(() => expect(useDrafts.getState().drafts.n.text).toBe("second"));
+    expect(called("cutChat")).toEqual([]);
+  });
+
+  it("does not take a message back while the agent works", () => {
+    open(spoken, { state: "working" });
+    for (const button of screen.getAllByRole<HTMLButtonElement>("button", { name: "Write this message again" })) {
+      expect(button.disabled).toBe(true);
+    }
+  });
+
+  it("sends a file from the computer, and a picture as a file when the agent cannot see", async () => {
+    const box = open([]);
+    const files = [new File(["x"], "brief.pdf", { type: "application/pdf" }), new File(["x"], "shot.png", { type: "image/png" })];
+    fireEvent.paste(box, { clipboardData: { files, getData: () => "" } });
+    // Nothing is sent before the files are there.
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
+    await waitFor(() => expect(called("attach").map(([, file]) => (file as File).name)).toEqual(["brief.pdf", "shot.png"]));
+    await waitFor(() => expect(screen.getAllByText("brief.pdf")).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(called("sendMessage")[0]).toMatchObject(["sendMessage", "c", {
+      text: "", attached: [{ id: "f1", name: "brief.pdf" }, { id: "f1", name: "brief.pdf" }],
+    }, false]));
+    await waitFor(() => expect(useDrafts.getState().drafts).toEqual({}));
+  });
+
+  it("hands the chat to a workflow chosen with a slash", async () => {
+    const box = open([]);
+    await waitFor(() => expect(useData.getState().workflows["/demo"]).toBeDefined());
+    type(box, "/no");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["/noteWorkflow. Write a note"]);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(box.value).toBe("");
+    expect(called("changeChat")).toEqual([["changeChat", "c", { harness: "workflow:note" }]]);
+  });
+
+  it("lists only the workflows that fit what is typed", async () => {
+    const box = open([]);
+    await waitFor(() => expect(useData.getState().workflows["/demo"]).toBeDefined());
+    const [note] = useData.getState().workflows["/demo"]!;
+    useData.setState({ workflows: { "/demo": ["build", "note", "ship"].map((name) => ({ ...note!, name })) } });
+    type(box, "/");
+    expect(screen.getAllByRole("option")).toHaveLength(4);
+    type(box, "/ship");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["/shipWorkflow. Write a note"]);
+  });
+
+  it("runs a workflow with the message and its other inputs, once all are there", async () => {
+    const box = open([], { harness: "workflow:note" });
+    const run = () => screen.getByRole<HTMLButtonElement>("button", { name: "Run note" });
+    const to = await screen.findByLabelText<HTMLTextAreaElement>("to_whom");
+    await screen.findByText("note.write · Shell");
+    type(box, "Hello");
+    expect(run().disabled).toBe(true);
+    fireEvent.change(to, { target: { value: "Ann" } });
+    expect(screen.queryByLabelText("tone")).toBeNull();
+    fireEvent.click(run());
+    await waitFor(() => expect(called("sendMessage")).toEqual([
+      ["sendMessage", "c", { text: "Hello", inputs: { to_whom: "Ann" }, digest: "d1" }, false],
+    ]));
+    // The next run most likely goes to the same person.
+    await waitFor(() => expect(box.value).toBe(""));
+    expect(to.value).toBe("Ann");
+  });
+
+  it("offers a way on after a run that failed", async () => {
+    open([
+      { id: "u", at: 0, kind: "user", text: "Hello", files: [], images: [], to: "workflow:note" },
+      { id: "r", at: 0, kind: "run", flow: "f", name: "note", status: "failed", text: "it broke" },
+    ], { harness: "workflow:note", state: "failed" });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(called("continueRun")).toEqual([["continueRun", "c"]]));
+    fireEvent.click(screen.getByRole("button", { name: "Fix with an agent" }));
+    await waitFor(() => expect(called("changeChat")).toEqual([["changeChat", "c", { harness: "codex" }]]));
+    expect(useDrafts.getState().drafts.c.text).toContain("fix it");
+  });
+
+  it("answers what a run asks from the chat", async () => {
+    const asked: Item = {
+      id: "q", at: 0, kind: "request", step: "s",
+      request: { requestId: "q", flowId: "f", task: "approve", kind: "form", prompt: "Ship it?", fields: [{ name: "ok" }], askedAt: "", approval: true },
+    };
+    const run: RunDetail = {
+      id: "run:f", kind: "run", space: "/demo", state: "blocked", flow: "f", title: "note", workflow: "note", status: "running",
+      startedAt: 0, finishedAt: null, parent: null, inputs: {}, here: true,
+    };
+    const chat = { ...detail, harness: "workflow:note", state: "blocked" as const };
+    useWork.setState({ sessions: [chat], chats: {
+      c: { detail: chat, items: [
+        { id: "u", at: 0, kind: "user", text: "Hello", files: [], images: [] },
+        { id: "r", at: 0, kind: "run", flow: "f", name: "note", status: "running", text: "" },
+      ] },
+      "run:f": { detail: run, items: [asked] },
+    } });
+    render(<ChatPane id="c" space="/demo" pane="p" focused visible />);
+    const card = screen.getByRole("form", { name: "approve needs you" });
+    expect(document.activeElement).toBe(card);
+    fireEvent.keyDown(card, { key: "1" });
+    await waitFor(() => expect(called("answerRun")).toEqual([["answerRun", "f", "q", { answers: { ok: "yes" } }]]));
+  });
 });
 
 describe("the changes", () => {
@@ -178,41 +318,151 @@ describe("the changes", () => {
   });
 });
 
-describe("a workflow run", () => {
-  const view = (over: Partial<RunView>): RunView => ({
-    flowId: "20261221_ab12cd34_note", conduitName: "note", status: "running", startedAt: "2026-12-21T10:00:00Z",
-    currentTasks: [], tasks: [], ...over,
-  } as RunView);
-  const show = async (over: Partial<RunView>) => {
-    render(<MemoryRouter><RunPane flowId="20261221_ab12cd34_note" space="/demo" visible /></MemoryRouter>);
-    await act(async () => feed.onFlow(view(over)));
-  };
-  const buttons = () => screen.getAllByRole("button").map((b) => b.textContent?.trim()).filter((n) => /Stop|Fix|Continue|Run again/.test(n!));
-
-  it("can be stopped while it runs", async () => {
-    await show({ currentTasks: ["check"] });
-    expect(buttons()).toEqual(["Stop"]);
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(called("stopRun")).toHaveLength(1));
+describe("branches and commits", () => {
+  it("lets the agent write the commit message, once there is none", async () => {
+    render(<ChangesPanel space="/demo" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Let the agent write the message" }));
+    const box = screen.getByLabelText<HTMLTextAreaElement>("Commit message");
+    await waitFor(() => expect(box.value).toBe("Rename the module"));
+    expect(called("writeCommitMessage")).toEqual([["writeCommitMessage", "/demo", ".", ["old.py", "new.py"], "codex", []]]);
+    expect(screen.queryByRole("button", { name: "Let the agent write the message" })).toBeNull();
+    expect(called("commit")).toEqual([]);
   });
 
-  it("is not a failure to fix when a person stopped it", async () => {
-    await show({ status: "stopped", finishedAt: "2026-12-21T10:01:00Z" });
-    expect(buttons()).toEqual(["Run again"]);
-    fireEvent.click(screen.getByRole("button", { name: "Run again" }));
-    const [tab] = useLayout.getState().desks["/demo"].tabs;
-    expect(panes(tab.root)[0].view).toEqual({ kind: "workflow", ref: "note", again: "20261221_ab12cd34_note" });
+  it("moves to another branch, or to a new one", async () => {
+    render(<ChangesPanel space="/demo" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Branch: main" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^theirs/ }));
+    await waitFor(() => expect(called("switchBranch")).toEqual([["switchBranch", "/demo", ".", "theirs", false]]));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Branch: main" }).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Branch: main" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^New branch/ }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "fix/login" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(called("switchBranch")[1]).toEqual(["switchBranch", "/demo", ".", "fix/login", true]));
+  });
+
+  it("shows what an earlier commit changed", async () => {
+    render(<ChangesPanel space="/demo" />);
+    fireEvent.click(await screen.findByRole("tab", { name: "History" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Count to three.*Not pushed/ }));
+    await waitFor(() => expect(panes(useLayout.getState().desks["/demo"].tabs[0].root)[0].view).toMatchObject({
+      kind: "changes", ref: "commit:c0ffee1234", turn: { repo: ".", before: "p", after: "c0ffee1234", title: "Count to three" },
+    }));
+  });
+});
+
+describe("a folder's commands", () => {
+  const test = { name: "Test", command: "npm test", setup: true };
+  const spaces = [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [], actions: [test] }];
+
+  it("run in a terminal with their name, in place of the last run", async () => {
+    const old = { id: "old", kind: "terminal" as const, space: "/demo", state: "idle" as const, title: "Test" };
+    useData.setState({ spaces });
+    useWork.setState({ sessions: [old, { ...old, id: "busy", state: "working" }] });
+    render(<CommandMenu space="/demo" />);
+    fireEvent.click(screen.getByRole("button", { name: "Run a command" }));
+    fireEvent.click(await screen.findByRole("button", { name: /npm test/ }));
+    await waitFor(() => expect(called("newTerminal")).toEqual([["newTerminal", "/demo", "npm test"]]));
+    await waitFor(() => expect(called("closeTerminal")).toEqual([["closeTerminal", "old"]]));
+    expect(called("renameTerminal")).toEqual([["renameTerminal", "t", "Test"]]);
+  });
+
+  it("get a new worktree ready", async () => {
+    useData.setState({ spaces: [{ ...spaces[0], actions: [test, { ...test, name: "Serve", setup: false }] }] });
+    await setUp("/demo", "/tree");
+    expect(called("newTerminal")).toEqual([["newTerminal", "/tree", "npm test"]]);
+  });
+
+  it("are saved without the empty lines", async () => {
+    useData.setState({ spaces: [{ ...spaces[0], actions: [] }] });
+    render(<CommandMenu space="/demo" />);
+    fireEvent.click(screen.getByRole("button", { name: "Run a command" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add a command/ }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Lint " } });
+    fireEvent.change(screen.getByLabelText("Command"), { target: { value: "ruff check" } });
+    fireEvent.click(screen.getByRole("button", { name: "Another command" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(called("saveActions")).toEqual([
+      ["saveActions", "/demo", [{ name: "Lint", command: "ruff check", setup: false }]],
+    ]));
+  });
+});
+
+describe("a workflow run", () => {
+  const flowId = "20261221_ab12cd34_note";
+  const detail: RunDetail = {
+    id: `run:${flowId}`, kind: "run", space: "/demo", state: "working", flow: flowId, title: "note", workflow: "note",
+    status: "running", startedAt: 1, finishedAt: null, parent: null, inputs: { text: "Hello", to_whom: "Ann" }, here: true,
+  };
+  const step = (name: string, over: Partial<StepItem>): StepItem => ({
+    id: name, at: 1, kind: "step", name, tool: "tool:bash", about: "", round: 1, of: 1, state: "completed", flow: flowId,
+    seconds: 2, prompt: null, reason: null, ...over,
+  });
+  const show = (over: Partial<RunDetail>, items: Item[] = []) => {
+    useWork.setState({ chats: { [detail.id]: { items, detail: { ...detail, ...over } } } });
+    render(<MemoryRouter><RunPane flowId={flowId} space="/demo" focused visible /></MemoryRouter>);
+  };
+  const buttons = () => screen.getAllByRole("button").map((b) => b.textContent?.trim()).filter((n) => /Stop|Fix|Ask|Continue|Run again/.test(n!));
+
+  it("can be stopped while it runs here, and only here", async () => {
+    show({});
+    expect(buttons()).toEqual(["Stop"]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(called("stopRun")).toEqual([["stopRun", flowId]]));
+    cleanup();
+    show({ here: false });
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("is not a failure to fix when a person stopped it", () => {
+    show({ status: "stopped" });
+    expect(buttons()).toEqual(["Ask an agent about it", "Run again"]);
   });
 
   it("goes on after a failure without leaving the page", async () => {
-    await show({ status: "failed", finishedAt: "2026-12-21T10:01:00Z" });
-    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-    await waitFor(() => expect(called("resumeRun")).toEqual([["resumeRun", "20261221_ab12cd34_note"]]));
+    show({ status: "failed" });
     expect(buttons()).toEqual(["Fix with an agent", "Continue", "Run again"]);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(called("resumeRun")).toEqual([["resumeRun", flowId]]));
   });
 
-  it("starts again from the same inputs", async () => {
-    render(<MemoryRouter><WorkflowPane space="/demo" pane="p" name="note" again="20261221_ab12cd34_note" /></MemoryRouter>);
-    expect((await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /to_whom/ })).value).toBe("Ann");
+  it("runs again as a chat with the same inputs", async () => {
+    useData.setState({ workflows: { "/demo": [{ name: "note", source: "project", error: null, main: "text", inputs: [], steps: [] }] } });
+    show({ status: "completed" });
+    fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+    await waitFor(() => expect(called("chatAboutRun")[0]).toMatchObject(["chatAboutRun", flowId, { harness: "workflow:note" }]));
+    await waitFor(() => expect(useDrafts.getState().drafts.n).toEqual({ text: "Hello", images: [], inputs: { to_whom: "Ann" } }));
+    expect(panes(useLayout.getState().desks["/demo"].tabs[0].root)[0].view).toEqual({ kind: "chat", ref: "n" });
+  });
+
+  it("opens the step that works or failed, and shows the result last", () => {
+    const ran = (id: string, at: string, text: string): Item => ({ id, at: 1, kind: "tool", step: at, title: at, tool: "execute", status: "completed", text });
+    show({ status: "failed" }, [
+      step("build", {}), ran("b", "build", "built it"),
+      step("check", { state: "failed" }), ran("c", "check", "3 tests failed"),
+      step("ship", { at: 0, state: "cancelled", seconds: null }),
+    ]);
+    const rows = screen.getAllByRole("listitem").map((row) => row.querySelector("button")!);
+    expect(rows.map((row) => row.getAttribute("aria-expanded"))).toEqual(["false", "true", null]);
+    expect(rows[0].textContent).toContain("built it");
+    screen.getByText("3 tests failed");
+    fireEvent.click(rows[0]);
+    expect(rows[0].getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("says so when its record is gone", () => {
+    useWork.setState({ gone: [detail.id] });
+    render(<RunPane flowId={flowId} space="/demo" focused visible />);
+    screen.getByText("This run cannot be read. Its record is gone or damaged.");
+  });
+});
+
+describe("the workflows", () => {
+  it("open as a chat, and a broken one says why it cannot", async () => {
+    render(<MemoryRouter><WorkflowPane space="/demo" pane="p" /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /^note/ }));
+    await waitFor(() => expect(called("newChat")[0]).toMatchObject(["newChat", { space: "/demo", harness: "workflow:note" }]));
+    screen.getByText("tasks: not a list");
   });
 });

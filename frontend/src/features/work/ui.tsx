@@ -66,7 +66,7 @@ export interface MenuItem {
 
 /** A button that opens a list of choices. Long lists get a filter box. */
 export function Menu({
-  items, children, label, align = "start", side, heading, className,
+  items, children, label, align = "start", side, heading, className, onOpen,
 }: {
   items: (MenuItem | null)[];
   /** The button that opens it. */
@@ -76,6 +76,7 @@ export function Menu({
   side?: "top" | "bottom";
   heading?: string;
   className?: string;
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -95,7 +96,7 @@ export function Menu({
   }
 
   return (
-    <Popover open={open} onOpenChange={(next) => { setOpen(next); setQuery(""); }}>
+    <Popover open={open} onOpenChange={(next) => { setOpen(next); setQuery(""); if (next) onOpen?.(); }}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent
         align={align}
@@ -223,6 +224,17 @@ export function ago(seconds: number): string {
   if (passed < 3600) return `${Math.floor(passed / 60)}m`;
   if (passed < 86400) return `${Math.floor(passed / 3600)}h`;
   return `${Math.floor(passed / 86400)}d`;
+}
+
+/** How long something has gone on, so a quiet one does not look stuck. */
+export function Clock({ since, label = "" }: { since?: number | null; label?: string }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor(now / 1000 - (since ?? now / 1000)));
+  return <span className="tabular-nums">{label}{seconds > 2 && ` ${took(seconds)}`}</span>;
 }
 
 export function took(seconds: number): string {

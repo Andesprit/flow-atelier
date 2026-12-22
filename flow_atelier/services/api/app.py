@@ -238,10 +238,10 @@ class FastApiServer(ApiServerBase):
         app.state.local_history = set(allowed_hosts).issubset(LOOPBACK_HOSTS)
         app.state.chats = {}
         app.state.run_inputs = RunInputs()
-        app.state.server_runs = ServerRuns()
+        app.state.server_runs = ServerRuns(atelier, app.state.run_inputs)
         app.state.live_runs = WebSocketBroker(app.state.run_inputs)
         app.state.atelier = atelier
-        app.state.workspace = Workspace(atelier)
+        app.state.workspace = Workspace(atelier, app.state.server_runs)
         app.state.api_token = api_token or ""
         app.state.session_key = secrets.token_hex(32).encode()
 

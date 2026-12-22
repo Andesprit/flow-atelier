@@ -8,19 +8,29 @@ server.
 ## Folders and worktrees
 
 The sidebar lists folders. The project you started the server in is there from
-the start; the folder button at the top adds others. Under each folder are its
-chats, terminals and recent runs, with a mark for the ones that need you.
+the start. The folder button at the top adds others, or clones a repository.
+Under each folder are its chats, terminals and workflow runs, with a mark for
+the ones that need you.
 
 A new chat can work in the folder itself or in a new worktree: a second copy of
 the files on its own branch, so two agents do not get in each other's way.
 Worktrees are made under `~/.atelier/worktrees`. Removing one keeps its branch.
 One with changes that are not committed is not removed.
 
+The play button keeps the commands you run often in a folder, such as the tests
+or a local server, and runs them in a terminal. A command can also run by itself
+in each new worktree, to install what the project needs. They are saved in
+`~/.atelier/workspace.json`, not in the project, so a repository from somebody
+else cannot bring its own. The button beside it opens the folder, or the file on
+show, in VS Code, Cursor, Zed or another program on the server's computer.
+
 ## Chats
 
-Write a message and press Enter. `@` adds a file, `/` lists the agent's own
-commands, and pictures can be pasted. Under the message, choose the agent, its
-model, and what it may do:
+Write a message and press Enter. `@` adds a file of the folder, and `/` lists
+the agent's own commands and the folder's workflows. Pictures and other files,
+up to 50 MB each, can be pasted, dropped or chosen with the paper clip. The
+up arrow brings back the last message you sent. Under the message, choose who
+answers, its model, and what it may do:
 
 | Level | What the agent may do |
 | --- | --- |
@@ -38,6 +48,12 @@ list of them: **Review** shows the diff, **Undo** puts the files back as they
 were before that turn, later changes included, after asking you. The line that
 says so has an **Undo** of its own. This needs a git repository, and files that
 git ignores are never touched.
+
+The pencil under a message takes it back, with everything after it, to write it
+again. The files can go back too, or the new message can go in a copy of the
+chat. The button at the end of a turn copies the chat up to there. An agent
+starts a new session after both, and is told what was said before: in a long
+chat, only the last part.
 
 Chats and terminals belong to the server, so closing the page leaves them
 working. Chats are saved in `~/.atelier/chats` and continue after the server
@@ -64,18 +80,37 @@ In a terminal, `Ctrl` without `Shift` belongs to the program that runs there.
 
 ## Changes
 
-The changes panel lists what is not committed, or everything the branch adds.
-Choose files, write a message, commit and push. Opening a pull request uses the
+The changes panel lists what is not committed, everything the branch adds, or
+the branch's earlier commits. Choose files, write a message or let the agent
+write it, commit and push. The name of the branch at the bottom opens the list
+of branches: go to another one, start a new one, or look for new commits on the
+server. **Pull** brings those in when nothing has to be merged. A folder does
+not change its branch while an agent works in it. Opening a pull request uses the
 GitHub command line tool, `gh`. A comment on a line of a diff goes to the agent
 as your next message. Discarded changes can be brought back from the notice that
 follows.
 
 ## Workflows
 
-**Run a workflow** lists the folder's conduits, asks for their inputs and shows
-the run in a pane, where you answer its questions and approvals. **Stop** ends a
-run on purpose. After a failure, **Continue** keeps the steps that are done, and
-**Fix with an agent** opens a chat with the error in it.
+A workflow answers in a chat, as an agent does. Choose it where you choose the
+agent, or type `/` and its name. Your message fills in its main input, and the
+other inputs are fields above it. Before the first run, the page lists what the
+workflow may do. A workflow that changes after you read that does not run until
+you read it again.
+
+The chat shows each step as it happens: what a command prints, what an agent
+does, and the steps of a workflow inside a workflow. Questions and approvals
+appear above the message box. The result comes last. Send another message to run
+it again, or choose an agent to go on from the result: it is told what the
+workflow did.
+
+After a failure, **Continue** keeps the steps that are done, and **Fix with an
+agent** hands the chat to an agent.
+
+A run started from a terminal or a schedule is in the sidebar too, and reads the
+same way. It can be stopped or answered only where it was started. When it is
+over, **Run again** and **Ask an agent about it** open a chat that begins with
+it. The sidebar shows the last three runs you have read, and all that are new.
 
 ## Limits
 

@@ -1,7 +1,5 @@
 import { BASE_URL, fetchJson } from "@/services/client";
-import type { Conduit } from "@/types/conduit";
-import type { InputRequest } from "./runs";
-import type { Changes, Harness, Level, Scope, Session, Space } from "./types";
+import type { Attached, ChangedFile, Changes, CommitInfo, FolderAction, Harness, Level, Scope, Session, Space, WorkflowInfo } from "./types";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 
@@ -23,6 +21,18 @@ export interface Message {
   text: string;
   files?: string[];
   images?: { mime: string; data: string }[];
+  attached?: Attached[];
+  /** For a workflow: its other inputs, and what the person reviewed. */
+  inputs?: Record<string, string>;
+  digest?: string;
+}
+
+export interface NewChat {
+  space: string;
+  harness: string;
+  level: Level;
+  picked?: [string, string][];
+  message?: Message;
 }
 
 export interface FileText {
@@ -44,8 +54,15 @@ export const api = {
     send<{ path: string; branch: string }>("POST", "/work/worktrees", { space, ...options }),
   removeWorktree: (space: string, path: string, force: boolean) =>
     send<void>("DELETE", "/work/worktrees", undefined, { space, path, force }),
-  branches: (space: string) =>
-    get<{ branches: string[]; base: string | null }>("/work/branches", { space }),
+  branches: (space: string, repo = "") =>
+    get<{ branches: string[]; remote: string[]; base: string | null }>("/work/branches", { space, repo }),
+  clone: (address: string, folder: string) =>
+    send<{ path: string }>("POST", "/work/clone", { address, folder }),
+  saveActions: (space: string, actions: FolderAction[]) =>
+    send<void>("PUT", "/work/actions", { space, actions }),
+  editors: () => get<Editor[]>("/work/editors"),
+  openIn: (editor: string, space: string, path?: string, line?: number) =>
+    send<void>("POST", "/work/editors", { editor, space, path, line }),
 
   files: (space: string) => get<{ files: string[]; truncated: boolean }>("/work/files", { space }),
   file: (space: string, path: string) => get<FileText>("/work/file", { space, path }),
@@ -67,6 +84,16 @@ export const api = {
     send<{ commit: string; pushed: string | null; pushError: string | null }>(
       "POST", "/work/commit", { space, repo, message, paths, push },
     ),
+  writeCommitMessage: (space: string, repo: string, paths: string[], harness: string, picked: [string, string][]) =>
+    send<{ message: string }>("POST", "/work/commit-message", { space, repo, paths, harness, picked }),
+  commits: (space: string, repo: string, skip: number) =>
+    get<CommitInfo[]>("/work/commits", { space, repo, skip }),
+  commitFiles: (space: string, repo: string, id: string) =>
+    get<{ before: string; after: string; files: ChangedFile[] }>("/work/commit", { space, repo, id }),
+  switchBranch: (space: string, repo: string, branch: string, create: boolean) =>
+    send<void>("POST", "/work/switch", { space, repo, branch, create }),
+  fetch: (space: string, repo: string) => send<void>("POST", "/work/fetch", { space, repo }),
+  pull: (space: string, repo: string) => send<void>("POST", "/work/pull", { space, repo }),
   push: (space: string, repo: string) =>
     send<{ branch: string }>("POST", "/work/push", { space, repo }),
   discard: (space: string, repo: string, paths: string[]) =>
@@ -79,8 +106,7 @@ export const api = {
     send<{ url: string }>("POST", "/work/pull-request", { space, repo, title, body, draft }),
 
   agents: () => get<Harness[]>("/work/agents"),
-  newChat: (body: { space: string; harness: string; level: Level; picked?: [string, string][]; message?: Message }) =>
-    send<Session>("POST", "/work/chats", body),
+  newChat: (body: NewChat) => send<Session>("POST", "/work/chats", body),
   changeChat: (id: string, body: { title?: string; level?: Level; harness?: string; option?: string; value?: string; archived?: boolean }) =>
     send<Session>("PATCH", `/work/chats/${id}`, body),
   deleteChat: (id: string) => send<void>("DELETE", `/work/chats/${id}`),
@@ -96,26 +122,44 @@ export const api = {
     send<void>("POST", `/work/chats/${id}/asks/${ask}`, { option }),
   rewind: (id: string, message: string) =>
     send<{ paths: string[] }>("POST", `/work/chats/${id}/rewind/${message}`),
+  /** Take a message and all after it out of a chat, to write it again. */
+  cutChat: (id: string, message: string, files: boolean) =>
+    send<Message>("POST", `/work/chats/${id}/cut/${message}`, { files }),
+  /** Open a new chat with this conversation, up to one of its items. */
+  copyChat: (id: string, until?: string) => send<Session>("POST", `/work/chats/${id}/copy`, { until }),
+  searchChats: (q: string) => get<{ session: string; text: string }[]>("/work/chats/search", { q }),
+  attach: (file: File) => send<Attached>("POST", "/work/attachments", file, { name: file.name }),
+  continueRun: (id: string) => send<void>("POST", `/work/chats/${id}/continue`),
 
-  newTerminal: (space: string) => send<Session>("POST", "/work/terminals", { space }),
+  newTerminal: (space: string, command?: string) =>
+    send<Session>("POST", "/work/terminals", { space, command }),
   renameTerminal: (id: string, title: string) =>
     send<Session>("PATCH", `/work/terminals/${id}`, { title }),
   closeTerminal: (id: string) => send<void>("DELETE", `/work/terminals/${id}`),
 
-  workflows: (project: string) => get<Conduit[]>("/mobile/conduits", { project }),
-  startRun: (runPath: string, conduitName: string, inputs: Record<string, string>, launchDigest?: string) =>
-    send<{ flowId: string }>("POST", "/mobile/runs", {
-      runPath, conduitName, inputs, launchDigest, confirmedFolder: runPath, interactive: true,
-    }),
-  stopRun: (flowId: string) => send<void>("POST", `/mobile/runs/${encodeURIComponent(flowId)}/stop`),
-  resumeRun: (flowId: string) =>
-    send<{ flowId: string }>("POST", `/mobile/runs/${encodeURIComponent(flowId)}/resume`),
-  launchedWith: (flowId: string) =>
-    get<{ inputs: Record<string, string> }>(`/mobile/runs/${encodeURIComponent(flowId)}/launch`),
-  runInputs: (flowId: string) => get<InputRequest[]>("/mobile/inputs", { flow_id: flowId }),
+  workflows: (space: string) => get<WorkflowInfo[]>("/work/workflows", { space }),
+  reviewWorkflow: (space: string, name: string) =>
+    get<{ effects: string[]; digest: string; file: string }>(
+      `/work/workflows/${encodeURIComponent(name)}`, { space },
+    ),
+  /** Open a chat that begins with a run. */
+  chatAboutRun: (flow: string, body: NewChat) =>
+    send<Session>("POST", `/work/runs/${encodeURIComponent(flow)}/chat`, body),
+  changeRun: (flow: string, body: { title?: string; archived?: boolean }) =>
+    send<void>("PATCH", `/work/runs/${encodeURIComponent(flow)}`, body),
+  deleteRun: (flow: string) => send<void>("DELETE", `/work/runs/${encodeURIComponent(flow)}`),
+  stopRun: (flow: string) => send<void>("POST", `/mobile/runs/${encodeURIComponent(flow)}/stop`),
+  resumeRun: (flow: string) =>
+    send<{ flowId: string }>("POST", `/mobile/runs/${encodeURIComponent(flow)}/resume`),
   answerRun: (flowId: string, request: string, body: { answers?: Record<string, string>; answer?: string }) =>
     send<void>("POST", `/mobile/runs/${encodeURIComponent(flowId)}/inputs/${request}`, body),
 };
+
+/** A program on the computer that can open a folder. */
+export interface Editor {
+  id: string;
+  name: string;
+}
 
 export interface PullRequest {
   number: number;
@@ -133,6 +177,7 @@ export interface DiffQuery {
   scope?: Scope;
   before?: string | null;
   after?: string | null;
+  whitespace?: boolean;
 }
 
 export function reason(error: unknown): string {

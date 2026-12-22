@@ -48,16 +48,27 @@ class Spaces:
         self.home = home.resolve()
         self._known: set[Path] = set()
 
-    def _saved(self) -> list[str]:
+    def _read(self) -> dict[str, Any]:
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return []
-        return [p for p in saved.get("projects", []) if isinstance(p, str)]
+            return {}
+        return saved if isinstance(saved, dict) else {}
 
-    def _save(self, projects: list[str]) -> None:
+    def _saved(self) -> list[str]:
+        return [p for p in self._read().get("projects", []) if isinstance(p, str)]
+
+    def _save(self, **changed: Any) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        replace_private(self.path, json.dumps({"projects": projects}, indent=2).encode())
+        replace_private(self.path, json.dumps({**self._read(), **changed}, indent=2).encode())
+
+    def set_actions(self, project: str, actions: list[dict[str, Any]]) -> None:
+        """Save the commands a person runs often in a folder.
+
+        They are kept for this person, never in the folder: a repository from
+        somebody else must not bring commands that run here.
+        """
+        self._save(actions={**self._read().get("actions", {}), project: actions})
 
     def projects(self) -> list[Path]:
         """Return the listed folders that still exist, this server's own first."""
@@ -71,20 +82,23 @@ class Spaces:
             raise WorkspaceError("Choose an existing folder, written as a full path")
         path = path.resolve()
         if path not in self.projects():
-            self._save([*self._saved(), str(path)])
+            self._save(projects=[*self._saved(), str(path)])
         return path
 
     def remove(self, folder: str) -> None:
         """Stop listing a folder. Its files stay."""
         if Path(folder) == self.home:
             raise WorkspaceError("This is the folder the server was started in")
-        self._save([p for p in self._saved() if p != folder])
+        self._save(projects=[p for p in self._saved() if p != folder])
         self._known.clear()
 
     async def view(self) -> list[dict[str, Any]]:
         """Describe every folder and its worktrees."""
         projects = self.projects()
         found = await asyncio.gather(*(self._describe(p) for p in projects))
+        actions = self._read().get("actions", {})
+        for project in found:
+            project["actions"] = actions.get(project["path"], [])
         # A worktree the person also added on its own is listed once, under its project.
         nested = {w["path"] for p in found for w in p["worktrees"]}
         found = [p for p in found if p["path"] not in nested]
@@ -113,6 +127,16 @@ class Spaces:
                         for t in trees[1:]
                     ]
         return project
+
+    def forget(self) -> None:
+        """Read the folders' worktrees again the next time they are needed."""
+        self._known.clear()
+
+    async def known(self) -> set[str]:
+        """Return the paths of the listed folders and worktrees."""
+        if not self._known:
+            await self.view()
+        return {str(path) for path in self._known}
 
     async def resolve(self, space: str) -> Path:
         """Return the folder of a listed space.

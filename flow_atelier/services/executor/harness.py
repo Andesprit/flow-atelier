@@ -946,6 +946,8 @@ class _BufferingClient:
         self._pending_thinking: list[str] = []
         self._pending_thinking_len: int = 0
         self._pending_message: list[str] = []
+        # What the agent said that is not in ``steps.jsonl`` yet.
+        self._unsaved = ""
         # The message being streamed, and whether a tool ran since its last
         # chunk: either change starts a new paragraph in the output.
         self._message_id: str | None = None
@@ -992,16 +994,35 @@ class _BufferingClient:
         :param step: the step to record.
         """
         self.steps.append(step)
-        if self._on_step is not None:
-            try:
-                await self._on_step(step)
-            except Exception:  # noqa: BLE001
-                logger.debug("step persistence failed", exc_info=True)
+        await self._save_message()
+        await self._persist(step)
         if self._stream_steps or step.kind == StepKind.interaction:
             if hasattr(self._sink, "display_step"):
                 await self._sink.display_step(step)
             elif step.kind == StepKind.interaction:
                 await self._sink.display(f"\n{step.text}\n")
+
+    async def _persist(self, step: IntermediateStep) -> None:
+        if self._on_step is None:
+            return
+        try:
+            await self._on_step(step)
+        except Exception:  # noqa: BLE001
+            logger.debug("step persistence failed", exc_info=True)
+
+    async def _save_message(self, *, partial: bool = False) -> None:
+        """Save what the agent said so far, for whoever follows the run's files.
+
+        :param partial: more may come, so end at a space: a word cut in two
+            could be the done marker.
+        """
+        text = self._unsaved.replace(self._done_marker, "")
+        cut = max(text.rfind(" "), text.rfind("\n")) + 1 if partial else len(text)
+        if text[:cut].strip():
+            self._unsaved = text[cut:]
+            await self._persist(IntermediateStep(kind=StepKind.message, text=text[:cut]))
+        elif not partial:
+            self._unsaved = ""
 
     async def _flush_thinking(self) -> None:
         """Emit any buffered thought chunks as one merged ``thinking`` step.
@@ -1080,6 +1101,7 @@ class _BufferingClient:
             await self._record(step)
         await self._flush_thinking()
         await self._flush_message()
+        await self._save_message()
         if self._held_text:
             text, self._held_text = self._held_text, ""
             await self._sink.display(text)
@@ -1203,6 +1225,9 @@ class _BufferingClient:
                     text = "\n\n" + text
                 self._message_id, self._tool_since_text = message_id, False
                 self.buffer.append(text)
+                self._unsaved += text
+                if len(self._unsaved) >= THINKING_FLUSH_CHARS:
+                    await self._save_message(partial=True)
                 if self._stream_messages:
                     await self._stream_text(text)
                 elif self._stream_steps:
@@ -2363,6 +2388,9 @@ class AcpHarnessExecutor(ExecutorBase):
             try:
                 if client.router is None:
                     user_reply = await self.sink.request_input(turn_text)
+                    await client._persist(IntermediateStep(
+                        kind=StepKind.interaction, text=f"Your answer: {user_reply}",
+                    ))
                 else:
                     user_reply = await client.router.resolve("question", turn_text)
             except (EOFError, KeyboardInterrupt) as exc:

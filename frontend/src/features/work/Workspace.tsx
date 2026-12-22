@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AppWindow, BellRing, Columns2, Files, GitCompare, MessageSquarePlus, PanelLeft, Plus, Rows2, Search,
-  SquareTerminal, Workflow, X,
+  AppWindow, BellRing, Columns2, Files, GitCompare, MessageSquarePlus, PanelLeft, Play, Plus, Rows2, Search,
+  SquareArrowOutUpRight, SquareTerminal, Workflow, X,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { cn } from "@/lib/cn";
-import { open, openChat, openTerminal } from "./actions";
+import { act, open, openChat, openTerminal, runAction } from "./actions";
+import { api } from "./api";
 import { nextWaiting, useAttention } from "./attention";
 import { ChangesPanel } from "./ChangesPanel";
-import { filesChanged, loadRuns, loadSpaces, loadWorkflows, placeOf, useData, usePoll } from "./data";
+import { CommandMenu, OpenIn, useEditors, useFolder } from "./Commands";
+import { filesChanged, loadSpaces, placeOf, useData, usePoll } from "./data";
 import { AddFolder } from "./dialogs";
 import { FilesPanel, SearchPanel } from "./FilesPanel";
 import {
@@ -40,11 +42,10 @@ export default function Workspace() {
 
   useEffect(connect, []);
   usePoll(useCallback(() => void loadSpaces(), []), 15_000);
-  usePoll(useCallback(() => void loadRuns(), []), 4000);
   useAttention();
 
-  // A turn that ends has probably changed files.
-  const working = useWork((s) => s.sessions.filter((x) => x.kind === "agent" && x.state === "working").map((x) => x.id).join());
+  // A turn or a run that ends has probably changed files.
+  const working = useWork((s) => s.sessions.filter((x) => x.kind !== "terminal" && x.state === "working").map((x) => x.id).join());
   const before = useRef(working);
   useEffect(() => {
     if (before.current.split(",").some((id) => id && !working.includes(id))) filesChanged();
@@ -76,14 +77,14 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
   const tab = desk.tabs.find((t) => t.id === desk.active);
   const view = tab && panes(tab.root).find((p) => p.id === tab.focus)?.view;
 
-  useEffect(() => { if (space) loadWorkflows(space).catch(() => {}); }, [space]);
-
   const showPanel = useCallback((name: SidePanel) => {
     if (phone) setDrawer(name);
     else setPanel(useLayout.getState().panel === name ? null : name);
   }, [phone, setPanel]);
   const showSidebar = useCallback(() => (phone ? setDrawer("sidebar") : toggleSidebar()), [phone, toggleSidebar]);
 
+  const editors = useEditors();
+  const actions = useFolder(space)?.actions;
   const commands = useMemo((): Command[] => {
     const here = (run: (space: string) => void) => () => { if (space) run(space); };
     return [
@@ -98,11 +99,17 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       { id: "close", name: "Close this pane", shortcut: "Alt+W", run: here((s) => { const pane = focusedPane(s); if (pane) void shut(s, pane); }) },
       { id: "sidebar", name: "Show or hide the sidebar", shortcut: "Mod+B", icon: <PanelLeft />, run: showSidebar },
       ...PANELS.map((p): Command => ({ id: p.id, name: p.name, shortcut: p.shortcut, icon: <p.icon />, run: () => showPanel(p.id) })),
+      ...(actions ?? []).map((action): Command => ({
+        id: `action ${action.name}`, name: action.name, hint: action.command, icon: <Play />, run: here((s) => void runAction(s, action)),
+      })),
+      ...editors.map((editor): Command => ({
+        id: `editor ${editor.id}`, name: `Open in ${editor.name}`, icon: <SquareArrowOutUpRight />, run: here((s) => void act(api.openIn(editor.id, s))),
+      })),
       { id: "folder", name: "Add a folder", run: () => setAdding(true) },
       { id: "designer", name: "Open the workflow designer", run: () => navigate("/designer") },
       { id: "dashboard", name: "Open the run history", run: () => navigate("/dashboard") },
     ];
-  }, [space, edit, showPanel, showSidebar, navigate]);
+  }, [space, edit, showPanel, showSidebar, navigate, editors, actions]);
   useShortcuts(space, commands, setPalette);
 
   const side = <Sidebar onPick={() => setDrawer(null)} />;
@@ -133,6 +140,8 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
           <span className="flex-1" />
           {space && (
             <span className="flex items-center gap-0.5 px-1">
+              <CommandMenu space={space} />
+              {!phone && <OpenIn space={space} file={view?.kind === "file" ? view.ref : undefined} line={view?.kind === "file" ? view.line : undefined} />}
               {!phone && tab && (
                 <IconButton label="Split to the right" shortcut="Mod+\" onClick={() => splitHere(space, "row")}><Columns2 /></IconButton>
               )}

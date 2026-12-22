@@ -1,0 +1,349 @@
+"""Workflows in the workspace: what a folder has, and every run as a session.
+
+A run that answers a chat belongs to that chat. Any other one, started from a
+terminal, a schedule or the run page, is a session of its own.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from typing import TYPE_CHECKING, Any
+
+from flow_atelier.cli.rendering.render import format_conduit_error
+from flow_atelier.core.atelier import Atelier
+from flow_atelier.schemas.api import PriorFlow
+from flow_atelier.schemas.conduit import Conduit
+from flow_atelier.services.api.launch import preview, resolve_folder
+from flow_atelier.services.api.server_runs import ServerRuns, project_atelier
+from flow_atelier.services.executor.login_files import replace_private
+from flow_atelier.services.store.events import RunRecordError
+from flow_atelier.services.workspace.agents import WORKFLOW
+from flow_atelier.services.workspace.git import WorkspaceError
+from flow_atelier.services.workspace.runs import Item, RunThread, _at, changes, main_input
+
+if TYPE_CHECKING:
+    from flow_atelier.services.workspace.hub import Page, Workspace
+
+logger = logging.getLogger(__name__)
+
+# How a run's id is told apart from a chat's on the page's connection.
+RUN = "run:"
+FOLLOW_SECONDS = 0.3
+LIST_SECONDS = 2
+LISTED_DAYS = 7
+OVER = {"completed": "done", "failed": "failed", "crashed": "failed"}
+
+
+class Workflows:
+    """Start a folder's workflows and say what they are.
+
+    :param runs: the server's own runs.
+    """
+
+    def __init__(self, runs: ServerRuns) -> None:
+        self.runs = runs
+
+    async def launch(self, space: str, name: str, message: dict[str, Any]) -> str:
+        """Run a workflow for a chat message, which fills in the main input.
+
+        :returns: the run's id.
+        """
+        conduit = await asyncio.to_thread(self._read, space, name)
+        inputs = {n: v for n, v in (message.get("inputs") or {}).items() if v.strip()}
+        if message["text"].strip():
+            main = main_input(conduit)
+            if main is None:
+                raise WorkspaceError(f"{name} takes no message. Fill in its fields instead.")
+            inputs[main] = message["text"]
+            if attached := message.get("attached"):
+                inputs[main] += "\n\nAttached files:\n" + "\n".join(
+                    f"- {file['path']}" for file in attached)
+        missing = [n for n, spec in conduit.inputs.items()
+                   if spec.default is None and n not in inputs]
+        if missing:
+            raise WorkspaceError(f"{name} still needs: {', '.join(missing)}")
+        return await self.runs.launch(space, name, inputs, message.get("digest"))
+
+    def _read(self, space: str, name: str) -> Conduit:
+        try:
+            return project_atelier(self.runs.atelier, space).store.read_conduit(name)
+        except FileNotFoundError:
+            raise WorkspaceError(f"There is no workflow called {name} in this folder") from None
+        except ValueError as exc:
+            raise WorkspaceError(format_conduit_error(exc)) from exc
+
+    async def outcome(self, flow_id: str) -> Item:
+        """Say how a run ended, with its results or what went wrong."""
+        def read() -> Item:
+            return self._ended(RunThread(self.runs.atelier, flow_id))
+
+        return await asyncio.to_thread(read)
+
+    @staticmethod
+    def _ended(thread: RunThread) -> Item:
+        thread.items()
+        status = thread.view.display_status
+        done = status == "completed"
+        return {"status": status, "text": "" if done else thread.failure(),
+                "results": thread.results() if done else []}
+
+    async def told(self, flow_id: str) -> tuple[Item, Item]:
+        """Return a run that ended as a message and its answer, to begin a chat with."""
+        def read() -> tuple[Item, Item]:
+            thread = RunThread(self.runs.atelier, flow_id)
+            ended = self._ended(thread)
+            if thread.going:
+                raise WorkspaceError("Wait until the run ends")
+            name, inputs = thread.view.conduit_name, dict(thread.given)
+            main = None
+            try:
+                conduit = thread.atelier.store.read_conduit(name)
+            except (OSError, ValueError):
+                pass  # Deleted or broken since. What it was given still shows.
+            else:
+                main = main_input(conduit)
+                # The answers to the run's own questions are saved beside its inputs.
+                inputs = {n: v for n, v in inputs.items() if n in conduit.inputs}
+            begun = _at(thread.view.started_at) or time.time()
+            return (
+                {"kind": "user", "at": begun, "text": inputs.pop(main or "", ""),
+                 "inputs": inputs, "to": WORKFLOW + name, "files": [], "images": []},
+                {"kind": "run", "at": begun, "flow": flow_id, "name": name, **ended},
+            )
+
+        return await asyncio.to_thread(read)
+
+    def listed(self, space: str) -> list[dict[str, Any]]:
+        """List a folder's workflows, and the ones for every folder."""
+        atelier = project_atelier(self.runs.atelier, space)
+        found: list[dict[str, Any]] = []
+        for name, source in atelier.store.list_conduits_with_source():
+            try:
+                conduit = atelier.store.read_conduit(name)
+            except FileNotFoundError:
+                continue
+            except Exception as exc:  # noqa: BLE001 - one broken file must not hide the rest
+                found.append({"name": name, "source": source, "error": format_conduit_error(exc)})
+                continue
+            found.append({
+                "name": name, "source": source, "description": conduit.description,
+                "main": main_input(conduit), "error": None,
+                "inputs": [{"name": n, "about": spec.description, "default": spec.default}
+                           for n, spec in conduit.inputs.items()],
+                "steps": [{"name": t.name, "tool": t.tool, "about": t.description}
+                          for t in conduit.tasks],
+            })
+        return found
+
+    def review(self, space: str, name: str) -> dict[str, Any]:
+        """Say what a workflow may do here, and the digest that holds it to that."""
+        conduit = self._read(space, name)
+        atelier = project_atelier(self.runs.atelier, space)
+        shown = preview(atelier, conduit, resolve_folder(atelier, space))
+        return {"effects": shown.effects, "digest": shown.launch_digest, "file": shown.recipe_path}
+
+
+class _Followed:
+    def __init__(self, thread: RunThread) -> None:
+        self.thread = thread
+        self.items: list[Item] = []
+        self.detail: dict[str, Any] = {}
+        self.damaged = False
+        self.lock = asyncio.Lock()
+
+
+class RunSessions:
+    """The runs of the open folders, and what their pages are told about them.
+
+    :param hub: the workspace, for its pages and chats.
+    :param workflows: the server's own runs.
+    """
+
+    def __init__(self, hub: Workspace, workflows: Workflows) -> None:
+        self.hub = hub
+        self.runs = workflows.runs
+        self.atelier: Atelier = workflows.runs.atelier
+        self.path = hub.folder / "runs.json"
+        self.views: dict[str, dict[str, Any]] = {}
+        # What the person did with a run: read, renamed, put away.
+        self.marks: dict[str, dict[str, Any]] = {}
+        self.since = time.time()
+        # Runs that answer a chat, listed as that chat.
+        self.claimed: set[str] = set()
+        self._followed: dict[str, _Followed] = {}
+        self.look = asyncio.Event()
+
+    def load(self) -> None:
+        """Read what the person did with earlier runs."""
+        try:
+            saved = json.loads(self.path.read_text(encoding="utf-8"))
+            self.since, self.marks = float(saved["since"]), dict(saved["runs"])
+        except (OSError, ValueError, KeyError, TypeError):
+            self._save()  # Runs from before now are not news.
+
+    def _save(self) -> None:
+        try:
+            replace_private(self.path, json.dumps(
+                {"since": self.since, "runs": self.marks}).encode())
+        except OSError as exc:  # Such as a full disk.
+            logger.warning("could not save the list of runs: %s", exc)
+
+    # --- The list ---------------------------------------------------------------------
+
+    async def keep_list(self) -> None:
+        """Keep the list current while a page is open."""
+        while True:
+            if self.hub.pages:
+                try:
+                    await self.read_list()
+                except Exception:  # noqa: BLE001 - the next look tries again
+                    logger.warning("could not list the runs", exc_info=True)
+            try:
+                async with asyncio.timeout(LIST_SECONDS):
+                    await self.look.wait()
+            except TimeoutError:
+                pass
+            self.look.clear()
+
+    async def read_list(self) -> None:
+        """Look for new and changed runs, and tell the pages."""
+        since = time.time() - LISTED_DAYS * 86_400
+        found, known = await asyncio.gather(
+            asyncio.to_thread(self.atelier.list_prior_flows, modified_since=since),
+            self.hub.spaces.known(),
+        )
+        views = {}
+        for flow in found:
+            if (flow.project not in known or flow.flow_id in self.claimed
+                    or self.marks.get(flow.flow_id, {}).get("hidden")):
+                continue
+            view = self._view(flow)
+            views[view["id"]] = view
+        for id in self.views.keys() - views.keys():
+            self.hub.say({"type": "gone", "session": id})
+        for id, view in views.items():
+            if self.views.get(id) != view:
+                self.hub.say({"type": "session", "session": view})
+        self.views = views
+        if stale := self.marks.keys() - {flow.flow_id for flow in found}:
+            # The list only goes back so far; a mark of an older run has no use.
+            for flow_id in stale:
+                if time.time() - self.marks[flow_id].get("at", 0) > LISTED_DAYS * 86_400:
+                    del self.marks[flow_id]
+
+    def _view(self, flow: PriorFlow) -> dict[str, Any]:
+        mark = self.marks.get(flow.flow_id, {})
+        begun, ended = _at(flow.started_at), _at(flow.finished_at)
+        if flow.status == "running":
+            state = "blocked" if self.waits(flow.flow_id) else "working"
+        elif mark.get("seen") or (ended or begun or 0) < self.since:
+            state = "idle"
+        else:
+            state = OVER.get(flow.status, "idle")
+        return {
+            "id": RUN + flow.flow_id, "kind": "run", "space": flow.project, "state": state,
+            "title": mark.get("title") or flow.conduit_name, "workflow": flow.conduit_name,
+            "created_at": begun, "updated_at": ended or begun, "status": flow.status,
+            "archived": mark.get("archived", False),
+        }
+
+    def waits(self, flow_id: str) -> bool:
+        """Whether a run started here waits for a person."""
+        return flow_id in self.runs.inputs.waiting_runs()
+
+    def mark(self, flow_id: str, **what: Any) -> None:
+        """Remember what the person did with a run."""
+        self.marks[flow_id] = {**self.marks.get(flow_id, {}), **what, "at": time.time()}
+        self._save()
+        self.look.set()
+
+    async def delete(self, flow_id: str) -> None:
+        """Delete a run's records."""
+        try:
+            await asyncio.to_thread(self.atelier.store.delete_flow, flow_id)
+        except RunRecordError as exc:
+            raise WorkspaceError("Stop the run before deleting it") from exc
+        self.marks.pop(flow_id, None)
+        self._save()
+        self.look.set()
+
+    # --- One run ------------------------------------------------------------------------
+
+    def watch(self, page: Page, id: str) -> None:
+        """Send a page one run's conversation, then each change to it."""
+        page.watching.add(id)
+        self.hub._spawn(self._show(page, id))
+
+    async def _show(self, page: Page, id: str) -> None:
+        followed = await self._refresh(id)
+        if followed and id in page.watching:
+            page.push({"type": "items", "session": id, "items": followed.items,
+                       "detail": followed.detail})
+
+    async def follow(self) -> None:
+        """Keep the pages that show a run up to date with its files."""
+        while True:
+            await asyncio.sleep(FOLLOW_SECONDS)
+            shown = {id for page in self.hub.pages for id in page.watching if id.startswith(RUN)}
+            for id in self._followed.keys() - shown:
+                del self._followed[id]
+            for id in shown:
+                await self._refresh(id)
+
+    async def _refresh(self, id: str) -> _Followed | None:
+        """Read a run again and send what changed to the pages that show it."""
+        try:
+            if id not in self._followed:
+                thread = await asyncio.to_thread(RunThread, self.atelier, id.removeprefix(RUN))
+                self._followed.setdefault(id, _Followed(thread))
+            followed = self._followed[id]
+            async with followed.lock:
+                items = await asyncio.to_thread(followed.thread.items)
+                items = items + self._requests(followed.thread.flow_id, items)
+                detail = self._detail(id, followed.thread)
+                messages = changes(followed.items, items)
+                was, followed.items, followed.detail = followed.detail, items, detail
+                if messages is None:
+                    messages = [{"type": "items", "items": items, "detail": detail}]
+                elif was != detail:
+                    messages.append({"type": "detail", "detail": detail})
+                for message in messages:
+                    self.hub.say({**message, "session": id}, id)
+            return followed
+        except FileNotFoundError:
+            self.hub._gone(id)
+        except Exception:  # noqa: BLE001 - one unreadable run must not stop the others
+            followed = self._followed.get(id)
+            if followed is None or not followed.items:
+                self.hub._gone(id)
+            if followed is None or not followed.damaged:  # It is read again several times a second.
+                logger.warning("could not read the run %s", id, exc_info=True)
+            if followed:
+                followed.damaged = True
+        return None
+
+    def _requests(self, flow_id: str, items: list[Item]) -> list[Item]:
+        """Return what a run waits for, each under the step that asks."""
+        found = []
+        for asked in self.runs.inputs.pending(flow_id):
+            step = next((i["id"] for i in reversed(items) if i["kind"] == "step"
+                         and i["flow"] == (asked.sub_flow_id or flow_id)
+                         and i["name"] == asked.task), None)
+            found.append({"id": asked.request_id, "kind": "request", "step": step,
+                          "at": _at(asked.asked_at), "request": asked.model_dump(mode="json")})
+        return found
+
+    def _detail(self, id: str, thread: RunThread) -> dict[str, Any]:
+        view, listed = thread.view, self.views.get(id, {})
+        status = view.display_status
+        going = "blocked" if self.waits(thread.flow_id) else "working"
+        return {
+            "id": id, "kind": "run", "space": view.run_path or "", "flow": thread.flow_id,
+            "title": listed.get("title") or view.conduit_name, "workflow": view.conduit_name,
+            "state": going if status == "running" else listed.get("state", "idle"),
+            "status": status, "started_at": _at(view.started_at),
+            "finished_at": _at(view.finished_at), "parent": view.parent_flow_id,
+            "inputs": thread.given, "here": self.runs.owns(thread.flow_id),
+        }

@@ -1,176 +1,18 @@
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState } from "react";
+import { CopyPlus, CornerDownRight, FileText, History, ListTodo, PencilLine } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
-  ArrowRightLeft, Brain, ChevronRight, FileText, Globe, History, ListTodo, PencilLine,
-  Search, ShieldCheck, ShieldX, SquareTerminal, Trash2, Wrench,
-} from "lucide-react";
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import { act, open, openNamed } from "./actions";
+import { act, copyChat, newChat, open, openNamed, setDraft, workflowOf, type Draft } from "./actions";
 import { api } from "./api";
 import { filesChanged } from "./data";
-import { DiffView } from "./DiffView";
-import { parseDiff } from "./diff";
 import { CopyIcon, Markdown } from "./Markdown";
-import type { AskItem, Item, PlanItem, TextItem, ToolItem, TurnEndItem, UserItem } from "./types";
+import { RunCard } from "./RunThread";
+import { blocks, Fold, Plan, plural, Steps } from "./Steps";
+import type { Item, TurnEndItem, UserItem } from "./types";
 import { Counts, fileName, IconButton, took } from "./ui";
-
-type Step = ToolItem | TextItem | AskItem;
-export type Block =
-  | { kind: "steps"; id: string; steps: Step[] }
-  | { kind: "item"; id: string; item: Exclude<Item, ToolItem | AskItem> };
-
-/** Put the agent's steps between two texts into one block. Open questions are left out: they have their own place. */
-export function blocks(items: Item[]): Block[] {
-  const result: Block[] = [];
-  for (const item of items) {
-    if (item.kind === "ask" && item.answer === null) continue;
-    if (item.kind === "tool" || item.kind === "thought" || item.kind === "ask") {
-      const last = result[result.length - 1];
-      if (last?.kind === "steps") last.steps.push(item as Step);
-      else result.push({ kind: "steps", id: item.id, steps: [item as Step] });
-    } else {
-      result.push({ kind: "item", id: item.id, item });
-    }
-  }
-  return result;
-}
-
-const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
-
-/** Say in one line what a group of steps did. */
-export function summarise(steps: Step[]): string {
-  const tools = steps.filter((step): step is ToolItem => step.kind === "tool");
-  const count = (...kinds: string[]) => tools.filter((tool) => kinds.includes(tool.tool)).length;
-  const edited = new Set(
-    tools.filter((t) => ["edit", "delete", "move"].includes(t.tool))
-      .flatMap((t) => (t.paths?.length ? t.paths.map((p) => p.path) : [t.title])),
-  ).size;
-  const ran = count("execute");
-  const read = count("read");
-  const looked = count("search", "fetch");
-  const other = tools.length - ran - read - looked - count("edit", "delete", "move");
-  const said = [
-    edited && `edited ${plural(edited, "file")}`,
-    ran && `ran ${plural(ran, "command")}`,
-    read && `read ${plural(read, "file")}`,
-    looked && `searched ${looked === 1 ? "once" : `${looked} times`}`,
-    other && `took ${plural(other, "other step")}`,
-  ].filter(Boolean).join(", ");
-  return said ? said[0].toUpperCase() + said.slice(1) : "Thought about it";
-}
-
-const ICONS: Record<string, typeof Wrench> = {
-  read: FileText, edit: PencilLine, delete: Trash2, move: ArrowRightLeft, search: Search,
-  execute: SquareTerminal, think: Brain, fetch: Globe,
-};
-
-function Fold({ icon, title, end, children, start = false, tone }: {
-  icon: ReactNode;
-  title: ReactNode;
-  end?: ReactNode;
-  children?: ReactNode;
-  start?: boolean;
-  tone?: string;
-}) {
-  const [opened, setOpened] = useState(start);
-  const row = "flex min-h-7 w-full min-w-0 items-center gap-2 rounded-sm px-1.5 text-left text-body text-muted-foreground [&>svg]:size-3.5 [&>svg]:shrink-0";
-  if (!children) return <div className={cn(row, tone)}>{icon}<span className="min-w-0 flex-1 truncate">{title}</span>{end}</div>;
-  return (
-    <div>
-      <button type="button" aria-expanded={opened} onClick={() => setOpened(!opened)}
-        className={cn(row, "hover:bg-muted hover:text-foreground pointer-coarse:min-h-10", tone)}>
-        {icon}
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        {end}
-        <ChevronRight className={cn("transition-transform", opened && "rotate-90")} />
-      </button>
-      {opened && <div className="my-1 ml-2 border-l border-border pl-3">{children}</div>}
-    </div>
-  );
-}
-
-const Output = ({ children }: { children: string }) => (
-  <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-card p-2 font-mono text-label">{children}</pre>
-);
-
-/** What a step did, in full. */
-export function StepBody({ step }: { step: Pick<ToolItem, "patch" | "command" | "text" | "paths" | "title"> }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      {step.command && <Output>{`$ ${step.command}`}</Output>}
-      {step.patch && (
-        <div className="max-h-[28rem] overflow-auto rounded-sm border border-border bg-card">
-          <DiffView patch={step.patch} path={step.paths?.[0]?.path ?? step.title} />
-        </div>
-      )}
-      {step.text && <Output>{step.text}</Output>}
-    </div>
-  );
-}
-
-const StepRow = memo(function StepRow({ step }: { step: Step }) {
-  if (step.kind === "thought") {
-    const line = step.text.trim().split("\n")[0].replace(/\*\*/g, "");
-    return (
-      <Fold icon={<Brain />} title={line || "Thinking"}>
-        <div className="text-muted-foreground"><Markdown text={step.text} /></div>
-      </Fold>
-    );
-  }
-  if (step.kind === "ask") {
-    return (
-      <Fold
-        icon={step.allowed ? <ShieldCheck className="text-ok" /> : <ShieldX className="text-destructive" />}
-        title={`${step.answer}: ${step.title}`}
-      />
-    );
-  }
-  const tool = step as ToolItem;
-  const Icon = ICONS[tool.tool] ?? Wrench;
-  const failed = tool.status === "failed" || !!tool.exitCode;
-  const lines = tool.patch ? parseDiff(tool.patch).hunks.flatMap((hunk) => hunk.lines) : [];
-  return (
-    <Fold
-      icon={<Icon className={cn(
-        failed && "text-destructive",
-        (tool.status === "pending" || tool.status === "in_progress") && "animate-pulse text-primary",
-      )} />}
-      title={<span className={tool.command ? "font-mono text-label" : undefined}>{tool.command ?? tool.title}</span>}
-      end={
-        <>
-          {lines.length > 0 && (
-            <Counts added={lines.filter((l) => l.kind === "add").length} removed={lines.filter((l) => l.kind === "del").length} />
-          )}
-          {failed && <span className="shrink-0 text-label text-destructive">{tool.exitCode ? `exit ${tool.exitCode}` : "failed"}</span>}
-        </>
-      }
-    >
-      {(tool.patch || tool.text || tool.command) && <StepBody step={tool} />}
-    </Fold>
-  );
-});
-
-const LIVE_STEPS = 4;
-
-const Steps = memo(function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
-  const [opened, setOpened] = useState(false);
-  // A finished group is one line. A running one shows its last steps as they happen.
-  const folded = live ? steps.slice(0, -LIVE_STEPS) : steps.length > 2 ? steps : [];
-  const shown = opened ? steps : steps.slice(folded.length);
-  return (
-    <div className="my-1">
-      {folded.length > 0 && (
-        <button type="button" aria-expanded={opened} onClick={() => setOpened(!opened)}
-          className="flex min-h-7 w-full items-center gap-2 rounded-sm px-1.5 text-left text-body text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-10">
-          <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", opened && "rotate-90")} />
-          <span className="truncate">{summarise(opened ? steps : folded)}</span>
-        </button>
-      )}
-      <div className={cn(folded.length > 0 && opened && "ml-3 border-l border-border pl-2")}>
-        {shown.map((step) => <StepRow key={step.id} step={step} />)}
-      </div>
-    </div>
-  );
-});
 
 const restoreFiles = async (session: string, message: string) => {
   if (!window.confirm("Put this folder's files back as they were before this message? Changes made after it are undone, yours too.")) return;
@@ -178,9 +20,72 @@ const restoreFiles = async (session: string, message: string) => {
   filesChanged();
 };
 
-const User = memo(function User({ item, session, busy }: { item: UserItem; session: string; busy: boolean }) {
+const again = ({ text, images, attached, inputs }: UserItem): Draft => ({ text, images, attached, inputs });
+
+/** Write a message again: here, where it takes back all that came after it, or in a copy. */
+function GoBack({ item, session, space, previous, opened, onClose }: {
+  item: UserItem; session: string; space: string;
+  /** The item before the message, where a copy ends. */
+  previous?: string;
+  opened: boolean; onClose: () => void;
+}) {
+  const [files, setFiles] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const go = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    await work();
+    setBusy(false);
+    onClose();
+  };
+  const here = async () => {
+    if (!(await act(api.cutChat(session, item.id, files)))) return;
+    setDraft(session, again(item));
+    if (files) filesChanged();
+  };
+  const apart = async () => {
+    if (previous) return copyChat(space, session, previous, again(item));
+    const chat = await newChat(space, undefined, item.to);
+    if (!chat) return;
+    setDraft(chat.id, again(item));
+    open(space, { kind: "chat", ref: chat.id });
+  };
+  return (
+    <Dialog open={opened} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Write this message again</DialogTitle>
+          <DialogDescription>The message and everything after it leave this chat. To keep them, write it in a copy.</DialogDescription>
+        </DialogHeader>
+        {item.snapshot && (
+          <label className="flex items-start gap-2 text-body">
+            <input type="checkbox" checked={files} onChange={(e) => setFiles(e.target.checked)} className="mt-0.5 accent-primary" />
+            <span>Put the files back too
+              <span className="block text-label text-muted-foreground">As they were before this message. Later changes are undone, yours too.</span>
+            </span>
+          </label>
+        )}
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="outline" disabled={busy || files} onClick={() => void go(apart)}>Write in a copy</Button>
+          <Button type="button" disabled={busy} onClick={() => void go(here)}>Write here</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const User = memo(function User({ item, session, space, previous, busy, named }: {
+  item: UserItem; session: string; space: string; previous?: string; busy: boolean;
+  /** Someone else answers from here on, so say who. */
+  named: boolean;
+}) {
+  const inputs = Object.entries(item.inputs ?? {});
+  const [back, setBack] = useState(false);
   return (
     <div className="group/user mt-6 flex flex-col items-end first:mt-0">
+      {named && item.to && (
+        <p className="mb-1 flex items-center gap-1.5 text-label text-muted-foreground"><CornerDownRight className="size-3" /> To {workflowOf(item.to) ?? item.to}</p>
+      )}
       <div className="max-w-[85%] rounded-md bg-muted px-3.5 py-2.5">
         {item.images.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
@@ -190,7 +95,17 @@ const User = memo(function User({ item, session, busy }: { item: UserItem; sessi
             ))}
           </div>
         )}
-        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{item.text}</p>
+        {!!item.attached?.length && (
+          <p className="mb-1 flex flex-wrap gap-x-3 text-body text-muted-foreground">
+            {item.attached.map((file) => <span key={file.id} className="inline-flex min-w-0 items-center gap-1.5"><FileText className="size-3.5 shrink-0" /><span className="truncate">{file.name}</span></span>)}
+          </p>
+        )}
+        {(item.text || !(inputs.length || item.attached?.length || item.images.length)) && (
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{item.text || "Run it"}</p>
+        )}
+        {inputs.map(([name, value]) => (
+          <p key={name} className="whitespace-pre-wrap break-words text-body leading-relaxed"><span className="text-muted-foreground">{name}</span> {value}</p>
+        ))}
       </div>
       <div className="flex opacity-0 transition-opacity focus-within:opacity-100 group-hover/user:opacity-100 pointer-coarse:opacity-100">
         {item.snapshot && (
@@ -199,31 +114,13 @@ const User = memo(function User({ item, session, busy }: { item: UserItem; sessi
             <History />
           </IconButton>
         )}
+        <IconButton label="Write this message again" disabled={busy} onClick={() => setBack(true)}><PencilLine /></IconButton>
         <CopyIcon text={item.text} label="Copy message" />
       </div>
+      <GoBack item={item} session={session} space={space} previous={previous} opened={back} onClose={() => setBack(false)} />
     </div>
   );
 });
-
-export function Plan({ item }: { item: PlanItem }) {
-  const mark = { completed: "✓", in_progress: "→", pending: "·" } as const;
-  return (
-    <ol className="flex flex-col gap-1 text-body">
-      {item.entries.map((entry, index) => (
-        <li key={index} className={cn(
-          "flex gap-2",
-          entry.status === "completed" && "text-muted-foreground line-through decoration-border-strong",
-          entry.status === "pending" && "text-muted-foreground",
-        )}>
-          <span aria-hidden className={cn("w-3 shrink-0 text-center", entry.status === "in_progress" ? "text-primary" : entry.status === "completed" && "text-ok")}>
-            {mark[entry.status]}
-          </span>
-          {entry.text}
-        </li>
-      ))}
-    </ol>
-  );
-}
 
 const TurnEnd = memo(function TurnEnd({ item, space, session, busy }: {
   item: TurnEndItem; space: string; session: string; busy: boolean;
@@ -241,8 +138,12 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, busy }: {
     });
   };
   return (
-    <div className="mb-2 mt-3">
-      <p className="text-label text-muted-foreground">{ended} {took(item.seconds)}</p>
+    <div className="group/end mb-2 mt-3">
+      <p className="flex min-h-7 items-center gap-1 text-label text-muted-foreground">
+        {ended} {took(item.seconds)}
+        <IconButton label="Copy the chat up to here" onClick={() => void copyChat(space, session, item.id)}
+          className="opacity-0 focus-visible:opacity-100 group-hover/end:opacity-100 pointer-coarse:opacity-100"><CopyPlus /></IconButton>
+      </p>
       {files.length > 0 && (
         <div className="mt-2 rounded-sm border border-border">
           <div className="flex min-h-9 items-center gap-2 border-b border-border px-3 text-body">
@@ -287,6 +188,12 @@ export const Transcript = memo(function Transcript({ items, session, space, work
   const [limit, setLimit] = useState(PAGE);
   const all = useMemo(() => blocks(items), [items]);
   const shown = all.slice(-limit);
+  const lastRun = items.filter((item) => item.kind === "run").pop()?.id;
+  // The messages after which someone else answers.
+  const turns = useMemo(() => {
+    const users = items.filter((item) => item.kind === "user");
+    return new Set(users.filter((item, at) => (at ? item.to !== users[at - 1].to : !!workflowOf(item.to))).map((item) => item.id));
+  }, [items]);
   const onFile = useMemo(() => (path: string, line?: number) => openNamed(space, path, line), [space]);
   return (
     <>
@@ -303,7 +210,10 @@ export const Transcript = memo(function Transcript({ items, session, space, work
         const { item } = block;
         switch (item.kind) {
           case "user":
-            return <User key={item.id} item={item} session={session} busy={working} />;
+            return <User key={item.id} item={item} session={session} space={space} previous={items[items.indexOf(item) - 1]?.id}
+              busy={working} named={turns.has(item.id)} />;
+          case "run":
+            return <RunCard key={item.id} item={item} space={space} last={item.id === lastRun} />;
           case "assistant":
             return (
               <div key={item.id} className="my-2 text-sm leading-relaxed">

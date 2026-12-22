@@ -1,15 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import {
-  ArrowUp, ChevronDown, CornerDownRight, FolderGit2, Folder, ImagePlus, ListPlus, PencilLine, Play, Square, X, Zap,
+  ArrowUp, Bot, ChevronDown, CornerDownRight, FileText, FolderGit2, Folder, ListPlus, Paperclip, PencilLine, Play,
+  SlidersHorizontal, Square, Workflow, X, Zap,
 } from "lucide-react";
-import { toast } from "sonner";
 import { cn } from "@/lib/cn";
-import { act, clearSent, closeSession, loadAgents, newChat, open, setDraft, useDraft, usePrefs } from "./actions";
+import {
+  act, clearSent, closeSession, loadAgents, newChat, open, setDraft, setUp, useDraft, useDrafts, usePrefs, WORKFLOW, workflowOf,
+} from "./actions";
 import { api, type Message } from "./api";
-import { loadFiles, loadSpaces, placeOf, useData, useFiles } from "./data";
+import { loadFiles, loadSpaces, placeOf, useData, useFiles, useWorkflows } from "./data";
 import { best } from "./fuzzy";
-import type { ChatDetail, Harness, Level } from "./types";
-import { fileName, folderOf, IconButton, isMac, Menu } from "./ui";
+import { useWork } from "./store";
+import type { ChatDetail, Harness, Level, UserItem, WorkflowInfo } from "./types";
+import { fileName, folderOf, IconButton, isMac, Menu, type MenuItem } from "./ui";
+import { Effects, EffectsMenu, Fields, missing, useReview } from "./WorkflowForm";
 
 export const LEVEL_NAMES: Record<Level, { name: string; hint: string }> = {
   plan: { name: "Plan only", hint: "Reads and proposes. Changes nothing." },
@@ -21,6 +25,8 @@ export const LEVEL_NAMES: Record<Level, { name: string; hint: string }> = {
 const picker =
   "inline-flex h-7 min-w-0 max-w-48 items-center gap-1 rounded-sm px-1.5 text-label text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40 pointer-coarse:h-10 [&_svg]:size-3 [&_svg]:shrink-0";
 
+/** The kinds of picture that agents take. */
+const PICTURES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const readImage = (file: File) =>
   new Promise<{ mime: string; data: string }>((resolve, reject) => {
     const reader = new FileReader();
@@ -46,18 +52,32 @@ export function Composer({ chat, fresh, focused }: {
 }) {
   const draft = useDraft(chat.id);
   const box = useRef<HTMLTextAreaElement>(null);
-  const pictures = useRef<HTMLInputElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const chooser = useRef<HTMLInputElement>(null);
   const [caret, setCaret] = useState(0);
   const nextCaret = useRef<number | null>(null);
   const [picked, setPicked] = useState(0);
   const [closed, setClosed] = useState("");
   const [busy, setBusy] = useState(false);
   const [apart, setApart] = useState(false);
+  const [options, setOptions] = useState(false);
+  const [attaching, setAttaching] = useState(0);
   const place = placeOf(useData((s) => s.spaces), chat.space);
   const files = useFiles(chat.space)?.files;
   const working = chat.state === "working" || chat.state === "blocked";
 
-  useEffect(() => { if (focused) box.current?.focus({ preventScroll: true }); }, [focused, chat.id]);
+  const workflows = useWorkflows(chat.space);
+  const workflow = workflowOf(chat.harness);
+  const info = workflows?.find((w) => w.name === workflow);
+  const read = useReview(chat.space, workflow, chat.state);
+  const wants = missing(info, draft);
+  const wrong = workflow && (info ? info.error ?? read?.error : workflows && `${workflow} is not in this folder.`);
+  const writes = !workflow || !info || !!info.main;
+
+  useEffect(() => {
+    // A workflow may start with a field, or only have a button.
+    if (focused) card.current?.querySelector<HTMLElement>("textarea, [data-send]")?.focus({ preventScroll: true });
+  }, [focused, chat.id, chat.harness, writes]);
 
   // Grow with the text, up to a third of the screen.
   useLayoutEffect(() => {
@@ -77,17 +97,24 @@ export function Composer({ chat, fresh, focused }: {
   const choices = useMemo(() => {
     if (!mention) return [];
     if (mention.kind === "command") {
-      return best(chat.commands, mention.query, (c) => c.name, 40)
-        .map((c) => ({ value: `/${c.name}`, name: `/${c.name}`, hint: c.description }));
+      const usable = (workflows ?? []).filter((w) => !w.error && w.name !== workflow);
+      return best([
+        ...chat.commands.map((c) => ({ value: `/${c.name}`, name: `/${c.name}`, hint: c.description, workflow: undefined as string | undefined })),
+        ...usable.map((w) => ({ value: "", name: `/${w.name}`, hint: `Workflow. ${w.description ?? ""}`, workflow: w.name })),
+      ], mention.query, (c) => c.name, 40);
     }
     return best(files ?? [], mention.query, (path) => path, 30)
-      .map((path) => ({ value: `@${path}`, name: fileName(path), hint: folderOf(path) }));
-  }, [mention?.kind, mention?.query, chat.commands, files]); // eslint-disable-line react-hooks/exhaustive-deps
+      .map((path) => ({ value: `@${path}`, name: fileName(path), hint: folderOf(path), workflow: undefined }));
+  }, [mention?.kind, mention?.query, chat.commands, files, workflows, workflow]); // eslint-disable-line react-hooks/exhaustive-deps
   const listed = choices.length > 0 && closed !== draft.text;
   useEffect(() => setPicked(0), [mention?.query]);
 
   function choose(index: number) {
     if (!mention || !choices[index]) return;
+    if (choices[index].workflow) {
+      setDraft(chat.id, { text: draft.text.slice(caret).trimStart() });
+      return void act(api.changeChat(chat.id, { harness: WORKFLOW + choices[index].workflow }));
+    }
     const value = `${choices[index].value} `;
     nextCaret.current = mention.from + value.length;
     setDraft(chat.id, { text: draft.text.slice(0, mention.from) + value + draft.text.slice(caret) });
@@ -95,18 +122,31 @@ export function Composer({ chat, fresh, focused }: {
 
   async function submit(now = false) {
     const text = draft.text.trim();
-    if ((!text && !draft.images.length) || busy) return;
+    if (!ready || busy) return;
+    recalled.current = 0;
+    if (workflow) {
+      setBusy(true);
+      const inputs = Object.fromEntries((info?.inputs ?? []).flatMap(({ name }) =>
+        (name !== info?.main && draft.inputs?.[name]?.trim() ? [[name, draft.inputs[name]]] : [])));
+      const message: Message = { text: writes ? text : "", inputs, digest: read?.review?.digest, attached: draft.attached };
+      if (await act(api.sendMessage(chat.id, message, now).then(() => true))) clearSent(chat.id, draft);
+      return setBusy(false);
+    }
     const known = new Set(files);
     const message: Message = {
       text,
       images: draft.images,
+      attached: draft.attached,
       files: [...new Set([...text.matchAll(/(?:^|\s)@(\S+)/g)].map((m) => m[1].replace(/[.,;:)]+$/, "")).filter((f) => known.has(f)))],
     };
     setBusy(true);
     if (fresh && apart && place) {
       const tree = await act(api.newWorktree(place.space.path, { task: text }));
       const moved = tree && (await newChat(tree.path, message, chat.harness));
-      if (tree) await loadSpaces();
+      if (tree) {
+        await loadSpaces();
+        void setUp(place.space.path, tree.path);
+      }
       if (moved) {
         setDraft(moved.id, clearSent(chat.id, draft));
         await closeSession(chat);
@@ -117,6 +157,21 @@ export function Composer({ chat, fresh, focused }: {
       if (sent) clearSent(chat.id, draft);
     }
     setBusy(false);
+  }
+
+  // How many messages back the box shows; 0 is what is being written now.
+  const recalled = useRef(0);
+  /** Bring back a message sent before, the way a terminal does. */
+  function recall(step: 1 | -1): boolean {
+    const sent = (useWork.getState().chats[chat.id]?.items ?? [])
+      .filter((item): item is UserItem => item.kind === "user" && !!item.text.trim());
+    const next = recalled.current + step;
+    if (next < 0 || next > sent.length || (recalled.current === 0 && draft.text)) return false;
+    recalled.current = next;
+    const text = next ? sent[sent.length - next].text : "";
+    nextCaret.current = text.length;
+    setDraft(chat.id, { text });
+    return true;
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -136,6 +191,9 @@ export function Composer({ chat, fresh, focused }: {
         return setClosed(draft.text);
       }
     }
+    const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
+    if (event.key === "ArrowUp" && plain && !draft.text.slice(0, caret).includes("\n") && recall(1)) event.preventDefault();
+    if (event.key === "ArrowDown" && plain && recalled.current && !draft.text.slice(caret).includes("\n") && recall(-1)) event.preventDefault();
     if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
       event.preventDefault();
       void submit();
@@ -146,29 +204,43 @@ export function Composer({ chat, fresh, focused }: {
     }
   }
 
-  async function addImages(chosen: File[]) {
-    const images = chosen.filter((file) => file.type.startsWith("image/"));
-    if (!images.length) return;
-    if (!chat.images) return void toast.error(`${chat.harness} does not take pictures`);
-    const read = await act(Promise.all(images.map(readImage)));
-    if (read) setDraft(chat.id, { images: [...draft.images, ...read] });
+  /** Pictures go in the message when the agent can see them. Anything else is a file it can read. */
+  async function attach(chosen: File[]) {
+    setAttaching((n) => n + chosen.length);
+    await Promise.all(chosen.map(async (file) => {
+      const seen = chat.images && !workflow && PICTURES.includes(file.type);
+      const read = seen ? await act(readImage(file)) : undefined;
+      const kept = seen ? undefined : await act(api.attach(file));
+      const now = useDrafts.getState().drafts[chat.id];
+      if (read) setDraft(chat.id, { images: [...(now?.images ?? []), read] });
+      if (kept) setDraft(chat.id, { attached: [...(now?.attached ?? []), kept] });
+      setAttaching((n) => n - 1);
+    }));
   }
 
   function onPaste(event: ClipboardEvent) {
-    const images = [...event.clipboardData.files].filter((file) => file.type.startsWith("image/"));
-    if (!images.length) return;
+    const chosen = [...event.clipboardData.files];
+    // Text copied from an office program comes with a picture of itself.
+    if (!chosen.length || event.clipboardData.getData("text/plain")) return;
     event.preventDefault();
-    void addImages(images);
+    void attach(chosen);
   }
 
-  const empty = !draft.text.trim() && !draft.images.length;
+  const attached = draft.attached ?? [];
+  const empty = !draft.text.trim() && !draft.images.length && !attached.length;
+  const ready = !attaching && (workflow ? !!info && !wrong && !wants.length : !empty);
+  // While a workflow runs, an untouched box offers to stop it.
+  const stops = working && (workflow ? !draft.text.trim() : empty);
+  const placeholder = working ? "Write the next message. It waits for this turn to end."
+    : workflow ? info?.inputs?.find((input) => input.name === info.main)?.about || `What should ${workflow} work on?`
+    : "Ask for a change. @ adds a file, / runs a command or a workflow.";
   return (
     <div className="relative">
       {listed && (
         <div role="listbox" aria-label={mention?.kind === "file" ? "Files" : "Commands"}
           className="absolute inset-x-0 bottom-full z-dropdown mb-1 max-h-72 overflow-y-auto rounded-sm border border-border bg-card p-1 shadow-xl">
           {choices.map((choice, index) => (
-            <button key={choice.value} type="button" role="option" aria-selected={index === picked}
+            <button key={choice.workflow ? `workflow:${choice.workflow}` : choice.value} type="button" role="option" aria-selected={index === picked}
               ref={index === picked ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
               onMouseDown={(e) => { e.preventDefault(); choose(index); }}
               className="flex min-h-7 w-full items-baseline gap-2 rounded-sm px-2 py-1 text-left text-body aria-selected:bg-muted hover:bg-muted/60">
@@ -178,13 +250,15 @@ export function Composer({ chat, fresh, focused }: {
           ))}
         </div>
       )}
+      {wrong && <p role="alert" className="mb-2 whitespace-pre-wrap break-words text-body text-destructive">{wrong}</p>}
       <div
+        ref={card}
         className="rounded-md border border-border-strong bg-card transition-colors focus-within:border-primary"
         onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => { e.preventDefault(); void addImages([...e.dataTransfer.files]); }}
+        onDrop={(e) => { e.preventDefault(); if (writes) void attach([...e.dataTransfer.files]); }}
       >
-        {draft.images.length > 0 && (
-          <div className="flex flex-wrap gap-2 px-3 pt-3">
+        {(draft.images.length > 0 || attached.length > 0 || attaching > 0) && (
+          <div className="flex flex-wrap items-end gap-2 px-3 pt-3">
             {draft.images.map((image, index) => (
               <div key={index} className="relative">
                 <img alt={`Attached picture ${index + 1}`} src={`data:${image.mime};base64,${image.data}`} className="h-16 rounded-sm border border-border" />
@@ -194,28 +268,37 @@ export function Composer({ chat, fresh, focused }: {
                 </IconButton>
               </div>
             ))}
+            {attached.map((file) => (
+              <span key={file.id} className="inline-flex h-8 max-w-60 items-center gap-1.5 rounded-sm border border-border pl-2 text-body">
+                <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{file.name}</span>
+                <IconButton label={`Remove ${file.name}`} onClick={() => setDraft(chat.id, { attached: attached.filter((other) => other !== file) })}><X /></IconButton>
+              </span>
+            ))}
+            {attaching > 0 && <span role="status" className="text-label text-muted-foreground">Attaching…</span>}
           </div>
         )}
-        <textarea
+        {info && !info.error && <Fields key={info.name} info={info} draft={draft} chat={chat.id} all={options} onSubmit={() => void submit()} />}
+        {writes && <textarea
           ref={box}
           rows={2}
           value={draft.text}
-          aria-label="Message to the agent"
-          placeholder={working ? "Write the next message. It waits for this turn to end." : "Ask for a change. @ adds a file, / runs a command."}
-          onChange={(e) => { setDraft(chat.id, { text: e.target.value }); setCaret(e.target.selectionStart); }}
+          aria-label={workflow ? `Message to ${workflow}` : "Message to the agent"}
+          placeholder={placeholder}
+          onChange={(e) => { recalled.current = 0; setDraft(chat.id, { text: e.target.value }); setCaret(e.target.selectionStart); }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           onFocus={() => void loadFiles(chat.space).catch(() => {})}
           className="block w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-sm leading-relaxed outline-none"
-        />
-        <div className="flex flex-wrap items-center gap-x-0.5 gap-y-1 px-2 pb-2"
+        />}
+        <div className={cn("flex flex-wrap items-center gap-x-0.5 gap-y-1 px-2 pb-2", !writes && "pt-2")}
           onClick={(e) => {
             // After a choice in a menu, go on writing. A phone would open its keyboard.
             const chose = (e.target as HTMLElement).closest("[role=dialog] button");
             if (chose && !window.matchMedia("(pointer: coarse)").matches) box.current?.focus();
           }}>
-          {fresh && place?.space.git && (
+          {fresh && !workflow && place?.space.git && (
             <Menu label="Where to work" heading="Where should the agent work?" items={[
               { label: `This folder${place.branch ? ` (${place.branch})` : ""}`, hint: "Next to your own changes", icon: <Folder />, checked: !apart, onSelect: () => setApart(false) },
               { label: "A new worktree", hint: "Its own branch and copy of the files", icon: <FolderGit2 />, checked: apart, onSelect: () => setApart(true) },
@@ -226,56 +309,85 @@ export function Composer({ chat, fresh, focused }: {
               </button>
             </Menu>
           )}
-          <Pickers chat={chat} working={working} />
-          <span className="flex-1" />
-          {chat.images && (
-            <>
-              <input ref={pictures} type="file" accept="image/*" multiple hidden
-                onChange={(e) => { void addImages([...(e.target.files ?? [])]); e.target.value = ""; }} />
-              <IconButton label="Add a picture" onClick={() => pictures.current?.click()}><ImagePlus /></IconButton>
-            </>
-          )}
-          {working && !empty && (
-            <IconButton label="Stop the agent and send this now" onClick={() => void submit(true)}><Zap /></IconButton>
-          )}
-          {working && empty ? (
-            <button type="button" aria-label="Stop the agent" title="Stop the agent" onClick={() => void act(api.stop(chat.id))}
-              className="inline-flex size-8 items-center justify-center rounded-sm bg-foreground text-background hover:brightness-90 pointer-coarse:size-11">
-              <Square className="size-3 fill-current" />
-            </button>
-          ) : (
-            <button type="button" aria-label={working ? "Send after this turn" : "Send"} title={working ? "Send after this turn" : "Send (Enter)"}
-              disabled={empty || busy} onClick={() => void submit()}
-              className="inline-flex size-8 items-center justify-center rounded-sm bg-primary text-primary-foreground hover:brightness-110 disabled:opacity-40 pointer-coarse:size-11">
-              {working ? <ListPlus className="size-4" /> : <ArrowUp className="size-4" />}
+          <Pickers chat={chat} working={working} workflows={workflows ?? []} />
+          {info?.inputs?.some((input) => input.name !== info.main && input.default !== null) && (
+            <button type="button" aria-pressed={options} onClick={() => setOptions(!options)} className={cn(picker, "aria-pressed:bg-muted aria-pressed:text-foreground")}>
+              <SlidersHorizontal /> Options
             </button>
           )}
+          {!fresh && read?.review && <EffectsMenu review={read.review} space={chat.space} className={picker} />}
+          <span className="ml-auto flex items-center gap-0.5">
+            {writes && (
+              <>
+                <input ref={chooser} type="file" multiple hidden
+                  onChange={(e) => { void attach([...(e.target.files ?? [])]); e.target.value = ""; }} />
+                <IconButton label="Attach files" onClick={() => chooser.current?.click()}><Paperclip /></IconButton>
+              </>
+            )}
+            {working && ready && !stops && (
+              <IconButton label="Stop the agent and send this now" onClick={() => void submit(true)}><Zap /></IconButton>
+            )}
+            {stops ? (
+              <button type="button" aria-label="Stop the agent" title="Stop the agent" onClick={() => void act(api.stop(chat.id))}
+                className="inline-flex size-8 items-center justify-center rounded-sm bg-foreground text-background hover:brightness-90 pointer-coarse:size-11">
+                <Square className="size-3 fill-current" />
+              </button>
+            ) : (
+              <button type="button" data-send aria-label={working ? "Send after this turn" : workflow ? `Run ${workflow}` : "Send"}
+                title={wants.length ? `Fill in ${wants.join(", ")} first` : working ? "Send after this turn" : workflow ? "Run (Enter)" : "Send (Enter)"}
+                disabled={!ready || busy} onClick={() => void submit()}
+                className="inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-sm bg-primary px-2 text-body text-primary-foreground hover:brightness-110 disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:min-w-11">
+                {working ? <ListPlus className="size-4" /> : workflow ? <><Play className="size-3.5" /> Run</> : <ArrowUp className="size-4" />}
+              </button>
+            )}
+          </span>
         </div>
       </div>
+      {fresh && read?.review && (
+        <section aria-label="What it may do" className="mt-4 max-h-[34vh] overflow-y-auto">
+          <h3 className="mb-2 font-sans text-body font-normal normal-case tracking-normal">What it may do</h3>
+          <Effects review={read.review} space={chat.space} />
+        </section>
+      )}
     </div>
   );
 }
 
-function Pickers({ chat, working }: { chat: ChatDetail; working: boolean }) {
+function Pickers({ chat, working, workflows }: { chat: ChatDetail; working: boolean; workflows: WorkflowInfo[] }) {
   const [agents, setAgents] = useState<Harness[]>([]);
   useEffect(() => { loadAgents().then(setAgents, () => {}); }, []);
   const level = chat.level ?? "ask";
   const usage = chat.usage;
   const full = usage?.size ? Math.round((usage.used / usage.size) * 100) : null;
+  const workflow = workflowOf(chat.harness);
+  const change = (harness: string) => {
+    if (harness !== chat.harness) void act(api.changeChat(chat.id, { harness }));
+  };
+  const ready = agents.filter((agent) => agent.available);
+  const answers: (MenuItem | null)[] = [...ready, ...agents.filter((agent) => !agent.available)].map((agent) => ({
+    label: agent.id,
+    icon: <Bot />,
+    hint: agent.available ? undefined : "Not installed",
+    disabled: !agent.available || working,
+    checked: agent.id === chat.harness,
+    onSelect: () => { usePrefs.setState({ harness: agent.id }); change(agent.id); },
+  }));
+  if (workflows.length) {
+    answers.splice(ready.length, 0, null, ...workflows.map((w): MenuItem => ({
+      label: w.name,
+      icon: <Workflow />,
+      hint: w.error ? "Its file has a mistake" : w.description?.split("\n")[0],
+      disabled: !!w.error || working,
+      checked: w.name === workflow,
+      onSelect: () => change(WORKFLOW + w.name),
+    })), null);
+  }
   return (
     <>
-      <Menu label="Agent" heading="Agent" items={agents.map((agent) => ({
-        label: agent.id,
-        hint: agent.available ? undefined : "Not installed",
-        disabled: !agent.available || working,
-        checked: agent.id === chat.harness,
-        onSelect: () => {
-          if (agent.id === chat.harness) return;
-          usePrefs.setState({ harness: agent.id });
-          void act(api.changeChat(chat.id, { harness: agent.id }));
-        },
-      }))}>
-        <button type="button" className={cn(picker, "text-foreground")}><span className="truncate">{chat.harness}</span><ChevronDown /></button>
+      <Menu label="Who answers" heading="An agent or a workflow" items={answers}>
+        <button type="button" aria-label={`Answers: ${workflow ?? chat.harness}`} className={cn(picker, "text-foreground")}>
+          {workflow && <Workflow />}<span className="truncate">{workflow ?? chat.harness}</span><ChevronDown />
+        </button>
       </Menu>
       {chat.connecting && !chat.options.length && (
         <span className="px-1.5 text-label text-muted-foreground" role="status">Starting…</span>
@@ -298,7 +410,7 @@ function Pickers({ chat, working }: { chat: ChatDetail; working: boolean }) {
           </button>
         </Menu>
       ))}
-      <Menu label="Permissions" heading="What the agent may do" items={(Object.keys(LEVEL_NAMES) as Level[]).map((name) => ({
+      {!workflow && <Menu label="Permissions" heading="What the agent may do" items={(Object.keys(LEVEL_NAMES) as Level[]).map((name) => ({
         label: LEVEL_NAMES[name].name, hint: LEVEL_NAMES[name].hint, checked: name === level,
         onSelect: () => {
           usePrefs.setState({ level: name });
@@ -308,7 +420,7 @@ function Pickers({ chat, working }: { chat: ChatDetail; working: boolean }) {
         <button type="button" title={chat.note ?? "What the agent may do"} className={cn(picker, level === "full" && "text-warning")}>
           <span className="truncate">{LEVEL_NAMES[level].name}{chat.note && " *"}</span><ChevronDown />
         </button>
-      </Menu>
+      </Menu>}
       {full !== null && (
         <span className={cn("px-1.5 text-label tabular-nums text-muted-foreground", full > 80 && "text-warning")}
           title={`${usage!.used.toLocaleString()} of ${usage!.size.toLocaleString()} tokens of this agent's memory are in use${usage!.cost ? `. Cost so far: ${usage!.cost.toFixed(2)}` : ""}`}>
@@ -330,6 +442,8 @@ export function Queue({ chat }: { chat: ChatDetail }) {
     setDraft(chat.id, {
       text: [message.text, draft.text].filter(Boolean).join("\n\n"),
       images: [...(message.images ?? []), ...draft.images],
+      attached: [...(message.attached ?? []), ...(draft.attached ?? [])],
+      inputs: { ...draft.inputs, ...message.inputs },
     });
   };
   return (
@@ -344,7 +458,7 @@ export function Queue({ chat }: { chat: ChatDetail }) {
       {chat.queue.map((message) => (
         <div key={message.id} className="flex min-h-8 items-center gap-1 pl-2 text-body">
           <CornerDownRight className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate">{message.text || "Picture"}</span>
+          <span className="min-w-0 flex-1 truncate">{message.text || (message.images?.length ? "Picture" : message.attached?.[0]?.name ?? "Another run")}</span>
           <IconButton label="Stop the agent and send this now" onClick={() => void act(api.sendNow(chat.id, message.id))}><Zap /></IconButton>
           <IconButton label="Edit" onClick={() => void edit(message.id)}><PencilLine /></IconButton>
           <IconButton label="Remove" onClick={() => void act(api.unqueue(chat.id, message.id))}><X /></IconButton>

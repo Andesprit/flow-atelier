@@ -21,6 +21,8 @@ from flow_atelier.services.workspace.git import WorkspaceError
 SCROLLBACK_BYTES = 2 * 1024 * 1024
 # How long a new shell waits for the size of the page that shows it.
 SIZE_SECONDS = 2
+# How long keys wait for a new shell's prompt. Sent before it, they would show twice.
+PROMPT_SECONDS = 2
 READ_BYTES = 64 * 1024
 # A page that reads this far behind is dropped; it reconnects and gets the scrollback.
 VIEWER_BYTES = 4 * 1024 * 1024
@@ -89,6 +91,7 @@ class Terminal:
         self._tail = b""
         self._watch: asyncio.Task[None] | None = None
         self._sized = asyncio.Event()
+        self._spoke = asyncio.Event()
         # Typed rather than exec'd, so the shell stays when the program ends.
         self._typed = bytearray(f"{command}\n".encode() if command else b"")
         self._writing = False
@@ -117,6 +120,9 @@ class Terminal:
                 viewer.feed(bytes(self.history))
             self.changed(self)
             return
+        self._writing = True
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._spoke.wait(), PROMPT_SECONDS)
         self._write()
         await self._follow()
 
@@ -154,6 +160,7 @@ class Terminal:
         if not data:
             self._ended()
             return
+        self._spoke.set()
         self.history += data
         if len(self.history) > SCROLLBACK_BYTES:
             cut = self.history.find(b"\n", len(self.history) - SCROLLBACK_BYTES * 3 // 4)

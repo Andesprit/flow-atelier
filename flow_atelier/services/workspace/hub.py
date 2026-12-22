@@ -5,21 +5,25 @@ import asyncio
 import json
 import logging
 import re
+import shutil
 import time
+from collections.abc import AsyncIterator
 from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from flow_atelier.core.atelier import Atelier
+from flow_atelier.services.api.server_runs import ServerRuns
 from flow_atelier.services.executor.harness import AcpHarnessExecutor
 from flow_atelier.services.executor.login_files import replace_private
 from flow_atelier.services.store.events import file_lock
 from flow_atelier.services.workspace import git
-from flow_atelier.services.workspace.agents import AgentSession
+from flow_atelier.services.workspace.agents import WORKFLOW, AgentSession, Errand
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.spaces import Spaces
 from flow_atelier.services.workspace.terminals import Terminal
+from flow_atelier.services.workspace.workflows import RUN, RunSessions, Workflows
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +31,29 @@ SAVE_SECONDS = 3
 FLUSH_SECONDS = 0.04
 # An agent nobody talked to for this long is stopped; its next message starts it again.
 REST_SECONDS = 20 * 60
+CHATS_FOUND = 20
+# How much of a change the agent reads to write its commit message.
+DIFF_TEXT = 60_000
+COMMIT_PROMPT = """\
+Write the message for one git commit. Everything you need is below: use no tools and change \
+nothing.
+
+Answer with the message only, with no quotes and no comments around it. The first line says what \
+the commit does, in at most 72 characters. Add an empty line and a short body only when the diff \
+does not show why the change was made or what a reader must know. Follow the style and language \
+of the recent messages.
+
+Recent messages:
+{recent}
+
+Files in this commit:
+{files}
+
+The diff:
+{diff}"""
+FILE_BYTES = 50_000_000
+# A file that was attached but never sent, or whose message is gone, is kept this long.
+UNUSED_SECONDS = 7 * 86_400
 # The names people know, before the rest of the registry.
 FAVOURITES = ("claude-code", "codex", "gemini", "opencode", "copilot", "cursor")
 
@@ -66,19 +93,24 @@ class Page:
 
 
 class Workspace:
-    """The chats and terminals of one server.
+    """The chats, terminals and workflow runs of one server.
 
     :param atelier: supplies the installed agents and the user's folder.
+    :param runs: the runs this server owns.
     """
 
-    def __init__(self, atelier: Atelier) -> None:
+    def __init__(self, atelier: Atelier, runs: ServerRuns) -> None:
         self.atelier = atelier
         global_dir = atelier.settings.global_atelier_dir.resolve()
         self.spaces = Spaces(global_dir, atelier.settings.atelier_dir.resolve().parent)
         self.folder = global_dir / "chats"
+        self.attached = self.folder / "files"
         self.agents: dict[str, AgentSession] = {}
         self.terminals: dict[str, Terminal] = {}
         self.pages: set[Page] = set()
+        self.workflows = Workflows(runs)
+        self.runs = RunSessions(self, self.workflows)
+        runs.inputs.changed = self._asked
         self._dirty: set[str] = set()
         self._tasks: set[asyncio.Task[Any]] = set()
         self._lock = ExitStack()
@@ -104,7 +136,9 @@ class Workspace:
             self._lock = lock.pop_all()
         self.open = True
         self._load()
-        self._spawn(self._keep())
+        self.runs.load()
+        for work in (self._keep(), self.runs.keep_list(), self.runs.follow()):
+            self._spawn(work)
 
     def _spawn(self, work: Any) -> asyncio.Task[Any]:
         task = asyncio.create_task(work)
@@ -114,15 +148,24 @@ class Workspace:
 
     def _load(self) -> None:
         for path in self.folder.glob("*.json"):
+            if path == self.runs.path:
+                continue
             try:
                 saved = json.loads(path.read_text(encoding="utf-8"))
                 session = AgentSession(
-                    saved, self._executor(saved["harness"]), self._emit, self._changed
+                    saved, self._executor(saved["harness"]), self._emit, self._changed,
+                    self.workflows,
                 )
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 logger.warning("could not read the saved chat %s: %s", path, exc)
                 continue
             self.agents[session.id] = session
+            self.runs.claimed.update(session.runs)
+        used = {id for session in self.agents.values() for id in session.attached}
+        for path in self.attached.glob("*"):
+            with suppress(OSError):
+                if path.name not in used and time.time() - path.stat().st_mtime > UNUSED_SECONDS:
+                    shutil.rmtree(path)
 
     async def _keep(self) -> None:
         """Save changed chats every few seconds and stop agents nobody uses."""
@@ -134,7 +177,7 @@ class Workspace:
                 if time.monotonic() - session.last_used < REST_SECONDS:
                     continue
                 with suppress(Exception):
-                    if session.items or session.id in watched:
+                    if session.items or session.title or session.id in watched:
                         await session.rest()
                     else:  # Opened and never used.
                         await self.delete_chat(session.id)
@@ -143,7 +186,7 @@ class Workspace:
         """Write every chat that changed since the last save."""
         dirty, self._dirty = self._dirty, set()
         for session in (self.agents[id] for id in dirty if id in self.agents):
-            if not session.items:
+            if not session.items and not session.title:
                 continue
             try:
                 replace_private(self.folder / f"{session.id}.json",
@@ -156,9 +199,11 @@ class Workspace:
         """Stop every agent and terminal, keeping the chats for the next start."""
         if not self.open:
             return
-        for task in list(self._tasks):
+        tasks = list(self._tasks)
+        for task in tasks:
             task.cancel()
         await asyncio.gather(
+            *tasks,
             *(s.close() for s in self.agents.values()),
             *(t.close() for t in self.terminals.values()),
             return_exceptions=True,
@@ -169,17 +214,32 @@ class Workspace:
 
     # --- Pages ----------------------------------------------------------------
 
+    def say(self, message: dict[str, Any], to: str | None = None) -> None:
+        """Tell every page, or only those that show the session ``to``."""
+        for page in self.pages:
+            if to is None or to in page.watching:
+                page.push(message)
+
     def _emit(self, session: AgentSession, message: dict[str, Any]) -> None:
         self._dirty.add(session.id)
-        for page in self.pages:
-            if session.id in page.watching:
-                page.push({**message, "session": session.id})
+        if message["type"] == "item" and message["item"]["kind"] == "run":
+            self.runs.claimed.add(message["item"]["flow"])
+            self.runs.look.set()
+        self.say({**message, "session": session.id}, session.id)
+
+    def _asked(self, flow_id: str) -> None:
+        """A run started or stopped waiting for a person."""
+        waits = self.runs.waits(flow_id)
+        for session in self.agents.values():
+            if session.turn is not None and flow_id in session.runs[-1:]:
+                session.waiting = waits
+                session._refresh()
+        self.runs.look.set()
 
     def _changed(self, session: AgentSession | Terminal) -> None:
         if isinstance(session, AgentSession):
             self._dirty.add(session.id)
-        for page in self.pages:
-            page.push({"type": "session", "session": session.view()})
+        self.say({"type": "session", "session": session.view()})
 
     def _gone(self, session_id: str) -> None:
         for page in self.pages:
@@ -187,17 +247,20 @@ class Workspace:
             page.push({"type": "gone", "session": session_id})
 
     def sessions(self) -> list[dict[str, Any]]:
-        """Describe every chat and terminal."""
-        return [s.view() for s in (*self.agents.values(), *self.terminals.values())]
+        """Describe every chat, terminal and run."""
+        return [*(s.view() for s in (*self.agents.values(), *self.terminals.values())),
+                *self.runs.views.values()]
 
     @property
     def busy(self) -> bool:
         """Whether an agent is in a turn or a terminal runs a program."""
         return any(s["state"] in ("working", "blocked") or s.get("program")
-                   for s in self.sessions())
+                   for s in self.sessions() if s["kind"] != "run")
 
     def watch(self, page: Page, session_id: str) -> None:
-        """Send a page one chat's whole transcript, then each change to it."""
+        """Send a page one chat's or run's whole transcript, then each change to it."""
+        if session_id.startswith(RUN):
+            return self.runs.watch(page, session_id)
         session = self.agents.get(session_id)
         if session is None:
             page.push({"type": "gone", "session": session_id})
@@ -240,21 +303,30 @@ class Workspace:
                        picked: dict[str, str] | None = None) -> AgentSession:
         """Open a chat and start its agent, so its models are ready to choose from."""
         root = await self.spaces.resolve(space)
+        session = AgentSession(
+            {"id": uuid4().hex, "space": str(root), "harness": harness, "level": level,
+             "picked": picked or {}},
+            self.usable(harness), self._emit, self._changed, self.workflows,
+        )
+        self.agents[session.id] = session
+        self._changed(session)
+        self._spawn(self._warm(session))
+        return session
+
+    def usable(self, harness: str) -> AcpHarnessExecutor | None:
+        """Return how to start an agent; ``None`` for a workflow, which needs none.
+
+        :raises WorkspaceError: when the agent cannot run on this computer.
+        """
+        if harness.startswith(WORKFLOW):
+            return None
         executor = self._executor(harness)
         if executor is None:
             raise WorkspaceError(f"{harness} is not an agent Atelier knows")
         available, why = executor.is_available()
         if not available:
             raise WorkspaceError(f"{harness} cannot start: {why}")
-        session = AgentSession(
-            {"id": uuid4().hex, "space": str(root), "harness": harness, "level": level,
-             "picked": picked or {}},
-            executor, self._emit, self._changed,
-        )
-        self.agents[session.id] = session
-        self._changed(session)
-        self._spawn(self._warm(session))
-        return session
+        return executor
 
     async def _warm(self, session: AgentSession) -> None:
         with suppress(Exception):  # The first message reports the reason.
@@ -272,13 +344,106 @@ class Workspace:
         session = self.chat(session_id)
         await session.close()
         self.agents.pop(session_id, None)
+        for flow_id in session.runs:  # Its runs stay in the history, not in the list.
+            self.runs.mark(flow_id, hidden=True)
         self._dirty.discard(session_id)
         (self.folder / f"{session_id}.json").unlink(missing_ok=True)
+        used = {id for other in self.agents.values() for id in other.attached}
+        for id in session.attached - used:
+            shutil.rmtree(self.attached / id, ignore_errors=True)
         root = Path(session.space)
         if (root / ".git").exists():
             with suppress(WorkspaceError):
                 await git.drop_snapshots(root, session.refs)
         self._gone(session_id)
+
+    async def cut_chat(self, session_id: str, message_id: str, files: bool) -> dict[str, Any]:
+        """Take a message and all after it out of a chat, and return it to write again."""
+        session = self.chat(session_id)
+        had = set(session.runs)
+        message = await session.cut(message_id, files, lambda: self.check_quiet(session.space))
+        for flow_id in had - set(session.runs):
+            self.runs.mark(flow_id, hidden=True)
+        return message
+
+    async def copy_chat(self, session_id: str, until: str | None) -> AgentSession:
+        """Open a chat that begins with a copy of another one."""
+        source = self.chat(session_id)
+        saved = source.copy(until)
+        session = AgentSession(saved, source.executor, self._emit, self._changed, self.workflows)
+        kept = {
+            f"{session.refs}/{item['id']}/{name}": item[name]
+            for item in session.items for name in ("snapshot", "before", "after") if item.get(name)
+        }
+        if kept:
+            await git.keep_snapshots(Path(session.space), kept)
+        self.agents[session.id] = session
+        self._changed(session)
+        return session
+
+    def find(self, text: str) -> list[dict[str, Any]]:
+        """Find chats in which something was said, the latest first."""
+        wanted, found = text.casefold(), []
+        for session in sorted(self.agents.values(), key=lambda s: -s.updated_at):
+            for item in reversed(session.items):
+                said = item.get("text") if item["kind"] in ("user", "assistant") else None
+                if said and (at := said.casefold().find(wanted)) >= 0:
+                    begin = max(0, at - 40)
+                    found.append({
+                        "session": session.id,
+                        "text": ("…" if begin else "") + " ".join(said[begin:at + 120].split()),
+                    })
+                    break
+            if len(found) >= CHATS_FOUND:
+                break
+        return found
+
+    async def attach(self, name: str, content: AsyncIterator[bytes]) -> dict[str, str]:
+        """Keep a file from the person's browser for a message to come."""
+        file = {"id": uuid4().hex, "name": file_name(name)}
+        folder = self.attached / file["id"]
+        folder.mkdir(mode=0o700, parents=True)
+        try:
+            size = 0
+            with (folder / file["name"]).open("wb") as out:
+                async for part in content:
+                    size += len(part)
+                    if size > FILE_BYTES:
+                        raise WorkspaceError(f"Files can be up to {FILE_BYTES // 1_000_000} MB")
+                    out.write(part)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        return file
+
+    def attachment(self, id: str, name: str) -> dict[str, str]:
+        """Return an attached file with its path, for the agent to read."""
+        path = self.attached / id / file_name(name)
+        if not path.is_file():
+            raise WorkspaceError(f"{name} is no longer here. Attach it again.")
+        return {"id": id, "name": path.name, "path": str(path)}
+
+    async def commit_message(self, root: Path, paths: list[str], readable: list[str],
+                             harness: str, picked: dict[str, str]) -> str:
+        """Ask an agent for the message of a commit with these files.
+
+        :param readable: the ones whose changes the agent is shown.
+        """
+        old = await git.compare_ref(root, "uncommitted")
+        diff = ""
+        for path in readable[:200]:
+            if len(diff) < DIFF_TEXT:
+                diff += await git.patch(root, path, None, old)
+        if len(diff) > DIFF_TEXT:
+            diff = diff[:DIFF_TEXT] + "\n[the rest is left out]"
+        recent = "\n".join(f"- {c['subject']}" for c in await git.commits(root, 10)) or "- (none)"
+        errand = Errand(root, harness, self.usable(harness), self.workflows, picked)
+        self._tasks.add(task := asyncio.create_task(errand.answer_to(
+            COMMIT_PROMPT.format(files="\n".join(f"- {p}" for p in paths[:200]), recent=recent,
+                                 diff=diff))))
+        task.add_done_callback(self._tasks.discard)
+        said = await task
+        return re.sub(r"^```\w*\n|\n```$", "", said).strip()
 
     # --- Terminals ----------------------------------------------------------------
 
@@ -307,6 +472,20 @@ class Workspace:
         self.terminals.pop(terminal_id, None)
         self._gone(terminal_id)
 
+    def check_quiet(self, space: str) -> None:
+        """Refuse to change files under an agent that is working on them.
+
+        :raises WorkspaceError: when a chat of this folder, or of one around or inside it, is in
+            a turn.
+        """
+        root = Path(space)
+        for session in self.agents.values():
+            other = Path(session.space)
+            if session.turn is not None and (
+                other.is_relative_to(root) or root.is_relative_to(other)
+            ):
+                raise WorkspaceError("An agent is working in this folder. Stop it first.")
+
     async def remove_worktree(self, project: str, path: str, force: bool) -> None:
         """Close what runs in a worktree and delete its folder; its branch stays."""
         root = await self.spaces.repo(project)
@@ -321,6 +500,17 @@ class Workspace:
             await self.close_terminal(terminal.id)
         await git.remove_worktree(root, tree, force)
         await self.spaces.view()
+
+
+_UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
+
+
+def file_name(name: str) -> str:
+    """Return a name from a browser as one that any disk takes."""
+    clean = _UNSAFE.sub("_", name).strip().rstrip(" .")
+    if len(clean) > 150:
+        clean = clean[-150:].lstrip(" .")
+    return clean or "file"
 
 
 _BRANCH = re.compile(r"[^a-z0-9]+")

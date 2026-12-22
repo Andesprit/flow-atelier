@@ -8,11 +8,14 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import tempfile
 from contextlib import suppress
+from itertools import batched
 from pathlib import Path
 from typing import Any
+from weakref import WeakValueDictionary
 
 from flow_atelier.services.executor.base import child_environ
 
@@ -27,6 +30,18 @@ LITERAL = {"GIT_LITERAL_PATHSPECS": "1"}
 
 class WorkspaceError(ValueError):
     """Something the person has to fix, in words the page can show."""
+
+
+_still: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+def still(root: Path | str) -> asyncio.Lock:
+    """Return the lock that keeps a folder's files as they are.
+
+    Held to change many files at once, and to save them before a turn: a turn
+    that began halfway would take the rest of the change for its own.
+    """
+    return _still.setdefault(str(root), asyncio.Lock())
 
 
 async def run(
@@ -217,15 +232,22 @@ async def changes(root: Path, scope: str = "uncommitted") -> dict[str, Any]:
 
 
 async def patch(root: Path, path: str, old_path: str | None, old: str,
-                new: str | None = None) -> str:
-    """Return the diff of one file between two trees, or a tree and the working files."""
+                new: str | None = None, spaces: bool = True) -> str:
+    """Return the diff of one file between two trees, or a tree and the working files.
+
+    :param spaces: ``False`` leaves out lines where only spaces changed.
+    """
     paths = [p for p in (old_path, path) if p]
     refs = [old] if new is None else [old, new]
+    env = {"GIT_OPTIONAL_LOCKS": "0", "GIT_LITERAL_PATHSPECS": "1"}
     text = await run(
-        root, "diff", "--no-color", "--no-ext-diff", "-M", *refs, "--", *paths,
-        env={"GIT_OPTIONAL_LOCKS": "0", "GIT_LITERAL_PATHSPECS": "1"},
+        root, "diff", "--no-color", "--no-ext-diff", "-M", *([] if spaces else ["-w"]),
+        *refs, "--", *paths, env=env,
     )
-    if not text and new is None and (root / path).is_file():
+    if not text and new is None and (root / path).is_file() and (
+        # Empty also when only spaces changed in a file git knows.
+        spaces or not await run(root, "ls-files", "--", path, env=env)
+    ):
         text = await run(
             root, "diff", "--no-color", "--no-ext-diff", "--no-index", "--", os.devnull, path,
             ok=(0, 1),
@@ -276,6 +298,61 @@ async def push(root: Path) -> str:
         remote = "origin" if "origin" in remotes else remotes[0]
         await run(root, "push", "-u", remote, "HEAD", timeout=600)
     return name
+
+
+async def fetch(root: Path) -> None:
+    """Learn what is new on the server, without changing any file."""
+    await run(root, "fetch", "--prune", timeout=600)
+
+
+async def pull(root: Path) -> None:
+    """Bring the commits that :func:`fetch` found into the branch, when none has to be merged."""
+    try:
+        await run(root, "merge", "--ff-only", "@{upstream}", timeout=600)
+    except WorkspaceError as exc:
+        if "fast-forward" not in str(exc):
+            raise
+        raise WorkspaceError(
+            "This branch and the server both have new commits. Merge or rebase them in a "
+            "terminal, or ask the agent to do it."
+        ) from exc
+
+
+async def switch(root: Path, branch: str, create: bool) -> None:
+    """Move the folder to another branch, or to a new one that starts here.
+
+    Changes that are not committed come along; git refuses when they do not fit.
+    """
+    await _check_branch(root, branch)
+    await run(root, "switch", *(["-c"] if create else []), branch, timeout=300)
+
+
+async def commits(root: Path, limit: int, skip: int = 0) -> list[dict[str, Any]]:
+    """List the current branch's commits, the newest first.
+
+    ``pushed`` is ``False`` for one that no server branch has, when there is a server.
+    """
+    if not await has_commit(root):
+        return []
+    text, mine, remotes = await asyncio.gather(
+        run(root, "log", "-z", "--no-show-signature", "--format=%H%x00%P%x00%an%x00%at%x00%s",
+            f"--max-count={limit}", f"--skip={skip}", "HEAD"),
+        run(root, "rev-list", f"--max-count={skip + limit}", "HEAD", "--not", "--remotes"),
+        run(root, "remote"),
+    )
+    unpushed = set(mine.split()) if remotes else set()
+    return [
+        {"id": id, "parent": parents.split(" ")[0] or None, "author": author, "at": int(at),
+         "subject": subject, "pushed": id not in unpushed}
+        for id, parents, author, at, subject in batched(text.split("\0")[:-1], 5, strict=True)
+    ]
+
+
+async def parent_of(root: Path, commit_id: str) -> str:
+    """Return the first parent of a commit, or the empty tree for the very first one."""
+    with suppress(WorkspaceError):
+        return (await run(root, "rev-parse", "--verify", "-q", f"{commit_id}^")).strip()
+    return EMPTY_TREE
 
 
 async def pull_request(root: Path) -> dict[str, Any] | None:
@@ -403,6 +480,21 @@ async def _put_back(root: Path, target: str, files: dict[str, str]) -> list[str]
     return changed
 
 
+async def keep_snapshots(root: Path, refs: dict[str, str]) -> None:
+    """Give snapshots more hidden refs, so they outlive the ones they have.
+
+    :param refs: the snapshot each new ref names. One that git already dropped is left out.
+    """
+    if not refs:
+        return
+    known = await run(root, "cat-file", "--batch-check=%(objectname) %(objecttype)",
+                      data="\n".join(refs.values()) + "\n")
+    there = {line.split(" ")[0] for line in known.splitlines() if line.endswith(" commit")}
+    data = "".join(f"update {ref} {id}\n" for ref, id in refs.items() if id in there)
+    if data:
+        await run(root, "update-ref", "--stdin", data=data)
+
+
 async def drop_snapshots(root: Path, prefix: str) -> None:
     """Forget the hidden refs under ``prefix`` so git can reclaim their space."""
     refs = await run(root, "for-each-ref", "--format=delete %(refname)", prefix)
@@ -439,15 +531,30 @@ async def branches(root: Path) -> list[str]:
     return text.split("\n")[:-1]
 
 
+async def remote_branches(root: Path) -> list[str]:
+    """List the branches only the server has, without the server's own name."""
+    text = await run(
+        root, "for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=3)",
+        "refs/remotes",
+    )
+    here = set(await branches(root))
+    names = dict.fromkeys(name for name in text.split("\n") if name and name != "HEAD")
+    return [name for name in names if name not in here]
+
+
+async def _check_branch(root: Path, branch: str) -> None:
+    try:
+        await run(root, "check-ref-format", "--branch", branch)
+    except WorkspaceError:
+        raise WorkspaceError(f"{branch!r} is not a valid branch name") from None
+
+
 async def add_worktree(root: Path, folder: Path, branch: str, base: str | None) -> Path:
     """Check out ``branch`` in its own folder, creating it from ``base`` when new.
 
     :returns: the new checkout.
     """
-    try:
-        await run(root, "check-ref-format", "--branch", branch)
-    except WorkspaceError:
-        raise WorkspaceError(f"{branch!r} is not a valid branch name") from None
+    await _check_branch(root, branch)
     slug = "".join(c if c.isalnum() or c in "._-" else "-" for c in branch).strip(".-")
     path = folder / (slug or "worktree")
     if path.exists():
@@ -465,3 +572,26 @@ async def remove_worktree(root: Path, path: Path, force: bool) -> None:
     """Delete a worktree's folder. Its branch stays."""
     args = ["worktree", "remove", *(["--force"] if force else []), str(path)]
     await run(root, *args, timeout=300)
+
+
+async def clone(address: str, folder: Path) -> Path:
+    """Copy a repository into a new folder inside ``folder``.
+
+    :param address: anything ``git clone`` takes, or ``owner/name`` for one on GitHub.
+    :returns: the new folder.
+    """
+    address = address.strip()
+    if re.fullmatch(r"[\w.-]+/[\w.-]+", address):
+        address = f"https://github.com/{address}"
+    name = re.split(r"[/:\\]", address.rstrip("/\\"))[-1].removesuffix(".git")
+    if not name or name.startswith(".") or address.startswith("-"):
+        raise WorkspaceError("Write the address of a repository")
+    path = folder / name
+    if path.exists():
+        raise WorkspaceError(f"{path} already exists")
+    try:
+        await run(folder, "clone", "--", address, str(path), timeout=1800)
+    except BaseException:  # A stopped copy would be in the way of the next try.
+        shutil.rmtree(path, ignore_errors=True)
+        raise
+    return path.resolve()

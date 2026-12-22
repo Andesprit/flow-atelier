@@ -1,13 +1,16 @@
+import type { InputRequest } from "./runs";
+
 export type Level = "plan" | "ask" | "edits" | "full";
 export type SessionState = "working" | "blocked" | "failed" | "done" | "idle" | "ended";
 
-/** One line in the sidebar: a chat with an agent, or a terminal. */
+/** One line in the sidebar: a chat, a terminal, or a workflow run that no chat asked for. */
 export interface Session {
   id: string;
-  kind: "agent" | "terminal";
+  kind: "agent" | "terminal" | "run";
   space: string;
   state: SessionState;
   title: string;
+  /** Who answers in a chat: an agent, or `workflow:` and a name. */
   harness?: string;
   level?: Level;
   createdAt?: number;
@@ -16,6 +19,8 @@ export interface Session {
   /** The agent a terminal reported, if any. */
   agent?: string | null;
   program?: string | null;
+  /** For a run, the workflow it runs. */
+  workflow?: string;
 }
 
 export interface Worktree {
@@ -33,6 +38,31 @@ export interface Space {
   git: boolean;
   home: boolean;
   worktrees: Worktree[];
+  /** Commands the person runs often here and in its worktrees. */
+  actions?: FolderAction[];
+}
+
+export interface FolderAction {
+  name: string;
+  command: string;
+  /** Runs by itself in each new worktree. */
+  setup: boolean;
+}
+
+/** A file from outside the folder, given to one message. */
+export interface Attached {
+  id: string;
+  name: string;
+}
+
+export interface CommitInfo {
+  id: string;
+  parent: string | null;
+  author: string;
+  at: number;
+  subject: string;
+  /** False when no branch on the server has it. */
+  pushed: boolean;
 }
 
 export interface ChangedFile {
@@ -65,13 +95,19 @@ export interface AskOption {
 interface Base {
   id: string;
   at: number;
+  /** In a run, the step this belongs to. */
+  step?: string | null;
 }
 export interface UserItem extends Base {
   kind: "user";
   text: string;
   files: string[];
   images: { mime: string; data: string }[];
+  attached?: Attached[];
   snapshot?: string;
+  to?: string;
+  /** What a workflow was given beside the text. */
+  inputs?: Record<string, string>;
 }
 export interface TextItem extends Base {
   kind: "assistant" | "thought";
@@ -116,7 +152,57 @@ export interface TurnEndItem extends Base {
   before: string | null;
   after: string | null;
 }
+/** A workflow's run that answered in a chat. The run keeps its own steps. */
+export interface RunItem extends Base {
+  kind: "run";
+  flow: string;
+  name: string;
+  status: RunStatus;
+  /** What went wrong. */
+  text: string;
+  /** What the last steps gave. */
+  results?: RunEndItem["results"];
+  /** A later message went on with this run, which shows there. */
+  continued?: boolean;
+}
+/** One round of one step in a run. */
+export interface StepItem extends Base {
+  kind: "step";
+  name: string;
+  tool: string;
+  about: string;
+  round: number;
+  of: number;
+  state: "pending" | "running" | "completed" | "failed" | "skipped" | "cancelled" | "stopped";
+  flow: string;
+  seconds: number | null;
+  prompt: string | null;
+  reason: string | null;
+}
+/** A question the workflow asked a person, and the answer. */
+export interface GateItem extends Base {
+  kind: "gate";
+  prompt: string;
+  answer: string;
+  allowed: boolean;
+}
+export interface RequestItem extends Base {
+  kind: "request";
+  request: InputRequest;
+}
+export interface RunEndItem extends Base {
+  kind: "run_end";
+  status: RunStatus;
+  seconds: number | null;
+  results: { task: string; text: string; code: boolean }[];
+}
+export type RunStatus = "running" | "completed" | "failed" | "crashed" | "stopped";
 export type Item =
+  | RunItem
+  | StepItem
+  | GateItem
+  | RequestItem
+  | RunEndItem
   | UserItem
   | TextItem
   | ToolItem
@@ -138,6 +224,8 @@ export interface QueuedMessage {
   text: string;
   files?: string[];
   images?: { mime: string; data: string }[];
+  attached?: Attached[];
+  inputs?: Record<string, string>;
 }
 
 export interface ChatDetail extends Session {
@@ -150,6 +238,36 @@ export interface ChatDetail extends Session {
   connecting: boolean;
   /** Set when the agent cannot be held to the chosen permissions. */
   note: string | null;
+}
+
+/** What surrounds a run's conversation. */
+export interface RunDetail {
+  id: string;
+  kind: "run";
+  space: string;
+  state: SessionState;
+  flow: string;
+  title: string;
+  workflow: string;
+  status: RunStatus;
+  startedAt: number | null;
+  finishedAt: number | null;
+  parent: string | null;
+  inputs: Record<string, string>;
+  /** This server runs it, so it can be stopped from here. */
+  here: boolean;
+}
+
+export interface WorkflowInfo {
+  name: string;
+  source: "project" | "global";
+  /** Why its file cannot be used. The rest is missing then. */
+  error: string | null;
+  description?: string;
+  /** The input a message fills in. */
+  main?: string | null;
+  inputs?: { name: string; about: string; default: string | null }[];
+  steps?: { name: string; tool: string; about: string }[];
 }
 
 export interface Harness {

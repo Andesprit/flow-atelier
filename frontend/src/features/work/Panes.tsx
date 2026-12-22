@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { cn } from "@/lib/cn";
-import { open, openChat, openTerminal } from "./actions";
+import { open, openChat, openTerminal, viewOf } from "./actions";
 import { api } from "./api";
 import { BrowserPane } from "./BrowserPane";
 import { ChangesPane } from "./ChangesPane";
@@ -16,7 +16,7 @@ import {
   type Node, type Pane, type Split, type Tab, type View,
 } from "./layout";
 import { RunPane } from "./RunPane";
-import { useWork } from "./store";
+import { RUN, useWork } from "./store";
 import type { Session } from "./types";
 import { fileName, IconButton, keys, StateIcon } from "./ui";
 import { WorkflowPane } from "./WorkflowPane";
@@ -47,8 +47,8 @@ export function place(node: Node, box: Box = { left: 0, top: 0, width: 1, height
 
 export function useViewName(space: string, view: View): { name: string; icon: ReactNode } {
   const session = useWork((s) =>
-    view.kind === "chat" || view.kind === "terminal" ? s.sessions.find((x) => x.id === view.ref) : undefined);
-  const run = useData((s) => (view.kind === "run" ? s.runs.find((r) => r.flowId === view.ref) : undefined));
+    view.kind === "chat" || view.kind === "terminal" || view.kind === "run"
+      ? s.sessions.find((x) => x.id === (view.kind === "run" ? RUN + view.ref : view.ref)) : undefined);
   switch (view.kind) {
     case "chat":
       return { name: session?.title ?? "Chat", icon: session ? <StateIcon state={session.state} /> : <MessageSquare /> };
@@ -57,24 +57,20 @@ export function useViewName(space: string, view: View): { name: string; icon: Re
     case "file":
       return { name: fileName(view.ref), icon: <FileText /> };
     case "changes":
-      return { name: view.turn ? "Turn changes" : "Changes", icon: <GitCompare /> };
+      return { name: view.turn?.title ?? "Changes", icon: <GitCompare /> };
     case "run":
       return {
-        name: run?.conduitName ?? (view.ref.split("_").slice(2).join("_") || "Run"),
-        icon: run ? <StateIcon state={RUN_STATE[run.status]} /> : <Workflow />,
+        name: session?.title ?? (view.ref.split("_").slice(2).join("_") || "Run"),
+        icon: session ? <StateIcon state={session.state} /> : <Workflow />,
       };
     case "workflow":
-      return { name: view.ref || "Workflows", icon: <Workflow /> };
+      return { name: "Workflows", icon: <Workflow /> };
     case "browser":
       return { name: view.ref.replace(/^https?:\/\//, "").replace(/\/$/, "") || "Browser", icon: <AppWindow /> };
     default:
       return { name: placeOf(useData.getState().spaces, space)?.name ?? "New tab", icon: <Columns2 /> };
   }
 }
-
-export const RUN_STATE = {
-  running: "working", waiting: "blocked", failed: "failed", crashed: "failed", done: "done", cancelled: "idle",
-} as const;
 
 /** Close a pane. A shell that waits for a command ends; a running program stays in the sidebar. */
 export async function shut(space: string, pane: Pane) {
@@ -209,11 +205,11 @@ const Content = memo(function Content({ pane, space, focused, visible }: {
     case "file":
       return <FilePane key={view.ref} space={space} path={view.ref} line={view.line} stamp={view.stamp} visible={visible} />;
     case "changes":
-      return <ChangesPane space={space} repo={view.turn ? "" : view.ref} scope={view.scope} path={view.path} stamp={view.stamp} turn={view.turn} visible={visible} />;
+      return <ChangesPane space={space} repo={view.turn ? view.turn.repo ?? "" : view.ref} scope={view.scope} path={view.path} stamp={view.stamp} turn={view.turn} visible={visible} />;
     case "run":
-      return <RunPane key={view.ref} flowId={view.ref} space={space} visible={visible} />;
+      return <RunPane key={view.ref} flowId={view.ref} space={space} focused={focused} visible={visible} />;
     case "workflow":
-      return <WorkflowPane space={space} pane={pane.id} name={view.ref} again={view.again} />;
+      return <WorkflowPane space={space} pane={pane.id} />;
     case "browser":
       return <BrowserPane space={space} pane={pane.id} url={view.ref} focused={focused} />;
     default:
@@ -254,7 +250,7 @@ export function Start({ space, pane }: { space: string; pane?: string }) {
               {recent.map((session) => (
                 <li key={session.id}>
                   <button type="button" className="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-body hover:bg-muted pointer-coarse:min-h-11"
-                    onClick={() => open(space, { kind: session.kind === "agent" ? "chat" : "terminal", ref: session.id }, where)}>
+                    onClick={() => open(space, viewOf(session), where)}>
                     <StateIcon state={session.state} terminal={session.kind === "terminal"} /><span className="truncate">{session.title}</span>
                   </button>
                 </li>

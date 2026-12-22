@@ -1,0 +1,190 @@
+import { memo, useState, type ReactNode } from "react";
+import {
+  ArrowRightLeft, Brain, ChevronRight, FileText, Globe, PencilLine, Search, ShieldCheck, ShieldX,
+  SquareTerminal, Trash2, Wrench,
+} from "lucide-react";
+import { cn } from "@/lib/cn";
+import { DiffView } from "./DiffView";
+import { parseDiff } from "./diff";
+import { Markdown } from "./Markdown";
+import type { AskItem, Item, PlanItem, TextItem, ToolItem } from "./types";
+import { Counts } from "./ui";
+
+type Step = ToolItem | TextItem | AskItem;
+export type Block =
+  | { kind: "steps"; id: string; steps: Step[] }
+  | { kind: "item"; id: string; item: Exclude<Item, ToolItem | AskItem> };
+
+/** Put the agent's steps between two texts into one block. Open questions are left out: they have their own place. */
+export function blocks(items: Item[]): Block[] {
+  const result: Block[] = [];
+  for (const item of items) {
+    if (item.kind === "ask" && item.answer === null) continue;
+    if (item.kind === "tool" || item.kind === "thought" || item.kind === "ask") {
+      const last = result[result.length - 1];
+      if (last?.kind === "steps") last.steps.push(item as Step);
+      else result.push({ kind: "steps", id: item.id, steps: [item as Step] });
+    } else {
+      result.push({ kind: "item", id: item.id, item });
+    }
+  }
+  return result;
+}
+
+export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** Say in one line what a group of steps did. */
+export function summarise(steps: Step[]): string {
+  const tools = steps.filter((step): step is ToolItem => step.kind === "tool");
+  const count = (...kinds: string[]) => tools.filter((tool) => kinds.includes(tool.tool)).length;
+  const edited = new Set(
+    tools.filter((t) => ["edit", "delete", "move"].includes(t.tool))
+      .flatMap((t) => (t.paths?.length ? t.paths.map((p) => p.path) : [t.title])),
+  ).size;
+  const ran = count("execute");
+  const read = count("read");
+  const looked = count("search", "fetch");
+  const other = tools.length - ran - read - looked - count("edit", "delete", "move");
+  const said = [
+    edited && `edited ${plural(edited, "file")}`,
+    ran && `ran ${plural(ran, "command")}`,
+    read && `read ${plural(read, "file")}`,
+    looked && `searched ${looked === 1 ? "once" : `${looked} times`}`,
+    other && `took ${plural(other, "other step")}`,
+  ].filter(Boolean).join(", ");
+  return said ? said[0].toUpperCase() + said.slice(1) : "Thought about it";
+}
+
+const ICONS: Record<string, typeof Wrench> = {
+  read: FileText, edit: PencilLine, delete: Trash2, move: ArrowRightLeft, search: Search,
+  execute: SquareTerminal, think: Brain, fetch: Globe,
+};
+
+export function Fold({ icon, title, end, children, start = false, tone }: {
+  icon: ReactNode;
+  title: ReactNode;
+  end?: ReactNode;
+  children?: ReactNode;
+  start?: boolean;
+  tone?: string;
+}) {
+  const [opened, setOpened] = useState(start);
+  const row = "flex min-h-7 w-full min-w-0 items-center gap-2 rounded-sm px-1.5 text-left text-body text-muted-foreground [&>svg]:size-3.5 [&>svg]:shrink-0";
+  if (!children) return <div className={cn(row, tone)}>{icon}<span className="min-w-0 flex-1 truncate">{title}</span>{end}</div>;
+  return (
+    <div>
+      <button type="button" aria-expanded={opened} onClick={() => setOpened(!opened)}
+        className={cn(row, "hover:bg-muted hover:text-foreground pointer-coarse:min-h-10", tone)}>
+        {icon}
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        {end}
+        <ChevronRight className={cn("transition-transform", opened && "rotate-90")} />
+      </button>
+      {opened && <div className="my-1 ml-2 border-l border-border pl-3">{children}</div>}
+    </div>
+  );
+}
+
+export const Output = ({ children }: { children: string }) => (
+  <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-card p-2 font-mono text-label">{children}</pre>
+);
+
+/** What a step did, in full. */
+export function StepBody({ step }: { step: Pick<ToolItem, "patch" | "command" | "text" | "paths" | "title"> }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      {step.command && <Output>{`$ ${step.command}`}</Output>}
+      {step.patch && (
+        <div className="max-h-[28rem] overflow-auto rounded-sm border border-border bg-card">
+          <DiffView patch={step.patch} path={step.paths?.[0]?.path ?? step.title} />
+        </div>
+      )}
+      {step.text && <Output>{step.text}</Output>}
+    </div>
+  );
+}
+
+const StepRow = memo(function StepRow({ step }: { step: Step }) {
+  if (step.kind === "thought") {
+    const line = step.text.trim().split("\n")[0].replace(/\*\*/g, "");
+    return (
+      <Fold icon={<Brain />} title={line || "Thinking"}>
+        <div className="text-muted-foreground"><Markdown text={step.text} /></div>
+      </Fold>
+    );
+  }
+  if (step.kind === "ask") {
+    return (
+      <Fold
+        icon={step.allowed ? <ShieldCheck className="text-ok" /> : <ShieldX className="text-destructive" />}
+        title={`${step.answer}: ${step.title}`}
+      />
+    );
+  }
+  const tool = step as ToolItem;
+  const Icon = ICONS[tool.tool] ?? Wrench;
+  const failed = tool.status === "failed" || !!tool.exitCode;
+  const lines = tool.patch ? parseDiff(tool.patch).hunks.flatMap((hunk) => hunk.lines) : [];
+  return (
+    <Fold
+      icon={<Icon className={cn(
+        failed && "text-destructive",
+        (tool.status === "pending" || tool.status === "in_progress") && "animate-pulse text-primary",
+      )} />}
+      title={<span className={tool.command ? "font-mono text-label" : undefined}>{tool.command ?? tool.title}</span>}
+      end={
+        <>
+          {lines.length > 0 && (
+            <Counts added={lines.filter((l) => l.kind === "add").length} removed={lines.filter((l) => l.kind === "del").length} />
+          )}
+          {failed && <span className="shrink-0 text-label text-destructive">{tool.exitCode ? `exit ${tool.exitCode}` : "failed"}</span>}
+        </>
+      }
+    >
+      {(tool.patch || tool.text || tool.command) && <StepBody step={tool} />}
+    </Fold>
+  );
+});
+
+const LIVE_STEPS = 4;
+
+export const Steps = memo(function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
+  const [opened, setOpened] = useState(false);
+  // A finished group is one line. A running one shows its last steps as they happen.
+  const folded = live ? steps.slice(0, -LIVE_STEPS) : steps.length > 2 ? steps : [];
+  const shown = opened ? steps : steps.slice(folded.length);
+  return (
+    <div className="my-1">
+      {folded.length > 0 && (
+        <button type="button" aria-expanded={opened} onClick={() => setOpened(!opened)}
+          className="flex min-h-7 w-full items-center gap-2 rounded-sm px-1.5 text-left text-body text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-10">
+          <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", opened && "rotate-90")} />
+          <span className="truncate">{summarise(opened ? steps : folded)}</span>
+        </button>
+      )}
+      <div className={cn(folded.length > 0 && opened && "ml-3 border-l border-border pl-2")}>
+        {shown.map((step) => <StepRow key={step.id} step={step} />)}
+      </div>
+    </div>
+  );
+});
+
+export function Plan({ item }: { item: PlanItem }) {
+  const mark = { completed: "✓", in_progress: "→", pending: "·" } as const;
+  return (
+    <ol className="flex flex-col gap-1 text-body">
+      {item.entries.map((entry, index) => (
+        <li key={index} className={cn(
+          "flex gap-2",
+          entry.status === "completed" && "text-muted-foreground line-through decoration-border-strong",
+          entry.status === "pending" && "text-muted-foreground",
+        )}>
+          <span aria-hidden className={cn("w-3 shrink-0 text-center", entry.status === "in_progress" ? "text-primary" : entry.status === "completed" && "text-ok")}>
+            {mark[entry.status]}
+          </span>
+          {entry.text}
+        </li>
+      ))}
+    </ol>
+  );
+}

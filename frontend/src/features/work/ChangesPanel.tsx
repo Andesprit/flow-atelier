@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, ExternalLink, GitBranch, GitPullRequest, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ExternalLink, GitBranch, GitPullRequest, Sparkles, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,8 +7,9 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import { act, clearSent, discard, namesOf, open, setDraft, tellAgent, useDraft } from "./actions";
+import { act, agentToUse, clearSent, discard, namesOf, open, setDraft, tellAgent, useDraft, usePrefs } from "./actions";
 import { api, type PullRequest } from "./api";
+import { BranchMenu, History } from "./Branches";
 import { SCOPES, useChanges } from "./ChangesPane";
 import { filesChanged } from "./data";
 import type { ChangedFile, Changes, Scope } from "./types";
@@ -20,7 +21,8 @@ const TONES: Record<string, string> = {
 
 export function ChangesPanel({ space }: { space: string }) {
   const [repo, setRepo] = useState("");
-  const [scope, setScope] = useState<Scope>("uncommitted");
+  const [tab, setTab] = useState<Scope | "history">("uncommitted");
+  const scope = tab === "history" ? "uncommitted" : tab;
   const state = useChanges(space, repo, scope);
   const [left, setLeft] = useState<Set<string>>(new Set());
   useEffect(() => { setRepo(""); setLeft(new Set()); }, [space]);
@@ -50,13 +52,14 @@ export function ChangesPanel({ space }: { space: string }) {
         </Menu>
       )}
       <div role="tablist" aria-label="Which changes" className="flex shrink-0 gap-1 border-b border-border p-1.5">
-        {(Object.keys(SCOPES) as Scope[]).map((name) => (
-          <button key={name} type="button" role="tab" aria-selected={scope === name} onClick={() => setScope(name)}
+        {([...Object.keys(SCOPES), "history"] as const).map((name) => (
+          <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name as typeof tab)}
             className="min-h-7 flex-1 rounded-sm px-2 text-label text-muted-foreground hover:text-foreground aria-selected:bg-muted aria-selected:text-foreground pointer-coarse:min-h-10">
-            {SCOPES[name]}
+            {name === "history" ? "History" : SCOPES[name as Scope]}
           </button>
         ))}
       </div>
+      {tab === "history" ? <History key={changes.repo} space={space} repo={changes.repo} branch={changes.branch?.name ?? ""} /> : <>
       {scope === "branch" && changes.base && (
         <p className="border-b border-border px-3 py-1.5 text-label text-muted-foreground">Compared with {changes.base}</p>
       )}
@@ -98,13 +101,18 @@ export function ChangesPanel({ space }: { space: string }) {
           </li>
         ))}
       </ul>
-      <Commit key={`${space}\n${changes.repo}`} space={space} changes={changes} files={scope === "uncommitted" ? wanted : []} scope={scope} />
+      </>}
+      <Commit key={`${space}\n${changes.repo}`} space={space} changes={changes} files={wanted} writes={tab === "uncommitted"} />
     </div>
   );
 }
 
-function Commit({ space, changes, files, scope }: {
-  space: string; changes: Changes; files: ChangedFile[]; scope: Scope;
+const sync = "inline-flex shrink-0 items-center rounded-sm px-1.5 py-1 text-primary hover:bg-muted disabled:opacity-40 pointer-coarse:min-h-11";
+
+function Commit({ space, changes, files, writes }: {
+  space: string; changes: Changes; files: ChangedFile[];
+  /** The list above is what a commit would hold. */
+  writes: boolean;
 }) {
   const { repo, branch } = changes;
   const id = `commit ${space} ${repo}`;
@@ -131,6 +139,21 @@ function Commit({ space, changes, files, scope }: {
     else toast.success(push ? `Committed and pushed to ${done.pushed}` : `Committed ${done.commit.slice(0, 7)}`);
     if (push) readRequest();
   }
+  /** Ask the agent of the last chat for the words. */
+  async function write() {
+    setBusy("write");
+    const done = await act((async () => {
+      const harness = await agentToUse();
+      return api.writeCommitMessage(space, repo, files.flatMap(namesOf), harness, Object.entries(usePrefs.getState().picked[harness] ?? {}));
+    })());
+    setBusy("");
+    if (done) setDraft(id, { text: done.message });
+  }
+  async function pull() {
+    setBusy("pull");
+    if (await act(api.pull(space, repo).then(() => true))) { toast.success("Pulled the new commits"); filesChanged(); }
+    setBusy("");
+  }
   async function push() {
     setBusy("push");
     const done = await act(api.push(space, repo));
@@ -142,12 +165,19 @@ function Commit({ space, changes, files, scope }: {
   const toPush = branch?.name && (!branch.upstream || branch.ahead > 0);
   return (
     <div className="flex shrink-0 flex-col gap-2 border-t border-border p-2.5">
-      {scope === "uncommitted" && changes.files.length > 0 && (
+      {writes && changes.files.length > 0 && (
         <>
+          <div className="relative">
           <textarea rows={2} value={message} onChange={(e) => setDraft(id, { text: e.target.value })} aria-label="Commit message"
             placeholder={`Commit message for ${files.length} file${files.length === 1 ? "" : "s"}`}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ready) void commit(false); }}
-            className="min-h-16 resize-y rounded-sm border border-border-strong bg-background p-2 text-body outline-none focus:border-primary" />
+            readOnly={busy === "write"}
+            className="block min-h-16 w-full resize-y rounded-sm border border-border-strong bg-background p-2 pr-9 text-body outline-none focus:border-primary" />
+            {!message.trim() && (
+              <IconButton label={busy === "write" ? "Reading the changes…" : "Let the agent write the message"} disabled={!files.length || !!busy}
+                onClick={() => void write()} className="absolute right-1 top-1 bg-background"><Sparkles className={cn(busy === "write" && "animate-pulse text-primary")} /></IconButton>
+            )}
+          </div>
           <div className="flex gap-2">
             <Button type="button" size="sm" className="flex-1" disabled={!ready} onClick={() => void commit(false)}>
               {busy === "commit" ? "Committing…" : "Commit"}
@@ -158,16 +188,16 @@ function Commit({ space, changes, files, scope }: {
           </div>
         </>
       )}
-      <div className="flex min-h-7 items-center gap-2 text-label text-muted-foreground">
-        <GitBranch className="size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1 truncate" title={branch?.upstream ? `Follows ${branch.upstream}` : "Not on the server yet"}>
-          {branch?.name ?? "No branch"}
-        </span>
-        {!!branch?.behind && <span className="inline-flex items-center" title={`${branch.behind} commits to pull`}><ArrowDown className="size-3" />{branch.behind}</span>}
-        {!!branch?.ahead && <span className="inline-flex items-center" title={`${branch.ahead} commits to push`}><ArrowUp className="size-3" />{branch.ahead}</span>}
+      <div className="flex min-h-7 items-center gap-1 text-label text-muted-foreground">
+        <BranchMenu space={space} repo={repo} branch={branch} />
+        {!!branch?.behind && (
+          <button type="button" disabled={!!busy} onClick={() => void pull()} title={`${branch.behind} new on the server`} className={sync}>
+            Pull <ArrowDown className="size-3" />{branch.behind}
+          </button>
+        )}
         {toPush && (
-          <button type="button" disabled={!!busy} onClick={() => void push()} className="rounded-sm px-1.5 py-1 text-primary hover:bg-muted disabled:opacity-40">
-            {branch.upstream ? "Push" : "Publish"}
+          <button type="button" disabled={!!busy} onClick={() => void push()} title={branch.upstream ? `${branch.ahead} not on the server yet` : "Put this branch on the server"} className={sync}>
+            {branch.upstream ? <>Push <ArrowUp className="size-3" />{branch.ahead}</> : "Publish"}
           </button>
         )}
       </div>

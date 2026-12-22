@@ -1,13 +1,17 @@
-"""A conversation with one coding agent in one folder.
+"""A conversation with one coding agent, or one workflow, in one folder.
 
 The server owns the agent, its queue and the transcript, so a page may close
 and come back. The transcript is a list of items the page draws in order; an
 item is only ever added, replaced by its id, or given more text.
+
+A workflow answers a message with a run. The run keeps its own record, so the
+transcript only names it and says how it ended.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
+import copy
 import difflib
 import logging
 import re
@@ -17,7 +21,7 @@ from collections import deque
 from collections.abc import Callable
 from contextlib import AsyncExitStack, suppress
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import acp
@@ -56,8 +60,13 @@ from flow_atelier.services.executor.harness import (
 from flow_atelier.services.workspace import git
 from flow_atelier.services.workspace.git import WorkspaceError
 
+if TYPE_CHECKING:
+    from flow_atelier.services.workspace.workflows import Workflows
+
 logger = logging.getLogger(__name__)
 
+# The name of an answerer that is a workflow starts with this.
+WORKFLOW = "workflow:"
 LEVELS = ("plan", "ask", "edits", "full")
 READ_KINDS = frozenset({"read", "search", "think"})
 TOOL_TEXT = 20_000
@@ -112,11 +121,12 @@ class AgentSession(_ProbeClient):
     :param executor: how to start the agent, or ``None`` when it is not installed here.
     :param emit: called with each change to the transcript.
     :param changed: called when the sidebar entry changes.
+    :param workflows: runs the workflows a chat may answer with.
     """
 
     def __init__(self, saved: dict[str, Any], executor: AcpHarnessExecutor | None,
                  emit: Callable[[AgentSession, dict[str, Any]], None],
-                 changed: Callable[[AgentSession], None]) -> None:
+                 changed: Callable[[AgentSession], None], workflows: Workflows) -> None:
         super().__init__()
         self.id: str = saved["id"]
         self.space: str = saved["space"]
@@ -134,14 +144,18 @@ class AgentSession(_ProbeClient):
         self.archived: bool = saved.get("archived", False)
         self.usage: dict[str, Any] | None = saved.get("usage")
         self.queue: list[dict[str, Any]] = saved.get("queue", [])
-        # The agent's session is new, so it has to be told what was said before.
-        self._retell: bool = saved.get("retell", False)
+        # The last item the agent's own session knows of. It is told what came after.
+        self.told: str | None = saved.get("told")
+        # The agent a workflow took over from, to go back to where it was.
+        self.parked: dict[str, Any] | None = saved.get("parked")
         # A message that was waiting when the server stopped is not sent by surprise.
         self.paused: bool = bool(self.queue)
         self.outcome: str = "failed" if saved.get("working") else saved.get("outcome", "idle")
         self.executor = executor
         self.emit = emit
         self.changed = changed
+        self.workflows = workflows
+        self.waiting = False  # The workflow asks for something.
         self.options: list[dict[str, Any]] = []
         self.commands: list[dict[str, str]] = []
         self.images = False
@@ -149,6 +163,7 @@ class AgentSession(_ProbeClient):
         self.connecting = False
         self.closed = False
         self._stopping = False
+        self._heard = False  # The agent got this turn's message.
         self.last_used = time.monotonic()
         self.turn: asyncio.Task[None] | None = None
         self.asked: dict[str, asyncio.Future[str | None]] = {}
@@ -163,15 +178,33 @@ class AgentSession(_ProbeClient):
         self._mode: str | None = None  # The last mode set here, not by the agent.
         if saved.get("working"):
             self._settle_tools("failed")
+            if self.items and self.items[-1]["kind"] == "run":
+                self._add("run", id=self.items[-1]["id"], status="crashed")
             self._add("notice", text="The server stopped during this turn. Send a message to "
                                      "continue.", tone="error")
 
     # --- What the page sees ---------------------------------------------------
 
     @property
+    def workflow(self) -> str | None:
+        """The workflow that answers here, or ``None`` when an agent does."""
+        return self.harness.removeprefix(WORKFLOW) if self.harness.startswith(WORKFLOW) else None
+
+    @property
+    def runs(self) -> list[str]:
+        """The workflow runs this conversation holds."""
+        return [item["flow"] for item in self.items if item["kind"] == "run"]
+
+    @property
+    def attached(self) -> set[str]:
+        """The files given to this conversation from outside the folder, by id."""
+        return {file["id"] for message in (*self.items, *self.queue)
+                for file in message.get("attached", [])}
+
+    @property
     def state(self) -> str:
         """``working``, ``blocked``, ``failed``, ``done`` or ``idle``."""
-        if self.asked:
+        if self.asked or self.waiting:
             return "blocked"
         if self.turn is not None:
             return "working"
@@ -204,7 +237,8 @@ class AgentSession(_ProbeClient):
             "updated_at": self.updated_at, "agent_session": self.agent_session,
             "picked": self.picked, "unseen": self.unseen, "archived": self.archived,
             "usage": self.usage, "queue": self.queue, "outcome": self.outcome,
-            "working": self.turn is not None, "retell": self._retell, "items": self.items,
+            "working": self.turn is not None, "told": self.told, "parked": self.parked,
+            "items": self.items,
         }
 
     def _add(self, kind: str, id: str | None = None, **fields: Any) -> dict[str, Any]:
@@ -219,6 +253,14 @@ class AgentSession(_ProbeClient):
         self.emit(self, {"type": "item", "item": dict(item)})
         return item
 
+    def adopt(self, story: tuple[dict[str, Any], dict[str, Any]]) -> None:
+        """Begin with a run that was started elsewhere."""
+        asked, run = story
+        self.title = _title(asked["text"], run["name"])
+        for item in (asked, run):
+            self._add(**item)
+        self._refresh()
+
     def _refresh(self) -> None:
         self.emit(self, {"type": "detail", "detail": self.detail()})
         self.changed(self)
@@ -228,7 +270,7 @@ class AgentSession(_ProbeClient):
     async def connect(self) -> None:
         """Start the agent, or continue its session, unless it is already running."""
         async with self._lock:
-            if self._proc and self._proc.returncode is None:
+            if self.workflow or (self._proc and self._proc.returncode is None):
                 return
             await self._disconnect()
             if self.closed:
@@ -275,7 +317,7 @@ class AgentSession(_ProbeClient):
         if opened is None:
             opened = await self._conn.new_session(cwd=self.space, mcp_servers=[])
             self.agent_session = opened.session_id
-            self._retell = bool(self.items)
+            self.told = None
         self._session = opened
         self._take_options(opened.config_options)
         for option, value in list(self.picked.items()):
@@ -363,6 +405,8 @@ class AgentSession(_ProbeClient):
 
     async def pick(self, option: str, value: str) -> None:
         """Choose a model, an effort, or another value the agent offers."""
+        if self.workflow:
+            raise WorkspaceError("A workflow has no such choice")
         await self.connect()
         known = next((o for o in self.options if o["id"] == option), None)
         if known is None or value not in {c["value"] for c in known["choices"]}:
@@ -414,14 +458,16 @@ class AgentSession(_ProbeClient):
     def _begin(self, message: dict[str, Any]) -> None:
         if self.closed:
             raise WorkspaceError("This chat was closed")
-        self._stopping = False
+        self._stopping = self._heard = False
         self.outcome, self.unseen = "idle", False
         self.last_used = time.monotonic()
         self.updated_at = time.time()
         if not self.title:
-            self.title = _title(message["text"])
+            self.title = _title(message["text"], self.workflow)
         user = self._add("user", id=message["id"], text=message["text"],
-                         files=message.get("files", []),
+                         files=message.get("files", []), to=self.harness,
+                         attached=message.get("attached", []),
+                         inputs=message.get("inputs") or {},
                          images=[{"mime": i["mime"], "data": i["data"]}
                                  for i in message.get("images", [])])
         # Cancelled until the turn says otherwise: it may be stopped at any step.
@@ -442,21 +488,23 @@ class AgentSession(_ProbeClient):
             if before:
                 end["before"] = before
                 self._add("user", id=user["id"], snapshot=before)
-            await self.connect()
-            if self._stopping:
-                raise asyncio.CancelledError
-            if self._retell:
-                handoff, self._retell = self._story(user["id"]), False
-            result = await self._conn.prompt(
-                session_id=self.agent_session, prompt=self._blocks(message, handoff)
-            )
-            await self.await_pending_updates()
-            end["reason"] = result.stop_reason
+            if self.workflow:
+                end["reason"] = await self._run_workflow(self.workflow, user, message)
+            else:
+                await self.connect()
+                if self._stopping:
+                    raise asyncio.CancelledError
+                handoff, self._heard = self._story(user["id"]), True
+                result = await self._conn.prompt(
+                    session_id=self.agent_session, prompt=self._blocks(message, handoff)
+                )
+                await self.await_pending_updates()
+                end["reason"] = result.stop_reason
         except asyncio.CancelledError:
             pass  # The changes made so far are still listed below.
         except Exception as exc:  # noqa: BLE001 - shown in the chat
             end["reason"] = "failed"
-            self._retell = self._retell or handoff is not None
+            self._heard = self._heard and handoff is None
             self._add("notice", text=self._explain(exc), tone="error")
             if self._proc is not None and self._proc.returncode is not None:
                 await self._disconnect()
@@ -470,9 +518,51 @@ class AgentSession(_ProbeClient):
             with suppress(WorkspaceError):
                 end["files"] = await git.changed_between(Path(self.space), end["before"], after)
 
+    async def _run_workflow(self, name: str, user: dict[str, Any],
+                            message: dict[str, Any]) -> str:
+        """Run a workflow and wait for it. A message with ``resume`` continues an earlier run.
+
+        :returns: the turn's stop reason.
+        """
+        id = f"{user['id']}-run"
+        again = message.get("resume")
+        launch = asyncio.ensure_future(
+            self.workflows.runs.resume(again) if again else
+            self.workflows.launch(self.space, name, message)
+        )
+        stopped, why = False, None
+        try:
+            # Shielded: a run that is just starting has to be stopped by its id.
+            flow = await asyncio.shield(launch)
+            for item in self.items:
+                if item["kind"] == "run" and item["flow"] == flow:
+                    self._add("run", id=item["id"], continued=True)
+            self._add("run", id=id, flow=flow, name=name, status="running", text="")
+            # Its first step may have asked before this chat knew the run.
+            self.waiting = flow in self.workflows.runs.inputs.waiting_runs()
+            self._refresh()
+            why = await self.workflows.runs.wait(flow)
+        except asyncio.CancelledError:
+            stopped = True
+            flow = await launch
+            await self.workflows.runs.stop_run(flow)
+        self.waiting = False
+        ended = await self.workflows.outcome(flow)
+        if ended["status"] == "running":  # It ended without saying so.
+            ended["status"] = "crashed"
+        if ended["status"] != "completed":
+            ended["text"] = ended["text"] or why or ""
+        self._add("run", id=id, flow=flow, name=name, **ended)
+        if stopped or ended["status"] == "stopped":
+            return "cancelled"
+        return "end_turn" if ended["status"] == "completed" else "failed"
+
     def _end(self, user: dict[str, Any], end: dict[str, Any], seconds: float) -> None:
         """Close the turn, whatever ended it, and send the next waiting message."""
         self._add("turn_end", id=f"{user['id']}-end", seconds=round(seconds, 1), **end)
+        self.waiting = False
+        if self._heard:
+            self.told = self.items[-1]["id"]
         self.turn = None
         self.updated_at = time.time()
         self.last_used = time.monotonic()
@@ -494,7 +584,7 @@ class AgentSession(_ProbeClient):
         if not (root / ".git").exists():
             return None
         try:
-            async with asyncio.timeout(SNAPSHOT_SECONDS):
+            async with git.still(root), asyncio.timeout(SNAPSHOT_SECONDS):
                 return await git.snapshot(root, f"{self.refs}/{turn}/{when}")
         except (WorkspaceError, TimeoutError, OSError) as exc:
             logger.info("no snapshot for %s: %s", self.space, exc)
@@ -515,6 +605,10 @@ class AgentSession(_ProbeClient):
             blocks.append(ResourceContentBlock(
                 type="resource_link", name=name, uri=path.as_uri(),
             ))
+        for file in message.get("attached", []):
+            blocks.append(ResourceContentBlock(
+                type="resource_link", name=file["name"], uri=Path(file["path"]).as_uri(),
+            ))
         for image in message.get("images", []):
             blocks.append(ImageContentBlock(
                 type="image", data=image["data"], mime_type=image["mime"],
@@ -522,25 +616,35 @@ class AgentSession(_ProbeClient):
         return blocks
 
     def _story(self, until: str) -> str | None:
-        """Retell the conversation to an agent that did not take part in it."""
+        """Tell the agent what was said here without it, before the message ``until``."""
+        ids = [item["id"] for item in self.items]
+        begin = ids.index(self.told) + 1 if self.told in ids else 0
         parts = []
-        for item in self.items:
-            if item["id"] == until:
-                break
+        for item in self.items[begin:ids.index(until)]:
             if item["kind"] == "user":
                 parts.append(f"User: {item['text']}")
             elif item["kind"] == "assistant":
                 parts.append(f"Assistant: {item['text']}")
             elif item["kind"] == "tool" and item.get("status") == "completed":
                 parts.append(f"(Assistant used a tool: {item['title']})")
+            elif item["kind"] == "notice" and item.get("snapshot"):
+                parts.append(f"(The user changed the files here. {item['text']})")
+            elif item["kind"] == "run" and not item.get("continued"):
+                said = [item["text"], *(r["text"] for r in item.get("results", []))]
+                parts.append(
+                    f"(The Atelier workflow {item['name']} ran. It ended as {item['status']}. "
+                    f"`atelier diagnose {item['flow']}` says more.)\n" + "\n\n".join(said).strip()
+                )
         if not parts:
             return None
         text = "\n\n".join(parts)
         if len(text) > HANDOFF_TEXT:
             text = "[earlier messages left out]\n" + text[-HANDOFF_TEXT:]
         return (
-            "You are continuing a conversation that began in another session. This is what was "
-            "said so far. The files may have changed since; read them before relying on it.\n\n"
+            ("This happened in the conversation since your last turn. " if begin else
+             "You are continuing a conversation that began in another session. This is what was "
+             "said so far. ")
+            + "The files may have changed since; read them before relying on it.\n\n"
             f"<conversation>\n{text}\n</conversation>\n\nThe user's next message:"
         )
 
@@ -556,7 +660,7 @@ class AgentSession(_ProbeClient):
                 text = f"{text}: {detail}"
         if self._proc is not None and self._proc.returncode is not None and self._stderr:
             text += "\n" + "\n".join(list(self._stderr)[-5:])
-        if "auth" in text.lower() or "login" in text.lower():
+        if not self.workflow and ("auth" in text.lower() or "login" in text.lower()):
             text += f"\nSign in to {self.harness} in a terminal, then send your message again."
         return text
 
@@ -564,6 +668,10 @@ class AgentSession(_ProbeClient):
         """Stop the current turn. Waiting messages stay in the queue."""
         turn = self.turn
         if turn is None:
+            return
+        if self._stopping and self._session is None:
+            # It is ending already. A second stop would cut short what it still has to clean up.
+            await asyncio.wait({turn})
             return
         self._stopping = True
         self._answer_all(None)
@@ -613,15 +721,21 @@ class AgentSession(_ProbeClient):
                 return message
         raise WorkspaceError("This message was already sent")
 
-    async def rewind(self, message_id: str) -> list[str]:
-        """Put the folder's files back as they were before a message."""
+    async def rewind(self, message_id: str, check: Callable[[], None]) -> list[str]:
+        """Put the folder's files back as they were before a message.
+
+        :param check: raises while some agent works in the folder.
+        """
+        async with self._lock:
+            return await self._rewind(message_id, check)
+
+    async def _rewind(self, message_id: str, check: Callable[[], None]) -> list[str]:
         item = self._items.get(message_id)
         if not item or not item.get("snapshot"):
             raise WorkspaceError("There is no saved copy of the files for this message")
         root, notice = Path(self.space), uuid4().hex
-        async with self._lock:
-            if self.turn is not None:
-                raise WorkspaceError("Stop the agent before restoring files")
+        async with git.still(root):
+            check()
             # The files as they are now, so this can be undone the same way.
             now = await git.snapshot(root, f"{self.refs}/{notice}/before")
             paths, text = None, "Only some files were restored."
@@ -636,18 +750,81 @@ class AgentSession(_ProbeClient):
                           snapshot=None if paths == [] else now)
         return paths
 
-    async def switch(self, harness: str, executor: AcpHarnessExecutor) -> None:
-        """Continue the conversation with another agent."""
+    async def cut(self, message_id: str, files: bool,
+                  check: Callable[[], None]) -> dict[str, Any]:
+        """Take a message and all that came after it out of the conversation.
+
+        :param message_id: the message the person wants to write again.
+        :param files: also put the folder's files back as they were before it.
+        :param check: raises while some agent works in the folder.
+        :returns: the message, to be written again.
+        """
+        async with self._lock:
+            message = self._items.get(message_id)
+            if message is None or message["kind"] != "user":
+                raise WorkspaceError("This message is no longer in the chat")
+            notice = []
+            if files:
+                await self._rewind(message_id, check)
+                notice = [self.items[-1]]
+            # A message may have been sent meanwhile. Nothing waits between here and the end.
+            if self.turn is not None:
+                raise WorkspaceError("Stop the agent before changing the conversation")
+            # An agent cannot forget: a new session of it is told what is left.
+            self.agent_session = self.told = self.parked = None
+            self.items = [*self.items[:self.items.index(message)], *notice]
+            self._items = {item["id"]: item for item in self.items}
+            for flow in set(self.runs):  # Its continuation may be gone.
+                last = [i for i in self.items if i["kind"] == "run" and i["flow"] == flow][-1]
+                last.pop("continued", None)
+            self.outcome, self.unseen = "idle", False
+            self.emit(self, {"type": "items", "items": [dict(item) for item in self.items],
+                             "detail": self.detail()})
+            self.changed(self)
+            self._ignore = True  # Its last words belong to what was taken out.
+            try:
+                await self._disconnect()
+            finally:
+                self._ignore = False
+        return message
+
+    def copy(self, until: str | None) -> dict[str, Any]:
+        """Return a new chat, as :meth:`dump` would, that begins with this conversation.
+
+        :param until: the last item to copy, or ``None`` for every turn that has ended.
+        """
+        ids = [item["id"] for item in self.items]
+        if until is not None:
+            if until not in ids:
+                raise WorkspaceError("This message is no longer in the chat")
+            end = ids.index(until) + 1
+        else:
+            end = len(ids)
+        if self.turn is not None:  # What is still being written stays here.
+            end = min(end, max(i for i, item in enumerate(self.items) if item["kind"] == "user"))
+        if not end:
+            raise WorkspaceError("There is nothing to copy yet")
+        return {
+            "id": uuid4().hex, "space": self.space, "harness": self.harness, "level": self.level,
+            "title": _title(f"{self.title or 'New chat'} (copy)"), "named": True,
+            "picked": dict(self.picked), "items": copy.deepcopy(self.items[:end]),
+        }
+
+    async def switch(self, harness: str, executor: AcpHarnessExecutor | None) -> None:
+        """Continue the conversation with another agent, or with a workflow."""
         if self.turn is not None:
             raise WorkspaceError("Stop the agent before changing it")
         async with self._lock:
             await self._disconnect()
+        if self.agent_session:
+            # Its session stays, so a workflow can take one turn in the middle.
+            self.parked = {"harness": self.harness, "agent_session": self.agent_session,
+                           "told": self.told, "picked": self.picked, "usage": self.usage}
         self.harness, self.executor = harness, executor
-        self.agent_session = None
-        self._retell = False
-        self.picked, self.options, self.commands, self.usage = {}, [], [], None
-        if self.items:
-            self._add("notice", tone="info", text=f"Continuing with {harness}.")
+        back = self.parked if self.parked and self.parked["harness"] == harness else {}
+        self.agent_session, self.told = back.get("agent_session"), back.get("told")
+        self.picked, self.usage = back.get("picked", {}), back.get("usage")
+        self.options, self.commands, self.note, self.images = [], [], None, False
         self._refresh()
 
     async def halt(self) -> None:
@@ -867,14 +1044,50 @@ class AgentSession(_ProbeClient):
             self._refresh()
 
 
+class Errand(AgentSession):
+    """An agent that answers one question outside any chat. Nothing of it is saved."""
+
+    def __init__(self, space: Path, harness: str, executor: AcpHarnessExecutor | None,
+                 workflows: Workflows, picked: dict[str, str]) -> None:
+        super().__init__({"id": uuid4().hex, "space": str(space), "harness": harness,
+                          "picked": picked}, executor, lambda *_: None, lambda *_: None, workflows)
+
+    def _decide(self, kind: str | None) -> bool:
+        return kind in READ_KINDS  # Nobody is there to ask.
+
+    async def answer_to(self, question: str) -> str:
+        """Ask, and return the last thing the agent said."""
+        try:
+            async with asyncio.timeout(CONNECT_SECONDS):
+                await self.connect()
+                await self._conn.prompt(session_id=self.agent_session, prompt=self._blocks(
+                    {"text": question}, None))
+                await self.await_pending_updates()
+        except TimeoutError:
+            raise WorkspaceError(f"{self.harness} took too long to answer") from None
+        except WorkspaceError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - shown on the page
+            raise WorkspaceError(self._explain(exc)) from exc
+        finally:
+            await self.close()
+        said = [item["text"].strip() for item in self.items if item["kind"] == "assistant"]
+        if not said:
+            raise WorkspaceError(f"{self.harness} gave no answer")
+        return str(said[-1])
+
+
 def _chose(option_id: str) -> RequestPermissionResponse:
     return RequestPermissionResponse(
         outcome=AllowedOutcome(outcome="selected", option_id=option_id)
     )
 
 
-def _title(text: str) -> str:
-    line = next((line.strip() for line in text.splitlines() if line.strip()), "New chat")
+def _title(text: str, workflow: str | None = None) -> str:
+    line = next((line.strip() for line in text.splitlines() if line.strip()), None)
+    if workflow:
+        line = f"{workflow}: {line}" if line else workflow
+    line = line or "New chat"
     return line if len(line) <= 60 else line[:59].rstrip() + "…"
 
 

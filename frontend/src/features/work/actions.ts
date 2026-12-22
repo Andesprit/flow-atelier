@@ -2,10 +2,15 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { api, reason, type Message } from "./api";
-import { filesChanged, loadRuns, loadSpaces, useData } from "./data";
-import { closeView, EMPTY, panes, setView, split, useLayout, type Split, type View } from "./layout";
-import { useWork } from "./store";
-import type { ChangedFile, Harness, Level, Session } from "./types";
+import { filesChanged, loadSpaces, useData } from "./data";
+import { closeView, EMPTY, panes, sameView, setView, split, useLayout, type Split, type View } from "./layout";
+import { RUN, useWork } from "./store";
+import type { Attached, ChangedFile, FolderAction, Harness, Level, Session } from "./types";
+
+/** The name of an answerer that is a workflow starts with this. */
+export const WORKFLOW = "workflow:";
+export const workflowOf = (harness?: string) =>
+  harness?.startsWith(WORKFLOW) ? harness.slice(WORKFLOW.length) : undefined;
 
 /** Say why something failed; the caller goes on with `undefined`. */
 export async function act<T>(work: Promise<T>): Promise<T | undefined> {
@@ -24,10 +29,12 @@ interface Prefs {
   picked: Record<string, Record<string, string>>;
   /** Show diffs with the old and new text side by side. */
   sideBySide: boolean;
+  /** Show changes where only spaces differ. */
+  whitespace: boolean;
 }
 
 export const usePrefs = create<Prefs>()(
-  persist((): Prefs => ({ harness: null, level: "edits", picked: {}, sideBySide: false }), {
+  persist((): Prefs => ({ harness: null, level: "edits", picked: {}, sideBySide: false, whitespace: true }), {
     name: "atelier.work.prefs", version: 1,
   }),
 );
@@ -35,6 +42,9 @@ export const usePrefs = create<Prefs>()(
 export interface Draft {
   text: string;
   images: { mime: string; data: string }[];
+  attached?: Attached[];
+  /** A workflow's inputs beside the message. */
+  inputs?: Record<string, string>;
 }
 const NOTHING: Draft = { text: "", images: [] };
 
@@ -62,12 +72,15 @@ export function setDraft(id: string, change: Partial<Draft> | null) {
 
 /** Take a message that was sent out of the draft, keeping what was written meanwhile. */
 export function clearSent(id: string, sent: Draft): Draft | null {
-  const { text, images } = useDrafts.getState().drafts[id] ?? NOTHING;
+  const { text, images, inputs, attached = [] } = useDrafts.getState().drafts[id] ?? NOTHING;
   const left = {
+    // The next run most likely wants the same options.
+    inputs,
     text: text.startsWith(sent.text) ? text.slice(sent.text.length).trimStart() : text,
     images: images.filter((image) => !sent.images.includes(image)),
+    attached: attached.filter((file) => !sent.attached?.includes(file)),
   };
-  const rest = left.text || left.images.length ? left : null;
+  const rest = left.text || left.images.length || left.attached.length || inputs ? left : null;
   setDraft(id, rest);
   return rest;
 }
@@ -81,7 +94,7 @@ export function loadAgents(): Promise<Harness[]> {
   return harnesses;
 }
 
-async function agentToUse(): Promise<string> {
+export async function agentToUse(): Promise<string> {
   const known = await loadAgents();
   const usable = known.filter((h) => h.available);
   const last = usePrefs.getState().harness;
@@ -139,6 +152,33 @@ export async function openTerminal(space: string, where?: Where) {
   open(space, { kind: "terminal", ref: session.id }, where);
 }
 
+/** Run one of the folder's saved commands in a terminal with its name. */
+export async function runAction(space: string, { name, command }: FolderAction, show = true) {
+  // A second run takes the place of the first, once that is over.
+  const before = useWork.getState().sessions.find((s) =>
+    s.kind === "terminal" && s.space === space && s.title === name && (s.state === "idle" || s.state === "ended") && !s.program);
+  const session = await act(api.newTerminal(space, command).then((made) => api.renameTerminal(made.id, name)));
+  if (!session) return;
+  know(session);
+  if (show) open(space, { kind: "terminal", ref: session.id });
+  if (before) await closeSession(before);
+}
+
+/** Get a new worktree ready with the commands its folder has for that. */
+export async function setUp(space: string, tree: string) {
+  const folder = useData.getState().spaces?.find((s) => s.path === space);
+  for (const action of folder?.actions ?? []) if (action.setup) await runAction(tree, action, false);
+}
+
+/** Open a new chat with the same conversation, up to one of its items. */
+export async function copyChat(space: string, id: string, until?: string, draft?: Partial<Draft>) {
+  const session = await act(api.copyChat(id, until));
+  if (!session) return;
+  know(session);
+  if (draft) setDraft(session.id, draft);
+  open(space, { kind: "chat", ref: session.id });
+}
+
 let stamp = 0;
 export const openFile = (space: string, path: string, line?: number) =>
   open(space, { kind: "file", ref: path, line, stamp: (stamp += 1) });
@@ -148,28 +188,58 @@ export function openNamed(space: string, path: string, line?: number) {
   openFile(space, path.startsWith(`${space}/`) ? path.slice(space.length + 1) : path.replace(/^\.\//, ""), line);
 }
 
-export function showSession(session: Session) {
-  open(session.space, { kind: session.kind === "agent" ? "chat" : "terminal", ref: session.id });
+/** Open a chat that a workflow answers. */
+export async function openWorkflow(space: string, name: string, where?: Where) {
+  const session = await newChat(space, undefined, WORKFLOW + name);
+  if (session) open(space, { kind: "chat", ref: session.id }, where);
+}
+
+/** Open a chat that begins with a run, to ask an agent about it or to run it again. */
+export async function chatAboutRun(space: string, flow: string, draft: Partial<Draft>, where: Where, workflow?: string) {
+  const session = await act((async () => {
+    const harness = workflow ? WORKFLOW + workflow : await agentToUse();
+    const { level, picked } = usePrefs.getState();
+    return api.chatAboutRun(flow, { space, harness, level, picked: Object.entries(picked[harness] ?? {}) });
+  })());
+  if (!session) return;
+  know(session);
+  setDraft(session.id, draft);
+  open(space, { kind: "chat", ref: session.id }, where);
+}
+
+export const viewOf = ({ kind, id }: Pick<Session, "kind" | "id">): View =>
+  kind === "run" ? { kind, ref: id.slice(RUN.length) } : { kind: kind === "agent" ? "chat" : "terminal", ref: id };
+
+export const showSession = (session: Session) => open(session.space, viewOf(session));
+
+export async function rename(session: Session, title: string) {
+  await act<unknown>(
+    session.kind === "agent" ? api.changeChat(session.id, { title })
+      : session.kind === "run" ? api.changeRun(session.id.slice(RUN.length), { title })
+      : api.renameTerminal(session.id, title),
+  );
 }
 
 /** Close a session for good, and the panes that show it. */
 export async function closeSession(session: Session) {
   const done = await act(
-    (session.kind === "agent" ? api.deleteChat(session.id) : api.closeTerminal(session.id)).then(() => true),
+    (session.kind === "agent" ? api.deleteChat(session.id)
+      : session.kind === "run" ? api.deleteRun(session.id.slice(RUN.length))
+      : api.closeTerminal(session.id)).then(() => true),
   );
   if (!done) return;
   setDraft(session.id, null);
-  forget(session.space, session.id);
+  forget(session);
 }
 
 export async function archive(session: Session, archived: boolean) {
-  await act(api.changeChat(session.id, { archived }));
-  if (archived) forget(session.space, session.id);
+  await act<unknown>(session.kind === "run"
+    ? api.changeRun(session.id.slice(RUN.length), { archived }) : api.changeChat(session.id, { archived }));
+  if (archived) forget(session);
 }
 
-function forget(space: string, id: string) {
-  useLayout.getState().edit(space, (desk) =>
-    closeView(desk, (view) => (view.kind === "chat" || view.kind === "terminal") && view.ref === id));
+function forget(session: Session) {
+  useLayout.getState().edit(session.space, (desk) => closeView(desk, (view) => sameView(view, viewOf(session))));
 }
 
 /** The chat that a comment or an error should go to. */
@@ -179,7 +249,7 @@ function chatFor(space: string): Session | undefined {
   const tab = desk.tabs.find((t) => t.id === desk.active);
   const shown = tab ? panes(tab.root).flatMap((p) => (p.view.kind === "chat" ? [p.view.ref] : [])) : [];
   const chats = sessions
-    .filter((s) => s.kind === "agent" && s.space === space && !s.archived)
+    .filter((s) => s.kind === "agent" && s.space === space && !s.archived && !workflowOf(s.harness))
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   return chats.find((s) => shown.includes(s.id)) ?? chats[0];
 }
@@ -206,16 +276,6 @@ export async function removeWorktree(space: string, path: string, force = false)
   if (!done) return;
   if (useLayout.getState().space === path) useLayout.getState().setSpace(space);
   await loadSpaces();
-}
-
-export async function startRun(
-  space: string, conduit: string, inputs: Record<string, string>, digest: string | undefined, where: Where,
-) {
-  const started = await act(api.startRun(space, conduit, inputs, digest));
-  if (!started) return false;
-  open(space, { kind: "run", ref: started.flowId }, where);
-  void loadRuns();
-  return true;
 }
 
 /** Every name a change touches: a renamed file has two. */

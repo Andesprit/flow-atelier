@@ -9,11 +9,19 @@
   terminals keep going when the page closes, and chats continue after the
   server restarts. The dashboard is one click away at `/dashboard`.
 - A chat can work in its own worktree, queue messages, ask before edits and
-  commands, and undo the files of one turn.
-- Commit, push and open a pull request from the page. A comment on a line of
-  a diff goes to the agent.
-- A run started from the workspace can be stopped, continued after a failure,
-  started again with the same inputs, or handed to an agent to fix.
+  commands, and undo the files of one turn. Take a message back to write it
+  again, copy a chat, and attach any file.
+- A workflow answers in a chat, as an agent does, and shows its steps as they
+  happen. Runs started from a terminal or a schedule are listed with the
+  chats. A run can be stopped, continued after a failure, started again with
+  the same inputs, or handed to an agent to fix.
+- Commit, push, pull, change the branch, read earlier commits and open a pull
+  request from the page. The agent can write the commit message. A comment on
+  a line of a diff goes to the agent.
+- Save the commands you run often in a folder, open it in your editor, and
+  clone a repository into the list.
+- `atelier logs` and the page show what an agent said in a step that is still
+  running or was cut short. It was missing until the step ended.
 - Terminals are not available on Windows yet.
 - See [the workspace guide](https://flow-atelier.andesprit.com/docs/guides/workspace/).
 

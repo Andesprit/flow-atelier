@@ -100,9 +100,10 @@ export async function fetchJson<TResponse>(
   },
 ): Promise<TResponse> {
   const { method = "POST", headers } = options ?? {};
+  const file = body instanceof Blob;
   const payload =
     method !== "GET" && body !== undefined
-      ? JSON.stringify(toSnakeCase(body))
+      ? file ? body : JSON.stringify(toSnakeCase(body))
       : undefined;
 
   // Token read per call, not captured at module load: it may not exist yet on
@@ -112,7 +113,7 @@ export async function fetchJson<TResponse>(
       method,
       cache: "no-store",
       headers: {
-        "Content-Type": "application/json",
+        "Content-Type": file ? "application/octet-stream" : "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...headers,
       },

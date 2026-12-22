@@ -11,12 +11,13 @@ export type View =
   /** `ref` is the repository inside the folder, or names one chat turn. */
   | { kind: "changes"; ref: string; scope?: Scope; path?: string; stamp?: number; turn?: TurnRef }
   | { kind: "run"; ref: string }
-  /** `again` is the run whose inputs to start from. */
-  | { kind: "workflow"; ref: string; again?: string }
+  | { kind: "workflow"; ref: string }
   | { kind: "browser"; ref: string };
 
-/** One chat turn's changes, from the snapshots around it. */
+/** What one chat turn or one commit changed, from the two sides around it. */
 export interface TurnRef {
+  /** The repository inside the folder. A turn always has the folder's own. */
+  repo?: string;
   before: string;
   after: string;
   files: ChangedFile[];

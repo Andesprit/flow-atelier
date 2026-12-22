@@ -21,11 +21,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import HTTPConnection
 
 from flow_atelier.services.api.base import origin_allowed, websocket_authenticated
-from flow_atelier.services.workspace import git, spaces
-from flow_atelier.services.workspace.agents import LEVELS, check_image
+from flow_atelier.services.workspace import editors, git, spaces
+from flow_atelier.services.workspace.agents import LEVELS, WORKFLOW, check_image
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.hub import Page, Workspace, branch_name
 from flow_atelier.services.workspace.spaces import Conflict
+from flow_atelier.services.workspace.workflows import RUN
 
 router = APIRouter(prefix="/work", tags=["workspace"])
 sockets = APIRouter()
@@ -95,6 +96,62 @@ async def remove_space(path: str, work: Work) -> Response:
     return Response(status_code=204)
 
 
+class Clone(Body):
+    address: str = Field(min_length=1, max_length=1000)
+    folder: str
+
+
+@router.post("/clone")
+async def clone(body: Clone, work: Work) -> dict[str, str]:
+    """Copy a repository into a folder and list it."""
+    folder = Path(body.folder).expanduser()
+    if not folder.is_absolute() or not folder.is_dir():
+        raise WorkspaceError("Choose an existing folder")
+    return {"path": str(work.spaces.add(str(await git.clone(body.address, folder))))}
+
+
+class Action(Body):
+    name: str = Field(min_length=1, max_length=60)
+    command: str = Field(min_length=1, max_length=10_000)
+    # Runs by itself in each new worktree.
+    setup: bool = False
+
+
+class Actions(Body):
+    space: str
+    actions: list[Action] = Field(max_length=50)
+
+
+@router.put("/actions", status_code=204)
+async def save_actions(body: Actions, work: Work) -> Response:
+    """Save the commands a person runs often in a folder and its worktrees."""
+    await work.spaces.resolve(body.space)
+    work.spaces.set_actions(body.space, [action.model_dump() for action in body.actions])
+    return Response(status_code=204)
+
+
+@router.get("/editors")
+def list_editors(work: Work) -> list[dict[str, str]]:
+    """List the programs on this computer that can open a folder."""
+    return editors.installed()
+
+
+class Show(Body):
+    space: str
+    editor: str
+    path: str = ""
+    line: int | None = Field(None, ge=1)
+
+
+@router.post("/editors", status_code=204)
+async def show_in_editor(body: Show, work: Work) -> Response:
+    """Open a folder, or one of its files, in another program on this computer."""
+    root = await work.spaces.resolve(body.space)
+    file = await work.spaces.file(body.space, body.path) if body.path else None
+    editors.show(body.editor, root, file, body.line)
+    return Response(status_code=204)
+
+
 @router.get("/folders")
 def list_folders(work: Work, path: str = "~") -> dict[str, Any]:
     """List the folders inside one, for the folder picker."""
@@ -147,9 +204,11 @@ async def remove_worktree(work: Work, space: str, path: str, force: bool = False
 
 
 @router.get("/branches")
-async def list_branches(space: str, work: Work) -> dict[str, Any]:
-    root = await work.spaces.repo(space)
-    return {"branches": await git.branches(root), "base": await git.base_branch(root)}
+async def list_branches(space: str, work: Work, repo: str = "") -> dict[str, Any]:
+    root = await work.spaces.repo(space, repo)
+    here, remote, base = await asyncio.gather(
+        git.branches(root), git.remote_branches(root), git.base_branch(root))
+    return {"branches": here, "remote": remote, "base": base}
 
 
 # --- Files -----------------------------------------------------------------------
@@ -223,8 +282,8 @@ async def changes(space: str, work: Work, repo: str = "",
 @router.get("/diff")
 async def diff(space: str, path: str, work: Work, repo: str = "", old_path: str | None = None,
                scope: Scope = "uncommitted", before: str | None = None,
-               after: str | None = None) -> dict[str, str]:
-    """Return one file's diff: in the working files, or between two turn snapshots."""
+               after: str | None = None, whitespace: bool = True) -> dict[str, str]:
+    """Return one file's diff: in the working files, or between two commits or snapshots."""
     root = await work.spaces.repo(space, repo)
     for name in (path, old_path):
         if name:
@@ -234,8 +293,9 @@ async def diff(space: str, path: str, work: Work, repo: str = "", old_path: str 
         if ref and not (len(ref) in (40, 64) and all(c in "0123456789abcdef" for c in ref)):
             raise WorkspaceError("Unknown snapshot")
     if before:
-        return {"patch": await git.patch(root, path, old_path, before, after)}
-    return {"patch": await git.patch(root, path, old_path, await git.compare_ref(root, scope))}
+        return {"patch": await git.patch(root, path, old_path, before, after, whitespace)}
+    old = await git.compare_ref(root, scope)
+    return {"patch": await git.patch(root, path, old_path, old, None, whitespace)}
 
 
 class Repo(Body):
@@ -266,6 +326,76 @@ async def commit(body: Commit, work: Work) -> dict[str, Any]:
 @router.post("/push")
 async def push(body: Repo, work: Work) -> dict[str, str]:
     return {"branch": await git.push(await work.spaces.repo(body.space, body.repo))}
+
+
+@router.post("/fetch", status_code=204)
+async def fetch(body: Repo, work: Work) -> Response:
+    """Learn what is new on the server, without changing any file."""
+    await git.fetch(await work.spaces.repo(body.space, body.repo))
+    return Response(status_code=204)
+
+
+@router.post("/pull", status_code=204)
+async def pull(body: Repo, work: Work) -> Response:
+    """Bring in the server's new commits, when nothing has to be merged."""
+    root = await work.spaces.repo(body.space, body.repo)
+    await git.fetch(root)
+    async with git.still(root):
+        work.check_quiet(str(root))
+        await git.pull(root)
+    return Response(status_code=204)
+
+
+class Switch(Repo):
+    branch: str = Field(min_length=1, max_length=250)
+    create: bool = False
+
+
+@router.post("/switch", status_code=204)
+async def switch(body: Switch, work: Work) -> Response:
+    """Move a folder to another branch, or to a new one that starts where it is."""
+    root = await work.spaces.repo(body.space, body.repo)
+    async with git.still(root):
+        work.check_quiet(str(root))
+        await git.switch(root, body.branch, body.create)
+    work.spaces.forget()
+    return Response(status_code=204)
+
+
+@router.get("/commits")
+async def commits(space: str, work: Work, repo: str = "",
+                  skip: Annotated[int, Query(ge=0)] = 0) -> list[dict[str, Any]]:
+    return await git.commits(await work.spaces.repo(space, repo), 50, skip)
+
+
+Hash = Annotated[str, Query(pattern=r"^[0-9a-f]{40,64}$")]
+
+
+@router.get("/commit")
+async def commit_files(space: str, id: Hash, work: Work, repo: str = "") -> dict[str, Any]:
+    """List what one commit changed, and the two sides to compare."""
+    root = await work.spaces.repo(space, repo)
+    parent = await git.parent_of(root, id)
+    return {"before": parent, "after": id, "files": await git.changed_between(root, parent, id)}
+
+
+class CommitMessage(Repo):
+    paths: list[str] = Field(min_length=1)
+    harness: str
+    picked: list[tuple[str, str]] = Field(default_factory=list)
+
+
+@router.post("/commit-message")
+async def commit_message(body: CommitMessage, work: Work) -> dict[str, str]:
+    """Let an agent write the message for a commit of these files."""
+    root = await work.spaces.repo(body.space, body.repo)
+    readable = []
+    for path in body.paths:
+        with contextlib.suppress(WorkspaceError):  # Such as a link that leads out of the folder.
+            await work.spaces.file(body.space, f"{body.repo}/{path}" if body.repo else path)
+            readable.append(path)
+    return {"message": await work.commit_message(root, body.paths, readable, body.harness,
+                                                 dict(body.picked))}
 
 
 class Discard(Repo):
@@ -325,10 +455,22 @@ class Image(Body):
     data: str
 
 
+class Attached(Body):
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    name: str = Field(max_length=300)
+
+
 class Message(Body):
+    """What a person sends. The last fields are for a workflow."""
+
     text: str = Field(max_length=120_000)
     files: list[str] = Field(default_factory=list, max_length=100)
+    # From outside the folder, sent before to ``/work/attachments``.
+    attached: list[Attached] = Field(default_factory=list, max_length=20)
     images: list[Image] = Field(default_factory=list, max_length=20)
+    inputs: dict[str, str] = Field(default_factory=dict)
+    # What the person reviewed. A workflow that changed since then does not run.
+    digest: str | None = None
 
 
 class Send(Message):
@@ -344,19 +486,36 @@ class NewChat(Body):
     message: Message | None = None
 
 
-async def _message(work: Workspace, space: str, message: Message) -> dict[str, Any]:
-    if not message.text.strip() and not message.images:
+async def _message(work: Workspace, space: str, harness: str,
+                   message: Message) -> dict[str, Any]:
+    given = message.text.strip() or message.images or message.attached
+    if not given and not harness.startswith(WORKFLOW):
         raise WorkspaceError("Write a message first")
     for name in message.files:
         await work.spaces.file(space, name)
     for image in message.images:
         check_image(image.data)
-    return message.model_dump(exclude={"now"})
+    return {**message.model_dump(exclude={"now"}),
+            "attached": [work.attachment(file.id, file.name) for file in message.attached]}
+
+
+@router.post("/attachments")
+async def attach(name: str, request: Request, work: Work) -> dict[str, str]:
+    """Keep a file for the next message. The body is the file itself."""
+    return await work.attach(name, request.stream())
+
+
+@router.get("/chats/search")
+async def search_chats(q: Annotated[str, Query(min_length=2, max_length=200)],
+                       work: Work) -> list[dict[str, Any]]:
+    """Find chats by what was said in them."""
+    return work.find(q)
 
 
 @router.post("/chats")
 async def new_chat(body: NewChat, work: Work) -> dict[str, Any]:
-    message = await _message(work, body.space, body.message) if body.message else None
+    message = (await _message(work, body.space, body.harness, body.message)
+               if body.message else None)
     chat = await work.new_chat(body.space, body.harness, body.level, dict(body.picked))
     if message:
         chat.send(message)
@@ -383,10 +542,7 @@ async def change_chat(chat_id: str, body: ChatChange, work: Work) -> dict[str, A
             await chat.stop()
         chat.archived = body.archived
     if body.harness and body.harness != chat.harness:
-        executor = work._executor(body.harness)
-        if executor is None or not executor.is_available()[0]:
-            raise WorkspaceError(f"{body.harness} is not set up on this computer")
-        await chat.switch(body.harness, executor)
+        await chat.switch(body.harness, work.usable(body.harness))
         work._spawn(work._warm(chat))
     if body.level:
         await chat.set_level(body.level)
@@ -406,7 +562,7 @@ async def delete_chat(chat_id: str, work: Work) -> Response:
 async def send_message(chat_id: str, body: Send, work: Work) -> Response:
     """Start a turn, or queue the message while the agent works."""
     chat = work.chat(chat_id)
-    message = chat.send(await _message(work, chat.space, body))
+    message = chat.send(await _message(work, chat.space, chat.harness, body))
     if body.now and any(waiting["id"] == message for waiting in chat.queue):
         await chat.send_now(message)
     return Response(status_code=204)
@@ -450,7 +606,87 @@ async def answer(chat_id: str, ask_id: str, body: Answer, work: Work) -> Respons
 @router.post("/chats/{chat_id}/rewind/{message_id}")
 async def rewind(chat_id: str, message_id: str, work: Work) -> dict[str, Any]:
     """Put the files back as they were before a message."""
-    return {"paths": await work.chat(chat_id).rewind(message_id)}
+    chat = work.chat(chat_id)
+    return {"paths": await chat.rewind(message_id, lambda: work.check_quiet(chat.space))}
+
+
+class Cut(Body):
+    files: bool = False
+
+
+@router.post("/chats/{chat_id}/cut/{message_id}")
+async def cut_chat(chat_id: str, message_id: str, body: Cut, work: Work) -> dict[str, Any]:
+    """Take a message and all after it out of a chat, and return it to write again."""
+    return await work.cut_chat(chat_id, message_id, body.files)
+
+
+class Copy(Body):
+    until: str | None = None
+
+
+@router.post("/chats/{chat_id}/copy")
+async def copy_chat(chat_id: str, body: Copy, work: Work) -> dict[str, Any]:
+    """Open a new chat with this conversation, up to one of its items."""
+    return (await work.copy_chat(chat_id, body.until)).view()
+
+
+@router.post("/chats/{chat_id}/continue", status_code=204)
+async def continue_run(chat_id: str, work: Work) -> Response:
+    """Continue the chat's last run, which failed, keeping the steps that are done."""
+    chat = work.chat(chat_id)
+    run = next((item for item in reversed(chat.items) if item["kind"] == "run"), None)
+    if run is None:
+        raise WorkspaceError("There is no run to continue in this chat")
+    if chat.workflow != run["name"]:  # An agent just fixed what was wrong.
+        await chat.switch(WORKFLOW + run["name"], None)
+    chat.send({"text": "Continue the run", "resume": run["flow"]})
+    return Response(status_code=204)
+
+
+# --- Workflows and their runs -----------------------------------------------------------
+
+
+@router.get("/workflows")
+async def list_workflows(space: str, work: Work) -> list[dict[str, Any]]:
+    root = await work.spaces.resolve(space)
+    return await asyncio.to_thread(work.workflows.listed, str(root))
+
+
+@router.get("/workflows/{name}")
+async def review_workflow(name: str, space: str, work: Work) -> dict[str, Any]:
+    """Say what a workflow may do in this folder, for a person to read before it runs."""
+    root = await work.spaces.resolve(space)
+    return await asyncio.to_thread(work.workflows.review, str(root), name)
+
+
+@router.post("/runs/{flow_id}/chat")
+async def chat_about_run(flow_id: str, body: NewChat, work: Work) -> dict[str, Any]:
+    """Open a chat that begins with a run, to run it again or to ask an agent about it."""
+    chat = await work.new_chat(body.space, body.harness, body.level, dict(body.picked))
+    try:
+        chat.adopt(await work.workflows.told(flow_id))
+    except BaseException:
+        await work.delete_chat(chat.id)
+        raise
+    return chat.view()
+
+
+class RunChange(Body):
+    title: str | None = Field(None, min_length=1, max_length=200)
+    archived: bool | None = None
+
+
+@router.patch("/runs/{flow_id}", status_code=204)
+async def change_run(flow_id: str, body: RunChange, work: Work) -> Response:
+    """Rename a run in the list, or put it away."""
+    work.runs.mark(flow_id, **body.model_dump(exclude_none=True))
+    return Response(status_code=204)
+
+
+@router.delete("/runs/{flow_id}", status_code=204)
+async def delete_run(flow_id: str, work: Work) -> Response:
+    await work.runs.delete(flow_id)
+    return Response(status_code=204)
 
 
 # --- Terminals --------------------------------------------------------------------------
@@ -528,8 +764,9 @@ async def work_socket(websocket: WebSocket) -> None:
     if work is None:
         return
     page = Page()
-    page.push({"type": "sessions", "sessions": work.sessions()})
     work.pages.add(page)
+    page.push({"type": "sessions", "sessions": work.sessions()})
+    work.runs.look.set()
 
     async def send() -> None:
         while True:
@@ -546,6 +783,8 @@ async def work_socket(websocket: WebSocket) -> None:
                 page.watching.discard(session)
             elif kind == "seen" and session in work.agents:
                 work.agents[session].seen()
+            elif kind == "seen" and session in work.runs.views:
+                work.runs.mark(session.removeprefix(RUN), seen=True)
 
     try:
         await _both(websocket, send, receive)

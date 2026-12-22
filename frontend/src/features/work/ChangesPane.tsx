@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Columns2, FileSymlink, Undo2 } from "lucide-react";
+import { ChevronRight, Columns2, FileSymlink, Space, Undo2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { discard, openFile, tellAgent, usePrefs } from "./actions";
 import { api, reason, type DiffQuery } from "./api";
@@ -42,7 +42,7 @@ export function ChangesPane({ space, repo, scope = "uncommitted", path, stamp, t
   space: string; repo: string; scope?: Scope; path?: string; stamp?: number; turn?: TurnRef; visible: boolean;
 }) {
   const live = useChanges(space, repo, scope, visible && !turn);
-  const sideBySide = usePrefs((s) => s.sideBySide);
+  const { sideBySide, whitespace } = usePrefs();
   const list = useRef<HTMLDivElement>(null);
   const files = turn?.files ?? live?.changes?.files;
   const count = files?.length ?? 0;
@@ -61,6 +61,8 @@ export function ChangesPane({ space, repo, scope = "uncommitted", path, stamp, t
           {repo && !turn && <span className="text-muted-foreground"> in {repo}</span>}
           {files && <span className="text-muted-foreground"> · {count} file{count === 1 ? "" : "s"}</span>}
         </span>
+        <IconButton label="Leave out changes in spaces" aria-pressed={!whitespace}
+          onClick={() => usePrefs.setState({ whitespace: !whitespace })}><Space /></IconButton>
         <IconButton label="Old and new side by side" aria-pressed={sideBySide}
           onClick={() => usePrefs.setState({ sideBySide: !sideBySide })}><Columns2 /></IconButton>
       </div>
@@ -69,8 +71,8 @@ export function ChangesPane({ space, repo, scope = "uncommitted", path, stamp, t
         {!files && !live?.error && <p role="status" className="p-4 text-body text-muted-foreground">Reading changes…</p>}
         {files && !count && <p className="p-4 text-body text-muted-foreground">Nothing has changed.</p>}
         {files?.map((file) => (
-          <FileDiff key={file.path} file={file} space={space} repo={turn ? "" : repo} scope={scope}
-            before={turn?.before} after={turn?.after} sideBySide={sideBySide} />
+          <FileDiff key={file.path} file={file} space={space} repo={repo} scope={scope}
+            before={turn?.before} after={turn?.after} sideBySide={sideBySide} whitespace={whitespace} />
         ))}
       </div>
     </div>
@@ -79,8 +81,8 @@ export function ChangesPane({ space, repo, scope = "uncommitted", path, stamp, t
 
 const STATUS: Record<string, string> = { A: "New", D: "Deleted", R: "Renamed", M: "Changed", "?": "New", U: "Conflict" };
 
-const FileDiff = memo(function FileDiff({ file, space, repo, scope, before, after, sideBySide }: {
-  file: ChangedFile; space: string; repo: string; scope: Scope; before?: string; after?: string; sideBySide: boolean;
+const FileDiff = memo(function FileDiff({ file, space, repo, scope, before, after, sideBySide, whitespace }: {
+  file: ChangedFile; space: string; repo: string; scope: Scope; before?: string; after?: string; sideBySide: boolean; whitespace: boolean;
 }) {
   const box = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
@@ -102,14 +104,14 @@ const FileDiff = memo(function FileDiff({ file, space, repo, scope, before, afte
     if (!wanted) return;
     let active = true;
     const query: DiffQuery = before
-      ? { space, path: file.path, old_path: file.oldPath, before, after }
-      : { space, repo, path: file.path, old_path: file.oldPath, scope };
+      ? { space, repo, path: file.path, old_path: file.oldPath, before, after, whitespace }
+      : { space, repo, path: file.path, old_path: file.oldPath, scope, whitespace };
     api.diff(query).then(
       (read) => { if (active) { setPatch(read.patch); setError(""); } },
       (caught) => active && setError(reason(caught)),
     );
     return () => { active = false; };
-  }, [wanted, file.path, file.oldPath, file.edited, file.added, file.removed, space, repo, scope, before, after]);
+  }, [wanted, file.path, file.oldPath, file.edited, file.added, file.removed, space, repo, scope, before, after, whitespace]);
 
   const onComment = useMemo(() => (line: number, code: string, text: string) =>
     void tellAgent(space, `@${inSpace} line ${line}: ${text}\n> ${code.trim()}`), [space, inSpace]);

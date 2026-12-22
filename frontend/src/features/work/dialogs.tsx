@@ -5,7 +5,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { act, addSpace } from "./actions";
+import { act, addSpace, setUp } from "./actions";
 import { api, reason } from "./api";
 import { loadSpaces, useData } from "./data";
 import { useLayout } from "./layout";
@@ -18,6 +18,8 @@ export function AddFolder({ opened, onClose }: { opened: boolean; onClose: () =>
   const [typed, setTyped] = useState("");
   const [at, setAt] = useState<Awaited<ReturnType<typeof api.folders>>>();
   const [error, setError] = useState("");
+  const [address, setAddress] = useState("");
+  const [cloning, setCloning] = useState(false);
 
   const go = (path: string) => api.folders(path).then(
     (read) => { setAt(read); setTyped(read.path); setError(""); },
@@ -26,6 +28,16 @@ export function AddFolder({ opened, onClose }: { opened: boolean; onClose: () =>
   useEffect(() => { if (opened) void go("~"); }, [opened]);
 
   const add = async (path: string) => { if (await addSpace(path)) onClose(); };
+  const clone = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!at) return;
+    setCloning(true);
+    const made = await act(api.clone(address.trim(), at.path));
+    setCloning(false);
+    if (!made) return;
+    setAddress("");
+    await add(made.path);
+  };
   const row = "flex min-h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-body hover:bg-muted pointer-coarse:min-h-11 [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-muted-foreground";
   return (
     <Dialog open={opened} onOpenChange={(next) => !next && onClose()}>
@@ -60,6 +72,11 @@ export function AddFolder({ opened, onClose }: { opened: boolean; onClose: () =>
           ))}
           {at && !at.folders.length && <p className="p-2 text-body text-muted-foreground">No folders inside.</p>}
         </div>
+        <form className="flex gap-2" onSubmit={(e) => void clone(e)}>
+          <Input value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Repository to clone here" required
+            placeholder="Or clone here: owner/name or an address" spellCheck={false} />
+          <Button type="submit" size="sm" variant="outline" className="h-9" disabled={cloning || !at}>{cloning ? "Cloning…" : "Clone"}</Button>
+        </form>
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
           <Button type="button" disabled={!at} onClick={() => at && void add(at.path)}>
@@ -97,6 +114,7 @@ export function NewWorktree({ space, onClose }: { space: Space | null; onClose: 
     await loadSpaces();
     useLayout.getState().setSpace(tree.path);
     onClose();
+    void setUp(space.path, tree.path);
   };
   return (
     <Dialog open={!!space} onOpenChange={(next) => !next && onClose()}>

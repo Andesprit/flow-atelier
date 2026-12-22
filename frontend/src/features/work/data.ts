@@ -1,10 +1,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
-import { getFlows } from "@/services/api/flows";
-import type { Conduit } from "@/types/conduit";
-import type { PriorFlow } from "@/types/flow";
 import { api, reason } from "./api";
-import type { Space } from "./types";
+import type { Space, WorkflowInfo } from "./types";
 
 interface Data {
   spaces: Space[] | null;
@@ -12,15 +9,14 @@ interface Data {
   error: string;
   /** Paths of the files in each folder, for the tree, quick open and mentions. */
   files: Record<string, { files: string[]; truncated: boolean }>;
-  runs: PriorFlow[];
-  /** Names of each folder's workflows, for the palette. */
-  workflows: Record<string, string[]>;
+  /** Each folder's workflows. */
+  workflows: Record<string, WorkflowInfo[]>;
   /** Grows when files may have changed, so open views read them again. */
   stamp: number;
 }
 
 export const useData = create<Data>(() => ({
-  spaces: null, suggested: [], error: "", files: {}, runs: [], workflows: {}, stamp: 0,
+  spaces: null, suggested: [], error: "", files: {}, workflows: {}, stamp: 0,
 }));
 
 export async function loadSpaces(): Promise<Space[]> {
@@ -54,18 +50,16 @@ export function useFiles(space: string): { files: string[]; truncated: boolean }
 
 export const filesChanged = () => useData.setState((s) => ({ stamp: s.stamp + 1 }));
 
-export async function loadWorkflows(space: string): Promise<Conduit[]> {
+export async function loadWorkflows(space: string): Promise<void> {
   const found = await api.workflows(space);
-  useData.setState((s) => ({ workflows: { ...s.workflows, [space]: found.map((w) => w.name) } }));
-  return found;
+  useData.setState((s) => ({ workflows: { ...s.workflows, [space]: found } }));
 }
 
-export async function loadRuns(): Promise<void> {
-  try {
-    useData.setState({ runs: await getFlows() });
-  } catch {
-    // The list keeps what it has; the next read tries again.
-  }
+/** The folder's workflows, read again when its files change. */
+export function useWorkflows(space: string): WorkflowInfo[] | undefined {
+  const stamp = useData((s) => s.stamp);
+  useEffect(() => { loadWorkflows(space).catch(() => {}); }, [space, stamp]);
+  return useData((s) => s.workflows[space]);
 }
 
 /** Call `work` now and then every `ms` while the page is on screen. */

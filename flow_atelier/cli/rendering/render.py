@@ -162,6 +162,8 @@ def _render_step(step: IntermediateStep, task: str = "") -> Text:
         t.append("  ")
     if step.kind == StepKind.interaction:
         t.append(step.text)
+    elif step.kind == StepKind.message:
+        t.append(_redact(step.text.strip()))
     elif step.kind == StepKind.thinking:
         truncated = step.text[:120] + ("..." if len(step.text) > 120 else "")
         t.append("💭 ", style="dim italic")

@@ -1,7 +1,6 @@
 export interface InputField {
   name: string;
   description?: string;
-
 }
 
 /** What a run launched here is waiting for: a form, or an agent's question. */

@@ -1,30 +1,29 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ChevronRight, ListTodo } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Bot, ChevronRight, ListTodo, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { act, newChat, open, setDraft, useDraft } from "./actions";
+import { act, agentToUse, newChat, open, setDraft, useDraft, workflowOf } from "./actions";
 import { api } from "./api";
 import { Composer, Queue } from "./Composer";
 import { placeOf, useData } from "./data";
-import { markSeen, useWork, watch } from "./store";
-import { Plan, StepBody, Transcript } from "./Transcript";
-import type { AskItem, Item, PlanItem, ToolItem } from "./types";
+import { Follow, useSeen } from "./follow";
+import { FIX } from "./RunPane";
+import { Requests } from "./RunThread";
+import { Plan, StepBody } from "./Steps";
+import { useWork, watch, type Transcript as Conversation } from "./store";
+import { Transcript } from "./Transcript";
+import type { AskItem, ChatDetail, Item, PlanItem, RunItem, ToolItem } from "./types";
+import { Clock } from "./ui";
+import { About } from "./WorkflowForm";
 
 export function ChatPane({ id, space, pane, focused, visible }: {
   id: string; space: string; pane: string; focused: boolean; visible: boolean;
 }) {
   useEffect(() => watch(id), [id]);
-  const chat = useWork((s) => s.chats[id]);
+  const chat = useWork((s) => s.chats[id]) as Conversation<ChatDetail> | undefined;
   const session = useWork((s) => s.sessions.find((x) => x.id === id));
   const link = useWork((s) => s.link);
-  const unread = visible && (session?.state === "done" || session?.state === "failed");
-  useEffect(() => {
-    if (!unread) return;
-    const seen = () => { if (!document.hidden) markSeen(id); };
-    seen();
-    document.addEventListener("visibilitychange", seen);
-    return () => document.removeEventListener("visibilitychange", seen);
-  }, [id, unread]);
+  useSeen(id, visible);
 
   if (chat) return <Chat key={id} items={chat.items} detail={chat.detail} space={space} focused={focused} />;
   if (link === "open" && !session) return <Gone id={id} space={space} pane={pane} />;
@@ -55,15 +54,12 @@ function Gone({ id, space, pane }: { id: string; space: string; pane: string }) 
 }
 
 function Chat({ items, detail, space, focused }: {
-  items: Item[]; detail: Parameters<typeof Composer>[0]["chat"]; space: string; focused: boolean;
+  items: Item[]; detail: ChatDetail; space: string; focused: boolean;
 }) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  const [away, setAway] = useState(false);
   const place = placeOf(useData((s) => s.spaces), space);
   const working = detail.state === "working" || detail.state === "blocked";
   const fresh = items.length === 0;
+  const workflow = workflowOf(detail.harness);
 
   const turn = useMemo(() => {
     let from = items.length - 1;
@@ -72,39 +68,29 @@ function Chat({ items, detail, space, focused }: {
   }, [items]);
   const plan = working ? turn.find((item): item is PlanItem => item.kind === "plan") : undefined;
   const asks = turn.filter((item): item is AskItem => item.kind === "ask" && item.answer === null);
-
-  const toEnd = () => {
-    const area = scroller.current;
-    if (area) area.scrollTop = area.scrollHeight;
-  };
-  // Follow new text while the reader is at the end, and only then.
-  useLayoutEffect(() => {
-    const area = scroller.current;
-    if (!area || !content.current) return;
-    const follow = new ResizeObserver(() => { if (stick.current) toEnd(); });
-    follow.observe(content.current);
-    follow.observe(area);
-    return () => follow.disconnect();
-  }, [fresh]);
-  const lastUser = turn[0]?.kind === "user" ? turn[0].id : undefined;
-  useLayoutEffect(() => { stick.current = true; setAway(false); toEnd(); }, [lastUser]);
+  const run = useMemo(() => items.filter((item): item is RunItem => item.kind === "run").pop(), [items]);
+  const waits = asks.length > 0 || detail.state === "blocked";
 
   const composer = (
     <>
       {asks.length > 0 && <Ask key={asks[0].id} ask={asks[0]} more={asks.length - 1} items={turn} session={detail.id} focused={focused} />}
       {plan && !asks.length && <PinnedPlan plan={plan} />}
+      {run && working && <Requests flow={run.flow} focused={focused} />}
+      {run && !working && (run.status === "failed" || run.status === "crashed") && <Failed run={run} chat={detail} />}
       <Queue chat={detail} />
-      <Composer chat={detail} fresh={fresh} focused={focused && !asks.length} />
+      <Composer chat={detail} fresh={fresh} focused={focused && !waits} />
     </>
   );
 
   if (fresh) {
     return (
-      <div className="flex h-full flex-col justify-center overflow-y-auto p-4">
-        <div className="mx-auto w-full max-w-2xl pb-[8vh]">
-          <h2 className="mb-4 text-center font-display text-head">
-            What should change in {place?.space.name ?? "this folder"}?
-          </h2>
+      <div className="flex h-full flex-col overflow-y-auto p-4">
+        <div className="mx-auto my-auto w-full max-w-2xl pb-[8vh]">
+          {workflow ? <About name={workflow} space={space} /> : (
+            <h2 className="mb-4 text-center font-display text-head">
+              What should change in {place?.space.name ?? "this folder"}?
+            </h2>
+          )}
           {composer}
         </div>
       </div>
@@ -112,51 +98,38 @@ function Chat({ items, detail, space, focused }: {
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <div
-        ref={scroller}
-        onScroll={(e) => {
-          const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
-          stick.current = scrollHeight - scrollTop - clientHeight < 40;
-          setAway(scrollHeight - scrollTop - clientHeight > 400);
-        }}
-        className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
-      >
-        <div ref={content} className="mx-auto w-full max-w-3xl px-4 py-6">
-          <Transcript items={items} session={detail.id} space={space} working={working} pinned={plan?.id} />
-          {detail.state === "working" && (
-            <p role="status" className="mt-3 flex items-center gap-2 text-body text-muted-foreground">
-              <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />
-              {detail.connecting ? `Starting ${detail.harness}…` : <Clock since={turn[0]?.at} />}
-            </p>
-          )}
-        </div>
-      </div>
-      <div className="relative mx-auto w-full max-w-3xl shrink-0 px-4 pb-4">
-        {away && (
-          <button type="button" onClick={() => { stick.current = true; toEnd(); }}
-            className="absolute -top-10 left-1/2 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-label shadow-lg hover:bg-muted">
-            <ArrowDown className="size-3.5" /> Latest
-          </button>
-        )}
-        {composer}
-      </div>
-    </div>
+    <Follow footer={composer} reset={turn[0]?.kind === "user" ? turn[0].id : undefined}>
+      <Transcript items={items} session={detail.id} space={space} working={working} pinned={plan?.id} />
+      {detail.state === "working" && (
+        <p role="status" className="mt-3 flex items-center gap-2 text-body text-muted-foreground">
+          <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />
+          {detail.connecting ? `Starting ${detail.harness}…` : <Clock since={turn[0]?.at} label="Working" />}
+        </p>
+      )}
+    </Follow>
   );
 }
 
-/** How long the turn has run, so a quiet agent does not look stuck. */
-function Clock({ since }: { since?: number }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const seconds = Math.max(0, Math.floor(now / 1000 - (since ?? now / 1000)));
+/** Where to go after a run that failed, until another run answers. */
+function Failed({ run, chat }: { run: RunItem; chat: ChatDetail }) {
+  const [busy, setBusy] = useState(false);
+  const go = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    await act(work());
+    setBusy(false);
+  };
+  const fix = async () => {
+    if (workflowOf(chat.harness)) await api.changeChat(chat.id, { harness: await agentToUse() });
+    setDraft(chat.id, { text: FIX });
+  };
   return (
-    <span className="tabular-nums">
-      Working{seconds > 2 && ` ${seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`}`}
-    </span>
+    <div className="mb-2 flex flex-wrap items-center gap-2 rounded-sm border border-border bg-card/60 py-1.5 pl-3 pr-1.5 text-body">
+      <span className="min-w-0 flex-1 truncate text-muted-foreground">{run.name} did not finish.</span>
+      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void go(fix)}><Bot className="size-3.5" /> Fix with an agent</Button>
+      <Button type="button" size="sm" variant="outline" title="Keeps the steps that are done" disabled={busy} onClick={() => void go(() => api.continueRun(chat.id))}>
+        <RotateCcw className="size-3.5" /> Continue
+      </Button>
+    </div>
   );
 }
 

@@ -14,7 +14,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from flow_atelier.services.workspace import git
+from flow_atelier.services.workspace import authoring, git
 from flow_atelier.services.workspace.agents import WORKFLOW, AgentSession, _title
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.person import tools
@@ -47,7 +47,8 @@ INSTRUCTIONS = """\
 Tools to work with other agents in Atelier. A flow is one conversation with an agent, or one run \
 of a workflow. Start subflows for work that can go on beside yours, for another agent's opinion, \
 or for a workflow the person asks for. Do small things yourself. Other tools show the person \
-something, ask them for a secret, and bring you back later."""
+something, ask them for a secret, and bring you back later. When the person asks for a new \
+workflow, or wants to do again what you did here, read workflow_guide first."""
 
 _ID = {"type": "string", "description": "A subflow's id, as start_flow returned it."}
 
@@ -115,6 +116,7 @@ TOOLS = [
           reads=True),
     _tool("list_workflows", "List the workflows of this folder, with their inputs.", reads=True),
     *tools(_tool),
+    *authoring.tools(_tool),
 ]
 _NAMES = {tool["name"]: tool for tool in TOOLS}
 
@@ -178,6 +180,8 @@ class Subflows:
         person = self.hub.person
         if name == "ask_for_secret":
             return await person.ask_for_secret(caller, **given, seconds=WAIT_SECONDS)
+        if name in ("workflow_guide", "save_workflow"):
+            return str(await getattr(self.hub.authoring, name)(caller, **given))
         if name in ("show", "write_later"):
             return str(await getattr(person, name)(caller, **given))
         return str(await getattr(self, f"_{name}")(caller, **given))

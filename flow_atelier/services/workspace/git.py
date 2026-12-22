@@ -432,19 +432,19 @@ async def restore(root: Path, target: str, paths: list[str] | None = None,
     wanted = None if paths is None else set(paths)
     files = {f["path"]: f["status"] for f in _names(text) if wanted is None or f["path"] in wanted}
     # Git ignores these now, such as a file with keys, so no snapshot has what they hold.
-    for path in await _ignored(root, [p for p, status in files.items()
+    for path in await ignored(root, [p for p, status in files.items()
                                       if status == "D" and os.path.lexists(root / p)]):
         files.pop(path, None)
     # The old ignore rules come back first: they say which of the new files to leave alone.
     rules = {p: status for p, status in files.items() if Path(p).name == ".gitignore"}
     done = await _put_back(root, target, rules)
     rest = {p: status for p, status in files.items() if p not in rules}
-    for path in await _ignored(root, [p for p, status in rest.items() if status == "A"]):
+    for path in await ignored(root, [p for p, status in rest.items() if status == "A"]):
         rest.pop(path, None)
     return done + await _put_back(root, target, rest)
 
 
-async def _ignored(root: Path, paths: list[str]) -> list[str]:
+async def ignored(root: Path, paths: list[str]) -> list[str]:
     """Return those of ``paths`` that the ignore rules name, as they are now."""
     if not paths:
         return []

@@ -6,13 +6,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
-import { act, open } from "./actions";
+import { act, open, openFile, openWorkflow } from "./actions";
 import { api } from "./api";
 import { CopyIcon, Markdown } from "./Markdown";
 import type { InputRequest } from "./runs";
 import { blocks, Fold, Output, plural, StepBody, Steps } from "./Steps";
 import { RUN, useWork, watch, type Transcript } from "./store";
-import type { Item, RequestItem, RunDetail, RunEndItem, RunItem, RunStatus, StepItem } from "./types";
+import type { Item, RequestItem, RunDetail, RunEndItem, RunItem, RunStatus, StepItem, WorkflowItem } from "./types";
 import { Clock, IconButton, isTouch, isWriting, took } from "./ui";
 
 const STATES: Record<StepItem["state"], { label: string; icon: typeof Circle; tone: string }> = {
@@ -207,6 +207,24 @@ export const RunCard = memo(function RunCard({ item, space, last }: {
     </div>
   );
 });
+
+/** A workflow that an agent wrote in the conversation. */
+export function Saved({ item }: { item: WorkflowItem }) {
+  return (
+    <div role="group" aria-label={`Workflow ${item.name}`} className="my-3 rounded-sm border border-border px-3 py-2.5">
+      <p className="flex min-w-0 items-center gap-2 text-body">
+        <Workflow className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 truncate">{item.name}</span>
+        <span className="shrink-0 text-label tabular-nums text-muted-foreground">{plural(item.steps, "step")}</span>
+      </p>
+      <p className="mt-1 text-body text-muted-foreground">{item.text}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button type="button" size="sm" onClick={() => void openWorkflow(item.space, item.name, "row")}>Run it…</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => openFile(item.space, `.atelier/conduits/${item.name}/conduit.yaml`)}>Open the file</Button>
+      </div>
+    </div>
+  );
+}
 
 function Followed({ flow, space }: { flow: string; space: string }) {
   const run = useRun(flow);

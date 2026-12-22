@@ -1,0 +1,261 @@
+"""Workflows that an agent writes from its conversation with the person.
+
+An agent knows little of the format, so it reads a short guide first. What it writes has to pass
+the same check as ``atelier check`` before it stays.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
+
+import yaml
+
+from flow_atelier.core.atelier import Atelier
+from flow_atelier.schemas.conduit import Conduit
+from flow_atelier.services.api.server_runs import project_atelier
+from flow_atelier.services.workspace import git
+from flow_atelier.services.workspace.agents import AgentSession
+from flow_atelier.services.workspace.git import WorkspaceError
+
+if TYPE_CHECKING:
+    from flow_atelier.services.workspace.hub import Workspace
+
+DEFINITION_TEXT = 200_000
+
+EXAMPLE = """\
+name: add-endpoint
+description: Add an API endpoint with tests, and have another agent review it
+inputs:
+  goal: What the endpoint should do
+  test_command: {description: The command that runs the tests, default: npm test}
+tasks:
+  - build:
+      description: Write the endpoint and its tests
+      tool: harness:claude-code
+      session: builder
+      task: |
+        Add an endpoint to the API in src/routes. Goal: {{inputs.goal}}
+        Follow the pattern of src/routes/users.ts. Add tests beside it.
+  - green:
+      description: Repair until the tests pass
+      tool: tool:conduit
+      depends_on: [build]
+      repeat: 4
+      until: output.match(TESTS PASS)
+      on_exhaust: fail
+      inputs:
+        test_command: "{{inputs.test_command}}"
+        last: "{{loop.previous}}"
+      tasks:
+        - repair:
+            description: Fix what the last test run showed
+            tool: harness:claude-code
+            session: builder
+            task: |
+              Fix what this test run shows. If nothing follows, change nothing.
+              {{inputs.last}}
+        - test:
+            description: Run the tests
+            tool: tool:bash
+            depends_on: [repair]
+            task: eval "$INPUT_TEST_COMMAND" && echo "TESTS PASS"
+  - review:
+      description: Another agent reads the change
+      tool: harness:codex
+      permissions: read-only
+      depends_on: [green]
+      task: |
+        Review the uncommitted changes. They should do this: {{inputs.goal}}
+        List what must change before a merge, or say that nothing must.
+  - approve:
+      description: The person decides
+      tool: tool:hitl
+      approval: true
+      depends_on: [review]
+      inputs:
+        commit: Commit this change?
+      task: "{{review.output}}"
+  - commit:
+      description: Commit the change
+      tool: tool:bash
+      depends_on: [approve]
+      task: git add -A && git commit -m "$INPUT_GOAL"
+"""
+
+GUIDE = f"""\
+A workflow (also called a conduit) is a YAML file that Atelier runs: steps with an order, done by \
+agents, shell commands and people. The person starts it from a box where they write the main \
+input, and sees every step.
+
+How to make a good one from a conversation
+- Keep the steps that worked, in their final form. Leave out the detours.
+- Make an input of what differs the next time: the feature, the file, the ticket. Everything else \
+stays as it is, with the paths, commands and rules you learned.
+- An agent step knows nothing of this conversation. Its text needs the goal, the files, the rules \
+and what to report.
+- Let a command do what a command can do: tests, builds, formatting, Git. Use an agent where \
+judgement is needed.
+- Let the outcome of a command decide whether the work is done, not the words of an agent.
+- Put an approval before a step that is hard to undo: a push, a deployment, a deletion.
+- Three to seven steps are usual. Do not add steps that nobody asked for.
+
+Rules of the format
+- name: letters, digits, - and _. Task names: letters, digits and _ only.
+- inputs: `name: description` is needed at every start; `name: {{description: ..., default: ...}}` \
+is not. An input called goal, prompt or task is the main one. Values are text.
+- tasks is a list with one key each, the task's name. Each has description, tool and task.
+- tool: `tool:bash` runs task as a command. `harness:<agent>` gives task to an agent; use the ids \
+of list_agents. `harness:<agent>:<model>` picks a model. `tool:hitl` asks the person: task is what \
+they read, inputs are the questions, `approval: true` with one input stops the run unless they \
+say yes. `tool:conduit` runs another workflow named in task, or the steps under its own tasks.
+- depends_on: the steps that go first. Steps that do not depend on each other run side by side, in \
+the same folder, so two of them must not change the same files. \
+`'review.output.match(VERDICT: OK)'` goes on only when that step's output matches, and otherwise \
+this step and all after it are skipped; not_match is the opposite.
+- In the text for an agent or a person: `{{{{inputs.goal}}}}`, `{{{{build.output}}}}` (also list \
+build in depends_on), `{{{{loop.previous}}}}` in a loop.
+- In a command never write `{{{{...}}}}`. Read `"$INPUT_GOAL"`, `"$OUTPUT_BUILD"` and \
+`"$LOOP_PREVIOUS"`, with the quotes.
+- Loops: repeat (the most tries) with until or while, such as `output.match(TESTS PASS)`. \
+`on_exhaust: fail` stops the run when the tries are used up. A try that fails is followed by the \
+next one. Steps inside a loop see only the inputs that the loop passes on.
+- For agents: `session: <name>` goes on in the same conversation as the other steps with that \
+name and agent. `permissions: read-only`, `edits` or `full` (the default).
+- Also: timeout in seconds (3600 if left out), `retries` for a step that may fail by chance.
+
+Example
+
+```yaml
+{EXAMPLE}```
+
+Workflows of a project are in .atelier/conduits/<name>/conduit.yaml. Save a new or a changed one \
+with save_workflow, which checks it and says what is wrong."""
+
+
+class Authoring:
+    """What the agents of a workspace can do to write workflows.
+
+    :param hub: the workspace.
+    """
+
+    def __init__(self, hub: Workspace) -> None:
+        self.hub = hub
+
+    async def workflow_guide(self, caller: AgentSession) -> str:
+        """Return what an agent has to know to write a workflow."""
+        return GUIDE
+
+    async def save_workflow(self, caller: AgentSession, definition: str,
+                            replace: bool = False) -> str:
+        """Check a workflow that an agent wrote, keep it in the project and show it."""
+        if caller.level == "plan":
+            raise WorkspaceError("You may only plan now. Put the workflow in your answer.")
+        name = _name(definition)
+        space = await self._home(caller)
+        done = await asyncio.to_thread(self._save, space, name, definition, replace)
+        conduit, warnings = done
+        caller._add("workflow", name=name, space=str(space), text=conduit.description,
+                    steps=len(conduit.tasks))
+        needed = [n for n, spec in conduit.inputs.items() if spec.default is None]
+        told = [f"Saved as {name}, and it passes the check. The person sees it with a button to "
+                "run it. Do not run it unless they ask."]
+        if needed:
+            told.append(f"It asks for: {', '.join(needed)}.")
+        if warnings:
+            told.append("The check warns of this. Repair what matters and save it again with "
+                        "replace:\n" + "\n".join(f"- {w}" for w in warnings))
+        return "\n".join(told)
+
+    @staticmethod
+    async def _home(caller: AgentSession) -> Path:
+        """Return the folder that keeps a flow's workflows.
+
+        In a worktree, that is the main folder when Git does not take workflows along: they
+        would be lost with the worktree.
+        """
+        space = Path(caller.space)
+        if (space / ".git").is_file() and await git.ignored(
+            space, [".atelier/conduits/new/conduit.yaml"]
+        ):
+            return Path((await git.worktrees(space))[0]["path"])
+        return space
+
+    def _save(self, space: Path, name: str, definition: str,
+              replace: bool) -> tuple[Conduit, list[str]]:
+        # The command line's own check. It registers a command, so it is not needed earlier.
+        from flow_atelier.cli.commands.check import _check_one
+
+        # One of its own can ask the person, which the one that only lists workflows cannot.
+        atelier = Atelier(settings=project_atelier(
+            self.hub.workflows.runs.atelier, str(space)).settings)
+        path = space / ".atelier/conduits" / name / "conduit.yaml"
+        before = path.read_bytes() if path.exists() else None
+        if before is not None and not replace:
+            raise WorkspaceError(f"There is a workflow called {name} already. Choose another "
+                                 "name, or give replace when the person wants that one changed.")
+        _write(path, definition.encode())
+        try:
+            checked = _check_one(atelier, name, "project", recursive=True)
+            if checked["error"]:
+                raise WorkspaceError(f"It was not saved, because it cannot run:\n"
+                                     f"{checked['error']}")
+            return atelier.store.read_conduit(name), checked.get("warnings", [])
+        except BaseException:
+            if before is None:
+                path.unlink(missing_ok=True)
+                if not any(path.parent.iterdir()):
+                    path.parent.rmdir()
+            else:
+                _write(path, before)
+            raise
+
+
+def _name(definition: str) -> str:
+    if len(definition) > DEFINITION_TEXT:
+        raise WorkspaceError("The definition is too long for a workflow")
+    try:
+        data = yaml.safe_load(definition)
+    except yaml.YAMLError as exc:
+        raise WorkspaceError(f"It was not saved, because it is not valid YAML: {exc}") from exc
+    name = data.get("name") if isinstance(data, dict) else None
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", name):
+        raise WorkspaceError("Give the whole file, with a name of letters, digits, - and _. "
+                             "workflow_guide shows the format.")
+    return name
+
+
+def _write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(f".{uuid4().hex}")
+    try:
+        new.write_bytes(data)
+        os.replace(new, path)
+    finally:
+        new.unlink(missing_ok=True)
+
+
+def tools(tool: Callable[..., dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return what an agent reads about these tools."""
+    return [
+        tool(
+            "workflow_guide",
+            "Read how to write an Atelier workflow: what makes a good one, the format, and an "
+            "example. Read it before you write or change a workflow.",
+            reads=True,
+        ),
+        tool(
+            "save_workflow",
+            "Save a workflow that the person asked for in this project, such as the steps of this "
+            "conversation to run again with other inputs. It is checked first. The person gets a "
+            "button to run it.",
+            needs=("definition",),
+            definition={"type": "string", "description": "The whole conduit.yaml, as text."},
+            replace={"type": "boolean", "description":
+                     "Put it in the place of the workflow with the same name."},
+        ),
+    ]

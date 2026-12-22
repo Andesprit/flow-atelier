@@ -1,6 +1,6 @@
 import {
   forwardRef, useEffect, useRef, useState,
-  type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode,
+  type ButtonHTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode,
 } from "react";
 import {
   Check, Circle, CircleAlert, CircleCheck, CircleX, LoaderCircle, SquareTerminal,
@@ -88,6 +88,16 @@ export interface MenuItem {
   onSelect: () => void;
 }
 
+/** Lets a right click on a row open the row's own menu. */
+export function openMenu(event: MouseEvent<HTMLElement>) {
+  // What the menu itself holds is not in the row, though its clicks come by here.
+  if (!event.currentTarget.contains(event.target as Node)) return;
+  const button = event.currentTarget.querySelector<HTMLElement>("[aria-haspopup=dialog]");
+  if (!button) return;
+  event.preventDefault();
+  button.click();
+}
+
 /** A button that opens a list of choices. Long lists get a filter box. */
 export function Menu({
   items, children, label, align = "start", side, heading, className, onOpen,
@@ -105,7 +115,7 @@ export function Menu({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
-  const long = items.length > (isTouch() ? 20 : 10);
+  const long = items.length > (isTouch() ? 20 : 14);
   const shown = items.filter(
     (item) => !query || `${item?.label} ${item?.hint ?? ""}`.toLowerCase().includes(query.toLowerCase()),
   );
@@ -131,7 +141,7 @@ export function Menu({
           // What the choice opened may have taken the focus already.
           if (document.activeElement && document.activeElement !== document.body) event.preventDefault();
         }}
-        className={cn("flex max-h-[min(24rem,var(--radix-popover-content-available-height))] pointer-coarse:max-h-[min(40rem,var(--radix-popover-content-available-height))] w-64 flex-col p-1", className)}
+        className={cn("flex max-h-[min(30rem,var(--radix-popover-content-available-height))] pointer-coarse:max-h-[min(40rem,var(--radix-popover-content-available-height))] w-64 flex-col p-1", className)}
       >
         {long && (
           <input

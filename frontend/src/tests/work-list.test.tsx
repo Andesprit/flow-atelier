@@ -72,6 +72,14 @@ describe("the list of flows", () => {
     expect(called("changeChat")).toEqual([["changeChat", "a", { pinned: true }], ["changeChat", "b", { pinned: false }]]);
   });
 
+  it("opens a flow's menu with a right click on it, once", () => {
+    show([flow("a")]);
+    fireEvent.contextMenu(screen.getByText("Flow a"));
+    const pin = screen.getByRole("button", { name: "Pin to the top" });
+    fireEvent.contextMenu(pin);  // The menu comes from the row, but is not in it.
+    screen.getByRole("button", { name: "Pin to the top" });
+  });
+
   it("keeps a flow whose worktree was deleted, and makes the worktree again to show it", async () => {
     show([flow("a"), flow("t", { space: "/trees/one", was: "/demo", archived: true })]);
     fireEvent.click(screen.getByRole("button", { name: "Archived" }));

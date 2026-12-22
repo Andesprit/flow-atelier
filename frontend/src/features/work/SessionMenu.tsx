@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { toast } from "sonner";
-import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, ClipboardCopy, CopyPlus, FolderInput, PencilLine, PictureInPicture2, Pin, PinOff, Split, Trash2 } from "lucide-react";
+import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, ClipboardCopy, CopyPlus, FolderInput, PencilLine, PictureInPicture2, Pin, PinOff, Split, Trash2, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { act, archive, closeSession, copyChat, deleteFlow, pin, rename, sideFlow, wake, workflowOf } from "./actions";
+import { act, addTo, archive, closeSession, copyChat, deleteFlow, pin, rename, sideFlow, wake, workflowOf } from "./actions";
 import { api } from "./api";
 import { useData } from "./data";
 import { openWindow } from "./layout";
@@ -87,6 +87,12 @@ export function useSessionItems(session: Session | undefined, flows = 0): {
   }
   if (session.kind === "agent") {
     items.push({ label: "Make a copy", icon: <CopyPlus />, onSelect: () => void copyChat(session.space, session.id) });
+    if (!session.archived && !workflowOf(session.harness) && session.title !== "New flow") {
+      items.push({
+        label: "Make a workflow of it", hint: "To run it again with other inputs", icon: <Workflow />,
+        onSelect: () => addTo(session, "Make an Atelier workflow of what we did here, so that I can run it again with other inputs."),
+      });
+    }
     items.push({ label: "Copy as text", icon: <ClipboardCopy />, onSelect: () => void copyWords(session.id) });
   }
   if (session.kind === "agent" && !session.archived && !["working", "blocked"].includes(session.state)) {

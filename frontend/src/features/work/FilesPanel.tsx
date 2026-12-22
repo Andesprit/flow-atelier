@@ -6,7 +6,7 @@ import { act, openFile, tellAgent } from "./actions";
 import { api } from "./api";
 import { useChanges } from "./ChangesPane";
 import { filesChanged, useFiles } from "./data";
-import { copyText, fileName, folderOf, IconButton, Menu, RenameBox } from "./ui";
+import { copyText, fileName, folderOf, IconButton, Menu, openMenu, RenameBox } from "./ui";
 
 export interface Row {
   path: string;
@@ -126,7 +126,7 @@ const TreeRow = memo(function TreeRow({ row, open, active, status, editing, onOp
   const indent = { paddingLeft: `${row.depth * 12 + (row.folder ? 4 : 20)}px` };
   if (editing) return <div className="flex min-h-7 items-center pr-1" style={indent}><RenameBox label={`New path for ${row.path}`} value={row.path} onDone={onRename} /></div>;
   return (
-    <div role="treeitem" aria-selected={active} aria-expanded={row.folder ? open : undefined}
+    <div role="treeitem" aria-selected={active} aria-expanded={row.folder ? open : undefined} onContextMenu={openMenu}
       className="group/row flex items-center rounded-sm hover:bg-muted aria-selected:bg-muted">
       <button type="button" onClick={onOpen} style={indent} title={row.path}
         className="flex min-h-6.5 min-w-0 flex-1 items-center gap-1 text-left text-body pointer-coarse:min-h-10">

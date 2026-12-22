@@ -183,6 +183,16 @@ export interface ShownItem extends Base {
   text: string;
   attached: Attached[];
 }
+/** An agent saved a workflow. */
+export interface WorkflowItem extends Base {
+  kind: "workflow";
+  name: string;
+  /** What it does. */
+  text: string;
+  /** The folder that has it. */
+  space: string;
+  steps: number;
+}
 /** An agent started another flow. */
 export interface FlowItem extends Base {
   kind: "flow";
@@ -295,6 +305,7 @@ export type Item =
   | RunItem
   | FlowItem
   | ShownItem
+  | WorkflowItem
   | FormItem
   | StepItem
   | GateItem

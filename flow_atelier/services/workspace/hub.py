@@ -25,6 +25,7 @@ from flow_atelier.services.executor.login_files import replace_private
 from flow_atelier.services.store.events import file_lock
 from flow_atelier.services.workspace import git
 from flow_atelier.services.workspace.agents import WORKFLOW, AgentSession, Errand
+from flow_atelier.services.workspace.authoring import Authoring
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.later import Later
 from flow_atelier.services.workspace.notices import Notices
@@ -134,6 +135,7 @@ class Workspace:
         self.notices = Notices(self)
         self.later = Later(self)
         self.person = Person(self)
+        self.authoring = Authoring(self)
         self.requests = Requests(self)
         self.past = Past(self)
         self.tools = ToolServers(global_dir)

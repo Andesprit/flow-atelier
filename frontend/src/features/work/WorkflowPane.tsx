@@ -42,7 +42,7 @@ export function WorkflowPane({ space, pane }: { space: string; pane: string }) {
             </ul>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button type="button" size="sm" variant="outline" onClick={() => void tellAgent(space,
-                "Write an Atelier workflow for this project in .atelier/conduits/<name>/conduit.yaml. Run `atelier check <name>` until it passes.\n\nIt should: ", "new")}>
+                "Write an Atelier workflow for this project, in .atelier/conduits/<name>/conduit.yaml.\n\nIt should: ", "new")}>
                 <Bot className="size-3.5" /> Write one with an agent
               </Button>
               <Button asChild size="sm" variant="ghost"><Link to="/designer">Open the designer</Link></Button>

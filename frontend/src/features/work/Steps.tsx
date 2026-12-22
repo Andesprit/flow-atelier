@@ -36,8 +36,8 @@ export function blocks(items: Item[]): Block[] {
   const result: Block[] = [];
   for (const item of nest(items)) {
     if ((item.kind === "ask" || item.kind === "form") && item.answer === null) continue;
-    // The subflow itself, or what the agent shows, is there.
-    if (item.kind === "tool" && (item.name === "start_flow" || item.name === "show") && item.status !== "failed") continue;
+    // The subflow itself, what the agent shows or the workflow it saved is there.
+    if (item.kind === "tool" && ["start_flow", "show", "save_workflow"].includes(item.name ?? "") && item.status !== "failed") continue;
     if (item.kind === "tool" || item.kind === "thought" || item.kind === "ask") {
       const last = result[result.length - 1];
       if (last?.kind === "steps") last.steps.push(item as Step);

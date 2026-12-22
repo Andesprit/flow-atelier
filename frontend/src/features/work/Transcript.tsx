@@ -15,7 +15,7 @@ import { scrollerOf } from "./follow";
 import { GoOn } from "./Later";
 import { CopyIcon, Markdown } from "./Markdown";
 import { again, Retry, unheard } from "./Retry";
-import { RunCard } from "./RunThread";
+import { RunCard, Saved } from "./RunThread";
 import { blocks, Fold, Plan, plural, Steps } from "./Steps";
 import { Picture, shownAs, Showing } from "./Shown";
 import { more, useWork, whole } from "./store";
@@ -312,6 +312,8 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
             return <FlowCard key={item.id} item={item} space={space} />;
           case "shown":
             return <Showing key={item.id} item={item} />;
+          case "workflow":
+            return <Saved key={item.id} item={item} />;
           case "form":
             return <Answered key={item.id} form={item} />;
           case "assistant":

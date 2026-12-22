@@ -211,6 +211,13 @@ appear above the message box. The result comes last. Send another message to run
 it again, or choose an agent to go on from the result: it is told what the
 workflow did.
 
+When a flow went well and you will need it again, choose **Make a workflow of
+it** in its menu. The agent keeps the steps that worked, makes inputs of what
+differs the next time, and saves the workflow in the project's `.atelier`
+folder. Atelier checks it first, and refuses one that cannot run. A card in the
+conversation runs it or opens its file. You can also ask any agent for a new
+workflow, or to change one, in your own words.
+
 After a failure, **Continue** keeps the steps that are done, and **Fix with an
 agent** hands the flow to an agent.
 

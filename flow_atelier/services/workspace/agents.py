@@ -124,7 +124,8 @@ _FLOW_TOOL_TITLES = {
     "stop_flow": "Stop a subflow", "list_flows": "List the subflows",
     "list_agents": "List the agents", "list_workflows": "List the workflows",
     "show": "Show something", "ask_for_secret": "Ask for a secret",
-    "write_later": "Plan to come back",
+    "write_later": "Plan to come back", "workflow_guide": "Read how to write a workflow",
+    "save_workflow": "Save a workflow",
 }
 # Every agent process says what this client can do: questions shown as a form, and the
 # steps of an agent's own subagents.
@@ -933,6 +934,8 @@ class AgentSession(_ProbeClient):
             elif item["kind"] == "shown":
                 parts.append(f"(Assistant showed the user {item['attached'][0]['name']}: "
                              f"{item['text']})")
+            elif item["kind"] == "workflow":
+                parts.append(f"(Assistant saved the Atelier workflow {item['name']}.)")
             elif item["kind"] == "notice" and item.get("snapshot"):
                 parts.append(f"(The user changed the files here. {item['text']})")
             elif item["kind"] == "notice" and item.get("moved"):
@@ -1404,6 +1407,8 @@ class AgentSession(_ProbeClient):
         self._tool(tool_call)
         tool = self._items[f"tool-{tool_call.tool_call_id}"]
         kind = "flow" if tool["tool"] == "flow" else tool_call.kind or tool["tool"]
+        if tool.get("name") == "save_workflow":
+            kind = "edit"
         decision = self._decide(kind)
         if decision is not None:
             wanted = ("allow_once", "allow_always") if decision else ("reject_once",

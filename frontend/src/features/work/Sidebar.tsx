@@ -19,7 +19,7 @@ import { showPast } from "./Past";
 import { useSessionItems } from "./SessionMenu";
 import { useWork } from "./store";
 import type { Computer, Session, SessionState, Space } from "./types";
-import { ago, IconButton, Menu, RenameBox, StateIcon, type MenuItem } from "./ui";
+import { ago, IconButton, Menu, openMenu, RenameBox, StateIcon, type MenuItem } from "./ui";
 
 const URGENT: SessionState[] = ["blocked", "failed", "working", "done"];
 /** The state a folded folder should show: the one that most needs a look. */
@@ -230,7 +230,7 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
 
   return (
     <div className={cn(worktree && "ml-3")}>
-      <div className={cn("group/space flex items-center rounded-sm hover:bg-muted", current && "bg-muted/60")}>
+      <div onContextMenu={openMenu} className={cn("group/space flex items-center rounded-sm hover:bg-muted", current && "bg-muted/60")}>
         <IconButton label={`${folded ? "Unfold" : "Fold"} ${title}`} aria-expanded={!folded} onClick={() => toggleFold(path)}
           className={cn("size-6 hover:bg-transparent", !count && !space.worktrees.length && "opacity-40")}>
           <ChevronRight className={cn("size-3! transition-transform", !folded && "rotate-90")} />
@@ -311,7 +311,7 @@ const SessionRow = memo(function SessionRow({ session, flows = 0, opened, onFold
   const strong = session.state === "blocked" || session.state === "done" || session.state === "failed";
   if (box) return <li className="flex min-h-7 items-center px-1.5 pointer-coarse:min-h-11">{box}</li>;
   return (
-    <li className={line} data-session={session.id} aria-current={shown || undefined}>
+    <li className={line} data-session={session.id} aria-current={shown || undefined} onContextMenu={openMenu}>
       <button type="button" className={inner} title={session.title} onClick={() => showSession(session)} onDoubleClick={rename}>
         <StateIcon state={session.state} terminal={!lasts} />
         <span className={cn("min-w-0 flex-1", strong ? "text-foreground" : "text-foreground/85")}>
@@ -330,7 +330,7 @@ const SessionRow = memo(function SessionRow({ session, flows = 0, opened, onFold
         </button>
       )}
       <span className="hidden group-focus-within/row:flex group-hover/row:flex has-[[aria-expanded=true]]:flex pointer-coarse:flex">
-        <Menu label={`Actions for ${session.title}`} className="w-52" items={items}>
+        <Menu label={`Actions for ${session.title}`} items={items}>
           <IconButton label={`More for ${session.title}`} className="size-6"><EllipsisVertical /></IconButton>
         </Menu>
       </span>
@@ -364,7 +364,7 @@ function Away({ computer }: { computer: Computer }) {
   }
   return (
     <section aria-label={name} className="mb-1.5 border-t border-border pt-1.5">
-      <div className="group/space flex items-center rounded-sm hover:bg-muted">
+      <div onContextMenu={openMenu} className="group/space flex items-center rounded-sm hover:bg-muted">
         <button type="button" aria-expanded={!folded} onClick={() => useLayout.getState().toggleFold(id)}
           className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pl-1.5 text-left text-body">
           <ChevronRight className={cn("size-3 shrink-0 text-muted-foreground transition-transform", !folded && "rotate-90")} />

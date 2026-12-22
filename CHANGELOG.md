@@ -38,6 +38,8 @@
   happen. Runs started from a terminal or a schedule are listed with the
   flows. A run can be stopped, continued after a failure, started again with
   the same inputs, or handed to an agent to fix.
+- Turn a flow that went well into a workflow, to run it again with other
+  inputs. The agent writes it, and Atelier checks it before it is saved.
 - Commit, push, pull, change the branch, read earlier commits and open a pull
   request from the page. The agent can write the commit message. A comment on
   a line of a diff goes to the agent. Mark files as viewed, and go from a name

@@ -8,7 +8,7 @@ from threading import Thread
 import pytest
 
 from tests.test_api.conftest import git
-from tests.test_api.test_work import chat_view, new_chat, said, wait
+from tests.test_api.test_work import chat_view, new_chat, reached, said, wait
 from tests.test_api.test_work_authoring import GREET, cards
 from tests.test_api.test_work_flows import children, use
 from tests.test_api.test_work_move import move, slowly  # noqa: F401 - a fixture
@@ -18,15 +18,16 @@ NAP = GREET.replace('echo "hello $INPUT_GOAL"', "sleep 30")
 
 
 @pytest.fixture
-def stopping(serve, project):
+def stopping(serve, project, tmp_path):
     """Return a flow whose agent takes its time to stop, and how to wait for that."""
     def start(space=None, answers=("second",)):
         client = serve(turns=[{"chunks": ["never"], "delay_before": 30}], reload="resume",
-                       resumed_turns=[{"chunks": [text]} for text in answers])
+                       resumed_turns=[{"chunks": [text]} for text in answers],
+                       record_path=str(tmp_path / "prompts"))
         if space == "none":
             space = client.post("/work/spaces/none").json()["path"]
         chat = new_chat(client, space or project, "one")
-        wait(client, chat, ("working",))
+        reached(tmp_path / "prompts")
         url = f"/work/chats/{chat}"
         stop = Thread(target=client.post, args=(f"{url}/stop",))
         stop.start()
@@ -64,11 +65,12 @@ def test_a_message_after_a_stop_can_be_written_again(stopping):
     answered(client, chat, stop, ["second"])
 
 
-def test_all_messages_after_a_stop_go_and_the_one_before_waits(serve, project):
+def test_all_messages_after_a_stop_go_and_the_one_before_waits(serve, project, tmp_path):
     client = serve(turns=[{"chunks": ["never"], "delay_before": 30}], reload="resume",
-                   resumed_turns=[{"chunks": ["second"]}, {"chunks": ["third"]}])
+                   resumed_turns=[{"chunks": ["second"]}, {"chunks": ["third"]}],
+                   record_path=str(tmp_path / "prompts"))
     chat = new_chat(client, project, "one")
-    wait(client, chat, ("working",))
+    reached(tmp_path / "prompts")
     url = f"/work/chats/{chat}"
     client.post(f"{url}/messages", json={"text": "Before"})
     stop = Thread(target=client.post, args=(f"{url}/stop",))
@@ -171,11 +173,12 @@ def test_a_run_that_the_server_cut_short_is_over(serve, project):
 # --- Moves, branches and the command -----------------------------------------------
 
 
-def test_a_message_goes_when_the_move_is_over(serve, project, slowly):  # noqa: F811
+def test_a_message_goes_when_the_move_is_over(serve, project, tmp_path, slowly):  # noqa: F811
     client = serve(turns=[{"chunks": ["never"], "delay_before": 30}], reload="resume",
-                   resumed_turns=[{"chunks": ["b"]}, {"chunks": ["c"]}])
+                   resumed_turns=[{"chunks": ["b"]}, {"chunks": ["c"]}],
+                   record_path=str(tmp_path / "prompts"))
     chat = new_chat(client, project, "one")
-    wait(client, chat, ("working",))
+    reached(tmp_path / "prompts")
     url = f"/work/chats/{chat}/messages"
     client.post(url, json={"text": "waits"})
     client.post(f"/work/chats/{chat}/stop")

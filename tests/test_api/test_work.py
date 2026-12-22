@@ -53,6 +53,14 @@ def wait(client, chat_id, state=("idle", "done", "failed"), timeout=30):
         time.sleep(0.05)
 
 
+def reached(record, timeout=30):
+    """Wait until the agent writes a message to its record, so a stop has something to stop."""
+    deadline = time.monotonic() + timeout
+    while not record.exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
 def new_chat(client, project, text=None, **body):
     message = {"message": {"text": text}} if text else {}
     response = client.post(
@@ -469,12 +477,13 @@ def test_stopping_holds_the_queue_until_the_person_says(serve, project):
     assert not wait(client, chat)["detail"]["paused"]
 
 
-def test_a_message_written_after_a_stop_is_sent(serve, project):
+def test_a_message_written_after_a_stop_is_sent(serve, project, tmp_path):
     # The agent does not listen to the stop, so it takes a while.
     client = serve(turns=[{"chunks": ["never"], "delay_before": 30}],
-                   reload="resume", resumed_turns=[{"chunks": ["second"]}])
+                   reload="resume", resumed_turns=[{"chunks": ["second"]}],
+                   record_path=str(tmp_path / "prompts"))
     chat = new_chat(client, project, "one")
-    wait(client, chat, ("working",))
+    reached(tmp_path / "prompts")
     url = f"/work/chats/{chat}"
     client.post(f"{url}/messages", json={"text": "waits"})
     stop = Thread(target=client.post, args=(f"{url}/stop",))

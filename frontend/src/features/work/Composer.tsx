@@ -73,6 +73,19 @@ function Stop({ flow, stopping }: { flow: string; stopping?: boolean }) {
 
 const SIDE = /^\/(?:side|btw)(?:\s+([\s\S]*))?$/;
 
+/** Go on with a list on the next line, or end the list when its last item is empty. */
+function nextItem(box: HTMLTextAreaElement): boolean {
+  const { value, selectionStart: at } = box;
+  const from = value.lastIndexOf("\n", at - 1) + 1;
+  const item = at === box.selectionEnd && /^(\s*)(?:([-*])|(\d+)([.)])) (\[[ x]\] )?(.*)$/.exec(value.slice(from, at));
+  if (!item) return false;
+  const [, indent, mark, count, dot, check, said] = item;
+  // This way the browser can undo it.
+  if (said.trim()) return document.execCommand("insertText", false, `\n${indent}${mark ?? `${+count + 1}${dot}`} ${check ? "[ ] " : ""}`);
+  box.setSelectionRange(from, at);
+  return document.execCommand("delete");
+}
+
 export function Composer({ chat, fresh, focused }: {
   chat: ChatDetail;
   /** Nothing was sent yet, so where to work can still change. */
@@ -289,7 +302,7 @@ export function Composer({ chat, fresh, focused }: {
       event.preventDefault();
       const other = event.metaKey || event.ctrlKey;
       void submit({ now: other && working, leave: other && !working });
-    }
+    } else if (event.key === "Enter" && !event.altKey && nextItem(event.currentTarget)) event.preventDefault();
     if (event.key.toLowerCase() === "s" && (isMac ? event.metaKey : event.ctrlKey) && !event.shiftKey && !event.altKey) {
       event.preventDefault();
       if (!empty) stash(chat.id, draft);

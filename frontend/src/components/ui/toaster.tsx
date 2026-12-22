@@ -1,9 +1,13 @@
 import { Toaster as Sonner } from "sonner";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 export function Toaster() {
+  // On a phone the message box is at the bottom.
+  const phone = useIsMobile();
   return (
     <Sonner
-      position="bottom-right"
+      position={phone ? "top-center" : "bottom-right"}
+      mobileOffset={{ top: "calc(env(safe-area-inset-top) + 0.5rem)" }}
       theme="system"
       toastOptions={{
         classNames: {

@@ -6,7 +6,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
-import { act, open, openNamed } from "./actions";
+import { act, open } from "./actions";
 import { api } from "./api";
 import { CopyIcon, Markdown } from "./Markdown";
 import type { InputRequest } from "./runs";
@@ -14,8 +14,6 @@ import { blocks, Fold, Output, plural, StepBody, Steps } from "./Steps";
 import { RUN, useWork, watch, type Transcript } from "./store";
 import type { Item, RequestItem, RunDetail, RunEndItem, RunItem, RunStatus, StepItem } from "./types";
 import { Clock, IconButton, isTouch, took } from "./ui";
-
-type OnFile = (path: string, line?: number) => void;
 
 const STATES: Record<StepItem["state"], { label: string; icon: typeof Circle; tone: string }> = {
   pending: { label: "Not started", icon: Circle, tone: "text-muted-foreground/40" },
@@ -62,19 +60,18 @@ export const Thread = memo(function Thread({ items, going, space }: { items: Ite
     }
     return found;
   }, [items]);
-  const onFile = useMemo((): OnFile => (path, line) => openNamed(space, path, line), [space]);
   const steps = (groups.get(null) ?? []).filter((item): item is StepItem => item.kind === "step");
   // The step that was just done stays open until the next one begins.
   const latest = going && !steps.some((step) => step.state === "running") ? steps.filter((step) => step.at).pop()?.id : undefined;
   return (
     <ol aria-label="Steps">
-      {steps.map((step) => <StepRow key={step.id} step={step} groups={groups} latest={step.id === latest} onFile={onFile} />)}
+      {steps.map((step) => <StepRow key={step.id} step={step} groups={groups} latest={step.id === latest} space={space} />)}
     </ol>
   );
 });
 
-function StepRow({ step, groups, latest, onFile }: {
-  step: StepItem; groups: Map<string | null, Item[]>; latest: boolean; onFile: OnFile;
+function StepRow({ step, groups, latest, space }: {
+  step: StepItem; groups: Map<string | null, Item[]>; latest: boolean; space: string;
 }) {
   const all = groups.get(step.id) ?? [];
   const inside = all.filter((item) => item.kind !== "request");
@@ -108,19 +105,19 @@ function StepRow({ step, groups, latest, onFile }: {
         <div className="mb-2 ml-3 border-l border-border pl-3.5">
           {step.prompt && (
             <Fold icon={<MessageSquareQuote />} title="What it was asked">
-              <div className="text-body text-muted-foreground"><Markdown text={step.prompt} onFile={onFile} /></div>
+              <div className="text-body text-muted-foreground"><Markdown text={step.prompt} space={space} /></div>
             </Fold>
           )}
           {step.reason && step.state !== "completed" && <p className="px-1.5 py-1 text-body text-muted-foreground">{step.reason}</p>}
-          <Inside items={inside} groups={groups} agent={agent} live={step.state === "running"} onFile={onFile} />
+          <Inside items={inside} groups={groups} agent={agent} live={step.state === "running"} space={space} />
         </div>
       )}
     </li>
   );
 }
 
-function Inside({ items, groups, agent, live, onFile }: {
-  items: Item[]; groups: Map<string | null, Item[]>; agent: boolean; live: boolean; onFile: OnFile;
+function Inside({ items, groups, agent, live, space }: {
+  items: Item[]; groups: Map<string | null, Item[]>; agent: boolean; live: boolean; space: string;
 }) {
   const all = useMemo(() => blocks(items), [items]);
   return all.map((block, index) => {
@@ -136,7 +133,7 @@ function Inside({ items, groups, agent, live, onFile }: {
     const { item } = block;
     switch (item.kind) {
       case "assistant":
-        return <div key={item.id} className="my-2 text-sm leading-relaxed"><Markdown text={item.text} onFile={onFile} /></div>;
+        return <div key={item.id} className="my-2 text-sm leading-relaxed"><Markdown text={item.text} space={space} /></div>;
       case "notice":
         return (
           <p key={item.id} role={item.tone === "error" ? "alert" : undefined}
@@ -147,7 +144,7 @@ function Inside({ items, groups, agent, live, onFile }: {
       case "gate":
         return (
           <div key={item.id} className="py-1 text-sm">
-            <Markdown text={item.prompt} />
+            <Markdown text={item.prompt} space={space} />
             <p className="mt-1.5 flex items-start gap-2 whitespace-pre-wrap break-words text-body">
               {item.allowed ? <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-ok" /> : <ShieldX className="mt-0.5 size-3.5 shrink-0 text-destructive" />}
               {item.answer}
@@ -155,7 +152,7 @@ function Inside({ items, groups, agent, live, onFile }: {
           </div>
         );
       case "step":
-        return <ol key={item.id}><StepRow step={item} groups={groups} latest={false} onFile={onFile} /></ol>;
+        return <ol key={item.id}><StepRow step={item} groups={groups} latest={false} space={space} /></ol>;
       default:
         return null;
     }
@@ -164,11 +161,10 @@ function Inside({ items, groups, agent, live, onFile }: {
 
 /** What the last steps gave: the run's answer. */
 export function Results({ results, space }: { results: RunEndItem["results"]; space: string }) {
-  const onFile = useMemo((): OnFile => (path, line) => openNamed(space, path, line), [space]);
   return results.map((result) => (
     <section key={result.task} aria-label={`Result of ${result.task}`} className="group/result mt-3 text-sm leading-relaxed">
       {results.length > 1 && <h4 className="mb-1 font-sans text-label text-muted-foreground">{result.task}</h4>}
-      {result.code ? <Output>{result.text}</Output> : <Markdown text={result.text} onFile={onFile} />}
+      {result.code ? <Output>{result.text}</Output> : <Markdown text={result.text} space={space} />}
       <div className="-ml-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/result:opacity-100 pointer-coarse:opacity-100">
         <CopyIcon text={result.text} label="Copy the result" />
       </div>

@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, ChevronDown, ChevronRight, Folder, FolderGit2, ListTodo, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { act, agentToUse, newChat, open, setDraft, startIn, useDraft, workflowOf } from "./actions";
+import { act, agentToUse, newChat, open, setDraft, startIn, useDraft, usePrefs, workflowOf } from "./actions";
 import { api } from "./api";
 import { Asks, waiting } from "./Asks";
-import { Composer, Queue } from "./Composer";
+import { Composer, LEVEL_NAMES, Queue } from "./Composer";
 import { placeOf, useData } from "./data";
 import { Follow, useSeen } from "./follow";
 import { PlannedHere } from "./Later";
@@ -18,7 +18,7 @@ import { useWork, watch, type Transcript as Conversation } from "./store";
 import { Snoozed } from "./Snooze";
 import { AtWork, Parent } from "./Subflows";
 import { Transcript } from "./Transcript";
-import type { ChatDetail, PlanItem, RunItem } from "./types";
+import type { ChatDetail, Level, PlanItem, RunItem } from "./types";
 import { Clock, Menu } from "./ui";
 import { About } from "./WorkflowForm";
 
@@ -77,6 +77,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
   // The person's last message brings the end into view. A subflow's report does not.
   const said = items.filter((item) => item.kind === "user" && !item.flows).pop()?.id;
   const run = useMemo(() => items.filter((item): item is RunItem => item.kind === "run").pop(), [items]);
+  const ended = items[items.length - 1];
   const waits = asks.length > 0 || detail.state === "blocked";
   const talk = useRef<HTMLDivElement>(null);
   // The branch that others go into has no pull request of its own.
@@ -88,6 +89,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
       {plan && !asks.length && <PinnedPlan plan={plan} />}
       {run && working && <Requests flow={run.flow} focused={focused} />}
       <AtWork id={detail.id} space={space} focused={focused && !waits} shown={turn.some((item) => item.kind === "flow" && !!item.group)} />
+      {detail.level === "plan" && !working && !workflow && ended?.kind === "turn_end" && ended.reason === "end_turn" && !detail.queue.length && <GoAhead chat={detail} />}
       {run && !working && (run.status === "failed" || run.status === "crashed") && <Failed run={run} chat={detail} />}
       {request?.state === "OPEN" && (
         <RequestStrip request={request} space={space} repo="" className="mb-2 rounded-sm border border-border bg-card/60 py-1 pl-3 pr-1" onChange={read}
@@ -143,6 +145,27 @@ function FolderMenu({ chat, name }: { chat: ChatDetail; name: string }) {
         {name}<ChevronDown className="size-4 self-center text-muted-foreground" />
       </button>
     </Menu>
+  );
+}
+
+/** Let an agent that may only plan do what it proposed. */
+function GoAhead({ chat }: { chat: ChatDetail }) {
+  const [busy, setBusy] = useState(false);
+  const go = async (level: Level) => {
+    setBusy(true);
+    usePrefs.setState({ level });
+    await act(api.changeChat(chat.id, { level }).then(() => api.sendMessage(chat.id, { text: "Go ahead with this plan." })));
+    setBusy(false);
+  };
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-sm border border-border bg-card/60 py-1.5 pl-3 pr-1.5 text-body">
+      <span className="basis-full text-muted-foreground sm:flex-1 sm:basis-auto">Go ahead with this plan?</span>
+      {(["ask", "edits", "full"] as const).map((level) => (
+        <Button key={level} type="button" size="sm" variant="outline" title={LEVEL_NAMES[level].hint} disabled={busy} onClick={() => void go(level)} className="max-sm:flex-1">
+          {LEVEL_NAMES[level].name}
+        </Button>
+      ))}
+    </div>
   );
 }
 

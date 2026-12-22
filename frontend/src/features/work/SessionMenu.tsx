@@ -1,16 +1,18 @@
 import { useState, type ReactNode } from "react";
 import { create } from "zustand";
-import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, CopyPlus, PencilLine, Pin, PinOff, Split, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, ClipboardCopy, CopyPlus, PencilLine, Pin, PinOff, Split, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { archive, closeSession, copyChat, deleteFlow, pin, rename, sideFlow, wake, workflowOf } from "./actions";
+import { act, archive, closeSession, copyChat, deleteFlow, pin, rename, sideFlow, wake, workflowOf } from "./actions";
+import { api } from "./api";
 import { useData } from "./data";
 import { askSnooze } from "./Snooze";
 import { useWork } from "./store";
 import type { Session, Worktree } from "./types";
-import { RenameBox, type MenuItem } from "./ui";
+import { copyText, RenameBox, type MenuItem } from "./ui";
 
 /** The worktrees made here that a flow and its subflows work in, and nothing else does. */
 function ownWorktrees(session: Session): Worktree[] {
@@ -59,6 +61,14 @@ export function DeleteDialog() {
   );
 }
 
+async function copyWords(chat: string) {
+  const said = await act(api.chatText(chat));
+  if (!said) return;
+  if (await copyText(said.text)) toast.success("The conversation is copied");
+  // Some browsers copy only right after a touch, and reading it took too long.
+  else toast("The conversation is ready", { action: { label: "Copy", onClick: () => void copyText(said.text) } });
+}
+
 /** What can be done with a flow, a run or a terminal, and the box for a new name while it is open. */
 export function useSessionItems(session: Session | undefined, flows = 0): {
   items: (MenuItem | null)[]; rename: () => void; box: ReactNode;
@@ -75,6 +85,7 @@ export function useSessionItems(session: Session | undefined, flows = 0): {
   }
   if (session.kind === "agent") {
     items.push({ label: "Make a copy", icon: <CopyPlus />, onSelect: () => void copyChat(session.space, session.id) });
+    items.push({ label: "Copy as text", icon: <ClipboardCopy />, onSelect: () => void copyWords(session.id) });
   }
   if (lasts && !session.archived && !session.parent) {
     items.push({

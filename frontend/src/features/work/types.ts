@@ -150,6 +150,8 @@ export interface ToolItem extends Base {
   patch?: string;
   text?: string;
   command?: string;
+  /** Such as a screenshot. */
+  pictures?: Attached[];
   exitCode?: number;
   /** Which of Atelier's own tools this is. */
   name?: string;

@@ -84,7 +84,7 @@ function Try({ session, space }: { session: Session; space: string }) {
         <div className="border-t border-border px-3 pb-2 pt-2.5">
           <div className={cn("relative text-sm leading-relaxed", !all && "max-h-40 overflow-hidden")}
             ref={(box) => { if (box && !all && box.scrollHeight <= box.clientHeight + 24) setAll(true); }}>
-            {text ? <Markdown text={text} /> : <p className="text-muted-foreground">{session.line || "It said nothing."}</p>}
+            {text ? <Markdown text={text} space={session.space} /> : <p className="text-muted-foreground">{session.line || "It said nothing."}</p>}
             {!all && <span aria-hidden className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-background" />}
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1 text-body">

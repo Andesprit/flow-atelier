@@ -77,6 +77,7 @@ from flow_atelier.services.executor.usage_limit import (
 )
 from flow_atelier.services.workspace import git
 from flow_atelier.services.workspace.git import WorkspaceError
+from flow_atelier.services.workspace.shown import PICTURES
 
 if TYPE_CHECKING:
     from flow_atelier.services.workspace.tools import Given
@@ -95,6 +96,8 @@ HANDOFF_TEXT = 24_000
 LINE_TEXT = 140
 PART = 150  # Items of a transcript sent at once.
 HELD_TEXT = 1000
+# The longest picture from a step that is kept, as the agent sends it.
+PICTURE_TEXT = 20_000_000
 CONNECT_SECONDS = 120
 SNAPSHOT_SECONDS = 30
 CANCEL_SECONDS = 5
@@ -222,6 +225,8 @@ class AgentSession(_ProbeClient):
         self.rested: Callable[[AgentSession], None] = lambda _: None
         # Says what an agent must know of another flow that the person names in a message.
         self.others: Callable[[AgentSession, str], str] = lambda _, id: ""
+        # Keeps a picture that a step made, and says how to find it.
+        self.keep: Callable[[str, bytes], dict[str, str]] | None = None
         self.equipped = False  # This session's agent has the flow tools.
         self.options: list[dict[str, Any]] = []
         self.commands: list[dict[str, str]] = []
@@ -267,9 +272,9 @@ class AgentSession(_ProbeClient):
 
     @property
     def attached(self) -> set[str]:
-        """The files given to this conversation from outside the folder, by id."""
+        """The files this conversation holds from outside the folder, by id."""
         return {file["id"] for message in (*self.items, *self.queue)
-                for file in message.get("attached", [])}
+                for name in ("attached", "pictures") for file in message.get(name, [])}
 
     @property
     def line(self) -> str:
@@ -1173,13 +1178,17 @@ class AgentSession(_ProbeClient):
                 {"path": self._short(place.path), "line": place.line} for place in update.locations
             ]
         if update.content is not None:
-            patches, texts = [], []
+            patches, texts, pictures = [], [], []
             for block in update.content:
                 if isinstance(block, FileEditToolCallContent):
                     patches.append(edit_patch(self._short(block.path), block.old_text,
                                               block.new_text))
                 elif text := getattr(getattr(block, "content", None), "text", None):
                     texts.append(text)
+                elif picture := self._picture(getattr(block, "content", None)):
+                    pictures.append(picture)
+            if pictures:
+                fields["pictures"] = pictures
             if patches:
                 fields["patch"] = "".join(patches)
             if texts:
@@ -1215,6 +1224,16 @@ class AgentSession(_ProbeClient):
         self._add("tool", id=item_id, **fields)
         if item is None:
             self.changed(self)  # The list says what each flow is doing.
+
+    def _picture(self, block: Any) -> dict[str, str] | None:
+        """Keep the picture a step came with, such as a screenshot."""
+        if self.keep is None or not isinstance(block, ImageContentBlock):
+            return None
+        if block.mime_type not in PICTURES.values() or len(block.data) > PICTURE_TEXT:
+            return None
+        with suppress(ValueError, OSError):
+            return self.keep(block.mime_type, base64.b64decode(block.data, validate=True))
+        return None
 
     def _short(self, path: str) -> str:
         """Return a path inside the folder without the folder's own name."""

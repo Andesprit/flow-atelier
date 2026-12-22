@@ -53,6 +53,9 @@ export interface PastTalk {
   updatedAt: number | null;
 }
 
+/** A server that runs in one of the person's folders. */
+export interface Site { port: number; name: string; folder: string; space: string }
+
 export interface FileText {
   text: string | null;
   digest: string | null;
@@ -92,12 +95,20 @@ export const api = {
 
   files: (space: string) => get<{ files: string[]; truncated: boolean }>("/work/files", { space }),
   file: (space: string, path: string) => get<FileText>("/work/file", { space, path }),
+  /** Where a picture, sound, video or PDF is. */
+  raw: (space: string, path: string, stamp?: string) => url("/work/raw", { space, path, stamp }),
+  kept: ({ id, name }: Attached) => url(`/work/kept/${id}/${encodeURIComponent(name)}`),
+  preview: async (space: string, path: string) =>
+    BASE_URL + (await send<{ address: string }>("POST", "/work/preview", { space, path })).address,
   saveFile: (space: string, path: string, text: string, digest: string | null) =>
     send<{ digest: string }>("PUT", "/work/file", { space, path, text, digest }),
   moveFile: (space: string, path: string, to: string) =>
     send<void>("POST", "/work/file/move", { space, path, to }),
   deleteFile: (space: string, path: string) =>
     send<void>("DELETE", "/work/file", undefined, { space, path }),
+  sites: () => get<Site[]>("/work/sites"),
+  /** Where a paired phone finds a site that runs on the computer. */
+  openSite: (port: number) => send<{ port: number; key: string }>("POST", "/work/sites", { port }),
   search: (space: string, q: string) =>
     get<{ hits: { path: string; line: number; text: string }[]; truncated: boolean }>(
       "/work/search", { space, q },
@@ -177,6 +188,8 @@ export const api = {
   searchChats: (q: string) => get<{ session: string; text: string }[]>("/work/chats/search", { q }),
   /** One item of a transcript, with the long output a transcript leaves out. */
   item: (chat: string, id: string) => get<Item>(`/work/chats/${chat}/item`, { id }),
+  /** What was said in a flow, as plain text. */
+  chatText: (chat: string) => get<{ text: string }>(`/work/chats/${chat}/text`),
   attach: (file: File) => send<Attached>("POST", "/work/attachments", file, { name: file.name }),
   continueRun: (id: string) => send<void>("POST", `/work/chats/${id}/continue`),
 

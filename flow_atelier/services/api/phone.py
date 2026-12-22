@@ -19,7 +19,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -70,6 +70,21 @@ class _Server(uvicorn.Server):
         yield
 
 
+def serve_beside(app: ASGIApp, door: socket.socket) -> tuple[uvicorn.Server, asyncio.Task[Any]]:
+    """Answer on another port, for as long as the main server runs."""
+    server = _Server(uvicorn.Config(
+        app, interface="asgi3", lifespan="off", log_level="warning", access_log=False,
+        proxy_headers=False, server_header=False, timeout_graceful_shutdown=1))
+    return server, asyncio.create_task(server.serve(sockets=[door]))
+
+
+def own_page(headers: Headers) -> bool:
+    """Whether a request comes from a page of this server, or from no page."""
+    origin = headers.get("origin")
+    return not origin or urlsplit(origin).netloc in (
+        headers.get("host"), headers.get("x-forwarded-host"))
+
+
 class Phone:
     """The paired devices, and the door they come in through.
 
@@ -79,6 +94,9 @@ class Phone:
     def __init__(self, path: Path) -> None:
         self.path = path
         self.app: ASGIApp | None = None
+        # Says which device opened the preview that an address belongs to. A page in a
+        # sandbox sends no cookies.
+        self.previewed: Callable[[str], str | None] = lambda path: None
         self.on = False
         self.port: int | None = None
         self.devices: dict[str, dict[str, Any]] = {}
@@ -86,6 +104,8 @@ class Phone:
         self._live: dict[str, set[asyncio.Task[Any]]] = {}
         self._server: uvicorn.Server | None = None
         self._serving: asyncio.Task[Any] | None = None
+        # What else to close when nobody may come in any more.
+        self.shutting: list[Callable[[], Awaitable[None]]] = []
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
             self.on, self.port = bool(saved["on"]), saved["port"]
@@ -129,12 +149,7 @@ class Phone:
     async def _listen(self) -> None:
         door = self._bind()
         self.port = door.getsockname()[1]
-        config = uvicorn.Config(self._door, interface="asgi3", lifespan="off",
-                                log_level="warning", access_log=False,
-                                proxy_headers=False, server_header=False,
-                                timeout_graceful_shutdown=1)
-        self._server = _Server(config)
-        self._serving = asyncio.create_task(self._server.serve(sockets=[door]))
+        self._server, self._serving = serve_beside(self._door, door)
 
     def _bind(self) -> socket.socket:
         # A device remembers the address it was paired at, so the port stays the same.
@@ -151,6 +166,8 @@ class Phone:
         """Close the door for as long as this server runs."""
         for id in list(self._live):
             self._drop(id)
+        for close in self.shutting:
+            await close()
         if self._server and self._serving:
             self._server.should_exit = True
             await asyncio.wait([self._serving], timeout=5)
@@ -233,7 +250,10 @@ class Phone:
         """Let a paired device through to the server, and show anyone else the pairing page."""
         assert self.app is not None
         headers = Headers(scope=scope)
-        if not self._own_page(headers):
+        if scope["type"] == "http" and (opener := self.previewed(scope["path"])) in self.devices:
+            scope[DEVICE] = opener
+            return await self.app(scope, receive, send)
+        if not own_page(headers):
             return await self._refuse(scope, receive, send, 403, "Origin not allowed")
         device = self._device(scope)
         if device is None:
@@ -243,9 +263,12 @@ class Phone:
         scope[DEVICE] = device["id"]
         if scope["type"] == "http":
             return await self.app(scope, receive, send)
-        # An open connection ends when its device is unpaired.
-        task = asyncio.ensure_future(self.app(scope, receive, send))
-        live = self._live.setdefault(device["id"], set())
+        await self.while_paired(device["id"], self.app(scope, receive, send), send)
+
+    async def while_paired(self, id: str, work: Coroutine[Any, Any, None], send: Send) -> None:
+        """Do what a device asked for, and end it when the device is unpaired."""
+        task = asyncio.ensure_future(work)
+        live = self._live.setdefault(id, set())
         live.add(task)
         try:
             await task
@@ -254,13 +277,6 @@ class Phone:
                 await send({"type": "websocket.close", "code": 4401})
         finally:
             live.discard(task)
-
-    @staticmethod
-    def _own_page(headers: Headers) -> bool:
-        """Whether the request comes from a page of this server, or from no page."""
-        origin = headers.get("origin")
-        return not origin or urlsplit(origin).netloc in (
-            headers.get("host"), headers.get("x-forwarded-host"))
 
     async def _refuse(self, scope: Scope, receive: Receive, send: Send, status: int,
                       why: str) -> None:

@@ -44,6 +44,7 @@ def register_routes(app: FastAPI) -> None:
     app.include_router(push.router, dependencies=deps)
     app.include_router(work.router, dependencies=deps)
     app.include_router(work.sockets)
+    app.include_router(work.previews)
     # Its callers are the agents this server started, each with its own key.
     app.include_router(flow_tools.router)
     app.include_router(ws.router)

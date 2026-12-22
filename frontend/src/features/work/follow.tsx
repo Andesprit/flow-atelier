@@ -15,6 +15,7 @@ export function Follow({ children, header, footer, reset }: {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const before = useRef(0);
   const [away, setAway] = useState(false);
   const toEnd = () => {
     const area = scroller.current;
@@ -34,7 +35,10 @@ export function Follow({ children, header, footer, reset }: {
         ref={scroller}
         onScroll={(e) => {
           const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
-          stick.current = scrollHeight - scrollTop - clientHeight < 40;
+          // Away from the end because the reader went up, not because a picture came in below.
+          if (scrollHeight - scrollTop - clientHeight < 40) stick.current = true;
+          else if (scrollTop < before.current - 1) stick.current = false;
+          before.current = scrollTop;
           setAway(scrollHeight - scrollTop - clientHeight > 400);
         }}
         className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"

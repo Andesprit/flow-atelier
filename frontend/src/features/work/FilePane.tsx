@@ -4,12 +4,16 @@ import { Eye, MessageSquarePlus, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/services/client";
-import { openNamed, tellAgent } from "./actions";
+import { tellAgent } from "./actions";
 import { api, reason, type FileText } from "./api";
 import { filesChanged, useData } from "./data";
 import { goToLine, makeEditor } from "./editor";
 import { Markdown } from "./Markdown";
-import { IconButton } from "./ui";
+import { Shown, shownAs } from "./Shown";
+import { IconButton, isTouch } from "./ui";
+
+const MARKDOWN = /\.(md|mdx|markdown)$/i;
+const bar = "flex h-9 shrink-0 items-center gap-1 border-b border-border pl-3 pr-1 pointer-coarse:h-12";
 
 /** A file's text as the editor holds it, and what it takes to write it back unchanged. */
 interface Saved { text: string; digest: string | null; crlf: boolean }
@@ -33,11 +37,12 @@ export default function FilePane({ space, path, line, stamp, visible }: {
   const key = `${space}\n${path}`;
   const [kept] = useState(() => unsaved.get(key));
   const saved = useRef<Saved>(kept?.saved ?? { text: "", digest: null, crlf: false });
-  const [file, setFile] = useState<Pick<FileText, "text" | "size" | "reason"> | undefined>(kept && { text: kept.text, size: 0, reason: null });
+  const [file, setFile] = useState<FileText | undefined>(kept && { text: kept.text, digest: null, size: 0, reason: null });
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(!!kept);
   const [conflict, setConflict] = useState(false);
-  const [preview, setPreview] = useState(false);
+  // On a phone a file is opened to be read.
+  const [preview, setPreview] = useState(() => isTouch() && !line && (!!shownAs(path) || MARKDOWN.test(path)));
   const changed = useData((s) => s.stamp);
 
   /** Compare the text in the editor with the saved one. */
@@ -118,8 +123,21 @@ export default function FilePane({ space, path, line, stamp, visible }: {
     void tellAgent(space, from === to ? `@${path} ` : `@${path} lines ${first} to ${last}:\n\`\`\`\n${state.sliceDoc(from, to)}\n\`\`\`\n`);
   };
 
+  const kind = shownAs(path);
+  const version = String(file?.digest ?? file?.size);
   if (error && !file) return <p role="alert" className="p-6 text-body text-destructive">{error}</p>;
   if (!file) return <p role="status" className="p-6 text-body text-muted-foreground">Opening {path}…</p>;
+  if (file.text === null && kind) {
+    return (
+      <div className="flex h-full flex-col">
+        <div className={bar}>
+          <p className="min-w-0 flex-1 truncate font-mono text-label text-muted-foreground" title={path}>{path}</p>
+          <IconButton label="Ask the agent about this file" onClick={() => void tellAgent(space, `@${path} `)}><MessageSquarePlus /></IconButton>
+        </div>
+        <div className="min-h-0 flex-1"><Shown space={space} path={path} stamp={version} /></div>
+      </div>
+    );
+  }
   if (file.text === null) {
     return (
       <p className="p-6 text-body text-muted-foreground">
@@ -129,11 +147,11 @@ export default function FilePane({ space, path, line, stamp, visible }: {
   }
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pl-3 pr-1 pointer-coarse:h-12">
+      <div className={bar}>
         <p className="min-w-0 flex-1 truncate font-mono text-label text-muted-foreground" title={path}>
           {path}{dirty && <span className="text-primary"> · not saved</span>}
         </p>
-        {/\.(md|mdx|markdown)$/i.test(path) && (
+        {(kind || MARKDOWN.test(path)) && (
           <IconButton label="Preview" aria-pressed={preview} onClick={() => setPreview(!preview)}><Eye /></IconButton>
         )}
         <IconButton label="Ask the agent about the selected lines" onClick={ask}><MessageSquarePlus /></IconButton>
@@ -156,10 +174,16 @@ export default function FilePane({ space, path, line, stamp, visible }: {
           <Button type="button" size="sm" variant="outline" onClick={() => void save(true)}>Keep mine</Button>
         </div>
       )}
-      {preview && (
+      {preview && kind && (
+        <div className="min-h-0 flex-1">
+          {/* It shows the file on the disk, so words that are not saved yet are not in it. */}
+          <Shown space={space} path={path} stamp={version} />
+        </div>
+      )}
+      {preview && !kind && (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-3xl p-6 text-sm leading-relaxed">
-            <Markdown text={view.current?.state.doc.toString() ?? file.text} onFile={(target, at) => openNamed(space, target, at)} />
+            <Markdown text={view.current?.state.doc.toString() ?? file.text} space={space} />
           </div>
         </div>
       )}

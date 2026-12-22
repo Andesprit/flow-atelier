@@ -6,7 +6,7 @@ import { act, openFile, tellAgent } from "./actions";
 import { api } from "./api";
 import { useChanges } from "./ChangesPane";
 import { filesChanged, useFiles } from "./data";
-import { fileName, folderOf, IconButton, Menu, RenameBox } from "./ui";
+import { copyText, fileName, folderOf, IconButton, Menu, RenameBox } from "./ui";
 
 export interface Row {
   path: string;
@@ -137,7 +137,7 @@ const TreeRow = memo(function TreeRow({ row, open, active, status, editing, onOp
       {!row.folder && (
         <Menu label={`Actions for ${row.path}`} align="end" className="w-52" items={[
           { label: "Add to flow", icon: <MessageSquarePlus />, onSelect: onTell },
-          { label: "Copy path", icon: <Copy />, onSelect: () => void navigator.clipboard?.writeText(row.path).then(() => toast.success("Path copied")) },
+          { label: "Copy path", icon: <Copy />, onSelect: () => void copyText(row.path).then((done) => done && toast.success("Path copied")) },
           { label: "Rename or move", icon: <PencilLine />, onSelect: onEdit },
           { label: "Delete", icon: <Trash2 />, danger: true, onSelect: onDelete },
         ]}>

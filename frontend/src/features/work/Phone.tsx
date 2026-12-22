@@ -1,12 +1,12 @@
 import { useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
-  ArrowLeft, Bell, BellOff, ChevronDown, EllipsisVertical, Files, FolderPlus, GitCompare, History, Kanban, List,
+  AppWindow, ArrowLeft, Bell, BellOff, ChevronDown, EllipsisVertical, Files, FolderPlus, GitCompare, History, Kanban, List,
   MessageSquarePlus, Moon, PencilRuler, Search, Settings, SquareTerminal, Sun, X,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 import { usePush } from "@/hooks/usePush";
-import { openChat, openTerminal, showSession, useOpened } from "./actions";
+import { open, openChat, openTerminal, showSession, useOpened } from "./actions";
 import { snoozedOnes } from "./attention";
 import { placeOf, useData } from "./data";
 import { showSettings } from "./dialogs";
@@ -235,6 +235,7 @@ export function OpenHeader({ space, desk, onPanel, commands }: {
         { label: "Search in files", icon: <Search />, onSelect: () => onPanel("search") },
         { label: "New flow here", icon: <MessageSquarePlus />, onSelect: () => void openChat(space) },
         { label: "New terminal", icon: <SquareTerminal />, onSelect: () => void openTerminal(space) },
+        { label: "Local site", hint: "One that runs on your computer", icon: <AppWindow />, onSelect: () => open(space, { kind: "browser", ref: "" }) },
         ...commands,
         ...(items.length ? [null, ...items] : []),
         null,

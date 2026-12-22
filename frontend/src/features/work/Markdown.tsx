@@ -2,8 +2,12 @@ import { memo, useDeferredValue, useMemo, useState, type ReactNode } from "react
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
+import { toast } from "sonner";
+import { open as openPane, openNamed } from "./actions";
+import { api } from "./api";
 import { useColour, type CodeLine } from "./highlight";
-import { IconButton } from "./ui";
+import { Picture, shownAs } from "./Shown";
+import { copyText, IconButton } from "./ui";
 
 export function Line({ pieces }: { pieces: CodeLine }) {
   return (
@@ -21,7 +25,8 @@ export function CopyIcon({ text, label = "Copy" }: { text: string; label?: strin
     <IconButton
       label={copied ? "Copied" : label}
       onClick={() => {
-        void navigator.clipboard?.writeText(text).then(() => {
+        void copyText(text).then((done) => {
+          if (!done) return void toast.error("This browser did not let Atelier copy it.");
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         });
@@ -59,14 +64,17 @@ function fileOf(href: string): string {
 
 const FILE = /^(?:\.{0,2}\/)?[\w@.-]+(?:\/[\w@.+-]+)*\.\w{1,8}(?::(\d+))?(?::\d+)?$/;
 
-function parts(onFile?: (path: string, line?: number) => void): Components {
+/** A site on the computer, as servers write it when they start. */
+const LOCAL = /^(https?:\/\/)(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:|\/|$)/;
+
+function parts(space?: string): Components {
   const open = (target: string, children: ReactNode) => {
     const [path, line] = target.split(":");
     return (
       <button
         type="button"
         className="rounded-sm text-left font-mono text-[0.92em] text-primary underline-offset-2 hover:underline"
-        onClick={() => onFile?.(path, line ? Number(line) : undefined)}
+        onClick={() => space && openNamed(space, path, line ? Number(line) : undefined)}
       >
         {children}
       </button>
@@ -80,10 +88,19 @@ function parts(onFile?: (path: string, line?: number) => void): Components {
       if (language || text.includes("\n")) {
         return <CodeBlock code={text.replace(/\n$/, "")} name={language ?? "text"} />;
       }
-      if (onFile && text.includes("/") && FILE.test(text)) return open(text, text);
+      if (space && text.includes("/") && FILE.test(text)) return open(text, text);
       return <code className="rounded-sm bg-muted px-1 py-px font-mono text-[0.92em]">{children}</code>;
     },
     a: ({ href = "", children }) => {
+      if (space && LOCAL.test(href)) {
+        return (
+          <a href={href} className="text-primary underline underline-offset-2" onClick={(event) => {
+            if (event.metaKey || event.ctrlKey) return;
+            event.preventDefault();
+            openPane(space, { kind: "browser", ref: href.replace(LOCAL, "$1localhost$3") }, "row");
+          }}>{children}</a>
+        );
+      }
       if (/^(https?:|mailto:)/.test(href)) {
         return (
           <a href={href} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">
@@ -91,15 +108,20 @@ function parts(onFile?: (path: string, line?: number) => void): Components {
           </a>
         );
       }
-      return onFile ? open(fileOf(href), children) : <>{children}</>;
+      return space ? open(fileOf(href), children) : <>{children}</>;
     },
     table: ({ children }) => (
       <div className="my-3 overflow-x-auto"><table className="text-left">{children}</table></div>
     ),
     th: ({ children }) => <th className="border-b border-border-strong px-2 py-1 font-medium">{children}</th>,
     td: ({ children }) => <td className="border-b border-border px-2 py-1 align-top">{children}</td>,
-    // A picture from the web would tell its server what is being read here.
-    img: ({ alt, src }) => <span className="text-muted-foreground">[{alt || src}]</span>,
+    img: ({ alt, src }) => {
+      const path = fileOf(String(src ?? "")).replace(/^\.\//, "");
+      const name = alt || path;
+      if (space && !/^\w+:/.test(path) && shownAs(path) === "picture") return <Picture src={api.raw(space, path)} alt={name} className="max-h-96" />;
+      // A picture from the web would tell its server what is being read here.
+      return <span className="text-muted-foreground">[{name}]</span>;
+    },
   };
 }
 
@@ -132,20 +154,21 @@ export function pieces(text: string): string[] {
 }
 
 /** Text from an agent. Raw HTML in it is shown, never run. */
-export const Markdown = memo(function Markdown({ text, onFile }: {
+export const Markdown = memo(function Markdown({ text, space }: {
   text: string;
-  onFile?: (path: string, line?: number) => void;
+  /** The folder whose files the text names. They open with a click. */
+  space?: string;
 }) {
   const shown = useDeferredValue(text);
   return (
     <div className="work-prose">
-      {pieces(shown).map((piece, index) => <Body key={index} text={piece} onFile={onFile} />)}
+      {pieces(shown).map((piece, index) => <Body key={index} text={piece} space={space} />)}
     </div>
   );
 });
 
-const Body = memo(function Body({ text, onFile }: Parameters<typeof Markdown>[0]) {
+const Body = memo(function Body({ text, space }: Parameters<typeof Markdown>[0]) {
   // New component functions would rebuild every code block on each new word.
-  const components = useMemo(() => parts(onFile), [onFile]);
+  const components = useMemo(() => parts(space), [space]);
   return <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{text}</ReactMarkdown>;
 });

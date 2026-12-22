@@ -6,6 +6,7 @@ import { api, reason, type DiffQuery } from "./api";
 import { useData } from "./data";
 import { DiffView } from "./DiffView";
 import type { TurnRef } from "./layout";
+import { Picture, shownAs } from "./Shown";
 import type { ChangedFile, Changes, Scope } from "./types";
 import { Counts, IconButton } from "./ui";
 
@@ -142,7 +143,12 @@ const FileDiff = memo(function FileDiff({ file, space, repo, scope, before, afte
       ) : patch === undefined ? (
         <div className="h-24" />
       ) : (
-        <DiffView patch={patch} path={file.path} sideBySide={sideBySide} onComment={onComment} />
+        <>
+          <DiffView patch={patch} path={file.path} sideBySide={sideBySide} onComment={onComment} />
+          {file.status !== "D" && !after && shownAs(file.path) === "picture" && (
+            <div className="px-3 py-2"><Picture src={api.raw(space, inSpace, String(file.edited ?? ""))} alt={file.path} className="max-h-80" /></div>
+          )}
+        </>
       ))}
     </section>
   );

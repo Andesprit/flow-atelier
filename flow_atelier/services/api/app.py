@@ -40,12 +40,14 @@ from flow_atelier.services.api.base import (
 from flow_atelier.services.api.phone import DEVICE, Phone
 from flow_atelier.services.api.run_inputs import RunInputs
 from flow_atelier.services.api.server_runs import ServerRuns
+from flow_atelier.services.api.sites import Sites
 from flow_atelier.services.api.ws_manager import WebSocketBroker
 from flow_atelier.services.at_login import AtLogin
 from flow_atelier.services.store.events import AmbiguousFlowId, RunRecordError
 from flow_atelier.services.store.retention import daily_cleanup
 from flow_atelier.services.web_push import WebPush
 from flow_atelier.services.workspace.hub import Workspace
+from flow_atelier.services.workspace.shown import PAGE
 
 # Bundled SPA assets. Lives inside the package (flow_atelier/dist/) so it ships
 # in the wheel and is found both from a source checkout and an installed wheel.
@@ -152,6 +154,15 @@ class Assets(StaticFiles):
         return response
 
 
+class Zipped(GZipMiddleware):
+    """Compress answers, but not files: pictures are small already, and videos come in parts."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"].startswith(("/work/raw", "/work/kept/", PAGE)):
+            return await self.app(scope, receive, send)
+        await super().__call__(scope, receive, send)
+
+
 class NoStoreMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -198,7 +209,9 @@ class OriginGuardMiddleware:
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
-        if origin_permitted(headers.get("origin"), headers.get("host", ""), self.cors_origins):
+        # A page in a sandbox has no origin. The key in its address is what lets it in.
+        if scope["path"].startswith(PAGE) or origin_permitted(
+                headers.get("origin"), headers.get("host", ""), self.cors_origins):
             await self.app(scope, receive, send)
             return
         await PlainTextResponse(
@@ -284,7 +297,9 @@ class FastApiServer(ApiServerBase):
         app.state.session_key = secrets.token_hex(32).encode()
         app.state.phone = phone = Phone(atelier.settings.global_atelier_dir / "phone.json")
         # Over the air, unlike on this computer, a smaller answer is a faster one.
-        phone.app = GZipMiddleware(app, minimum_size=1000, compresslevel=5)
+        phone.app = Zipped(app, minimum_size=1000, compresslevel=5)
+        phone.previewed = app.state.workspace.previews.device
+        app.state.sites = Sites(phone)
         app.state.at_login = AtLogin(atelier.settings.global_atelier_dir, Path.cwd())
 
         @app.post("/session", dependencies=[Depends(require_token)])
@@ -363,7 +378,11 @@ class FastApiServer(ApiServerBase):
                 html = html.replace("<head>", f"<head>{meta}", 1)
                 # Not every browser counts its own server's sockets as 'self'.
                 host = request.headers.get("host", "")
-                own = f"ws://{host} wss://{host}; " if re.fullmatch(r"[\w.:\[\]-]+", host) else "; "
+                named = re.fullmatch(r"[\w.:\[\]-]+", host)
+                own = f"ws://{host} wss://{host}; " if named else "; "
+                # A phone gets the sites of this computer from other ports of the same name.
+                beside = (f" http://{urlsplit(f'//{host}').hostname}:*"
+                          if named and request.scope.get(DEVICE) else "")
                 return HTMLResponse(html, headers={
                     "Cache-Control": "no-store",
                     # The only inline script applies the saved theme before first paint.
@@ -374,7 +393,7 @@ class FastApiServer(ApiServerBase):
                         f"connect-src 'self' ws://127.0.0.1:* ws://localhost:* {own}"
                         # Pictures added to a chat, and the person's own local site in a pane.
                         "img-src 'self' data:; "
-                        "frame-src http://localhost:* http://127.0.0.1:*; "
+                        f"frame-src 'self' http://localhost:* http://127.0.0.1:*{beside}; "
                         "frame-ancestors 'none'; "
                         "object-src 'none'; base-uri 'self'"
                     ),

@@ -31,6 +31,7 @@ const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }))
 beforeEach(() => {
   disk.text = "one\n";
   disk.saved = [];
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 });
 afterEach(() => { cleanup(); unsaved.clear(); });

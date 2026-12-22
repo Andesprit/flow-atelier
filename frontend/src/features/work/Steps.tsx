@@ -4,9 +4,11 @@ import {
   SquareTerminal, Trash2, Waypoints, Wrench,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { api } from "./api";
 import { DiffView } from "./DiffView";
 import { parseDiff } from "./diff";
 import { Markdown } from "./Markdown";
+import { Picture } from "./Shown";
 import { whole } from "./store";
 import type { AskItem, Item, PlanItem, TextItem, ToolItem } from "./types";
 import { Counts } from "./ui";
@@ -106,7 +108,7 @@ export const Output = ({ children }: { children: string }) => (
 );
 
 /** What a step did, in full. */
-export function StepBody({ step }: { step: Pick<ToolItem, "patch" | "command" | "text" | "paths" | "title"> }) {
+export function StepBody({ step }: { step: Pick<ToolItem, "patch" | "command" | "text" | "paths" | "pictures" | "title"> }) {
   return (
     <div className="flex flex-col gap-1.5">
       {step.command && <Output>{`$ ${step.command}`}</Output>}
@@ -116,6 +118,19 @@ export function StepBody({ step }: { step: Pick<ToolItem, "patch" | "command" | 
         </div>
       )}
       {step.text && <Output>{step.text}</Output>}
+      <Pictures of={[step]} />
+    </div>
+  );
+}
+
+/** The pictures that steps came with, such as screenshots. */
+function Pictures({ of }: { of: Pick<ToolItem, "pictures" | "title">[] }) {
+  // An agent often takes the same one again.
+  const all = new Map(of.flatMap((step) => (step.pictures ?? []).map((picture) => [picture.id, { picture, title: step.title }] as const)));
+  if (!all.size) return null;
+  return (
+    <div className="flex flex-wrap gap-2 px-1.5 py-1">
+      {[...all.values()].map(({ picture, title }) => <Picture key={picture.id} src={api.kept(picture)} alt={title ?? "Picture"} className="max-h-40" />)}
     </div>
   );
 }
@@ -167,7 +182,7 @@ const StepRow = memo(function StepRow({ step, session }: { step: Step; session?:
         </>
       }
     >
-      {(tool.patch || tool.text || tool.command || tool.inside || tool.held) && (
+      {(tool.patch || tool.text || tool.command || tool.inside || tool.held || tool.pictures) && (
         <>
           {tool.inside && <Subagent items={tool.inside} live={running} session={session} />}
           {tool.held && session ? <Held step={tool} session={session} /> : <StepBody step={tool} />}
@@ -208,6 +223,7 @@ export const Steps = memo(function Steps({ steps, live, session }: {
       <div className={cn(folded.length > 0 && opened && "ml-3 border-l border-border pl-2")}>
         {shown.map((step) => <StepRow key={step.id} step={step} session={session} />)}
       </div>
+      {!opened && <Pictures of={steps.filter((step): step is ToolItem => step.kind === "tool")} />}
     </div>
   );
 });

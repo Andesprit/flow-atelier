@@ -342,3 +342,11 @@ def test_a_message_can_name_another_flow(serve, project, tmp_path):
     use(client, id, "send_to_flow", fails=True, flow=other, message="Hi")
     client.delete(f"/work/chats/{other}")
     assert "deleted" in here.others(here, other)
+
+
+def test_a_conversation_is_read_as_plain_text(serve, project):
+    client = serve(turns=[{"chunks": ["It is ", "done."]}])
+    chat = new_chat(client, project, "Add a discount")
+    wait(client, chat)
+    text = client.get(f"/work/chats/{chat}/text").json()["text"]
+    assert text == "# Add a discount\n\nUser: Add a discount\n\nAssistant: It is done.\n"

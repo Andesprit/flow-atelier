@@ -20,6 +20,24 @@ export function keys(shortcut: string): string {
   return shortcut.replace("Mod", "⌘").replace("Alt", "⌥").replace("Shift", "⇧").replace(/\+/g, "");
 }
 
+/** Put text in the clipboard. Over plain http, as on a phone in the same Wi-Fi, a browser has only the old way. */
+export async function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text).then(() => true, () => false);
+  const box = document.createElement("textarea");
+  box.value = text;
+  box.readOnly = true;
+  box.style.cssText = "position:fixed;top:0;opacity:0";
+  const had = document.activeElement as HTMLElement | null;
+  // Inside an open dialog, which keeps the focus to itself.
+  (had?.closest("[role=dialog]") ?? document.body).append(box);
+  box.focus({ preventScroll: true });
+  box.select();
+  const done = document.execCommand("copy");
+  box.remove();
+  had?.focus({ preventScroll: true });
+  return done;
+}
+
 export const IconButton = forwardRef<
   HTMLButtonElement,
   ButtonHTMLAttributes<HTMLButtonElement> & { label: string; shortcut?: string }

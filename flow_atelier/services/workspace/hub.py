@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -26,6 +27,7 @@ from flow_atelier.services.workspace.later import Later
 from flow_atelier.services.workspace.notices import Notices
 from flow_atelier.services.workspace.past import Past
 from flow_atelier.services.workspace.requests import Requests
+from flow_atelier.services.workspace.shown import PICTURES, Previews
 from flow_atelier.services.workspace.spaces import Spaces
 from flow_atelier.services.workspace.subflows import Subflows, head
 from flow_atelier.services.workspace.terminals import Terminal
@@ -123,6 +125,7 @@ class Workspace:
         self.requests = Requests(self)
         self.past = Past(self)
         self.tools = ToolServers(global_dir)
+        self.previews = Previews()
         # Where this server answers on this computer, once it does. Agents get tools from it.
         self.address: str | None = None
         # The models and other choices each agent offered the last time it started.
@@ -352,6 +355,7 @@ class Workspace:
         session.given = self.tools.given
         session.rested = self.subflows.rested
         session.others = self.subflows.told_of
+        session.keep = self._keep_picture
         return session
 
     def by_key(self, key: str) -> AgentSession | None:
@@ -559,6 +563,16 @@ class Workspace:
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
+        return file
+
+    def _keep_picture(self, mime: str, data: bytes) -> dict[str, str]:
+        """Keep a picture that a step of an agent made, once for each picture."""
+        kind = next(kind for kind, known in PICTURES.items() if known == mime)
+        file = {"id": hashlib.sha256(data).hexdigest()[:32], "name": f"picture{kind}"}
+        folder = self.attached / file["id"]
+        if not (folder / file["name"]).exists():
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            (folder / file["name"]).write_bytes(data)
         return file
 
     def attachment(self, id: str, name: str) -> dict[str, str]:

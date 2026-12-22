@@ -6,6 +6,7 @@ import contextlib
 import json
 from pathlib import Path
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import (
     APIRouter,
@@ -17,12 +18,15 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
+from fastapi import Path as PathParam
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import HTTPConnection
 
 from flow_atelier.services.api.awake import can_stay_awake
 from flow_atelier.services.api.base import origin_allowed, websocket_authenticated
-from flow_atelier.services.workspace import editors, git, spaces
+from flow_atelier.services.api.phone import DEVICE
+from flow_atelier.services.api.sites import running
+from flow_atelier.services.workspace import editors, git, shown, spaces
 from flow_atelier.services.workspace.agents import LEVELS, WORKFLOW, check_image
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.hub import Page, Workspace
@@ -31,6 +35,8 @@ from flow_atelier.services.workspace.workflows import RUN
 
 router = APIRouter(prefix="/work", tags=["workspace"])
 sockets = APIRouter()
+# A page in a sandbox can show no token. It has a key in its address.
+previews = APIRouter()
 
 Level = Literal["plan", "ask", "edits", "full"]
 Scope = Literal["uncommitted", "branch"]
@@ -287,6 +293,41 @@ async def read_file(space: str, path: str, work: Work) -> dict[str, Any]:
     return spaces.read_file(await work.spaces.file(space, path))
 
 
+@router.get("/raw")
+async def show_file(space: str, path: str, request: Request, work: Work) -> Response:
+    """Return a picture, sound, video or PDF as it is.
+
+    A whole path may lead out of the folder: agents keep their screenshots anywhere.
+    """
+    file = Path(path) if Path(path).is_absolute() else await work.spaces.file(space, path)
+    return shown.show(file, request.headers)
+
+
+@router.get("/kept/{id}/{name}")
+async def show_kept(id: Annotated[str, PathParam(pattern="^[0-9a-f]{32}$")], name: str,
+                    request: Request, work: Work) -> Response:
+    """Return a file that a message or a step of a flow came with."""
+    return shown.show(Path(work.attachment(id, name)["path"]), request.headers)
+
+
+class Preview(Body):
+    space: str
+    path: str
+
+
+@router.post("/preview")
+async def open_preview(body: Preview, request: Request, work: Work) -> dict[str, str]:
+    """Give a web page in a folder an address that opens it in a sandbox."""
+    root = await work.spaces.resolve(body.space)
+    file = await work.spaces.file(body.space, body.path)
+    return {"address": work.previews.open(root, file, request.scope.get(DEVICE))}
+
+
+@previews.get(shown.PAGE + "{key}/{name:path}")
+async def show_page(key: str, name: str, request: Request, work: Work) -> Response:
+    return work.previews.answer(key, name, request.headers)
+
+
 class SaveFile(Body):
     space: str
     path: str
@@ -323,6 +364,33 @@ async def delete_file(space: str, path: str, work: Work) -> Response:
 async def search(space: str, q: Annotated[str, Query(min_length=2, max_length=200)],
                  work: Work) -> dict[str, Any]:
     return await spaces.search(await work.spaces.resolve(space), q)
+
+
+# --- Local sites ---------------------------------------------------------------------
+
+
+@router.get("/sites")
+async def list_sites(work: Work) -> list[dict[str, Any]]:
+    """List the servers that run in the person's folders."""
+    return await asyncio.to_thread(running, await work.spaces.known())
+
+
+class Site(Body):
+    port: int = Field(ge=1, le=65535)
+
+
+@router.post("/sites")
+async def open_site(body: Site, request: Request, work: Work) -> dict[str, Any]:
+    """Tell a paired phone where it finds a site that runs on this computer."""
+    device = request.scope.get(DEVICE)
+    if device is None:
+        raise WorkspaceError("A local site opens on the computer itself or on a paired phone")
+    if work.address and body.port == urlsplit(work.address).port:
+        raise WorkspaceError("Atelier itself uses this port")
+    try:
+        return await request.app.state.sites.open(body.port, device)
+    except ValueError as exc:
+        raise WorkspaceError(str(exc)) from exc
 
 
 # --- Git ---------------------------------------------------------------------------
@@ -712,6 +780,13 @@ async def delete_chat(chat_id: str, work: Work, worktrees: bool = False) -> Resp
     """Delete a chat with its subflows, and the worktrees only they used when asked."""
     await (work.delete_with_worktrees if worktrees else work.delete_chat)(chat_id)
     return Response(status_code=204)
+
+
+@router.get("/chats/{chat_id}/text")
+async def read_words(chat_id: str, work: Work) -> dict[str, str]:
+    """Return what was said in a chat, for the person to paste elsewhere."""
+    chat = work.chat(chat_id)
+    return {"text": f"# {chat.title or 'New flow'}\n\n{chat.words()}\n"}
 
 
 class Agent(Body):

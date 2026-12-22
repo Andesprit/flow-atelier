@@ -5,7 +5,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import { act, addTo, copyChat, nameFlow, newChat, open, openNamed, setDraft, showSession, workflowOf, type Draft } from "./actions";
+import { act, addTo, copyChat, nameFlow, newChat, open, setDraft, showSession, workflowOf, type Draft } from "./actions";
 import { api } from "./api";
 import { Answered } from "./Asks";
 import { filesChanged } from "./data";
@@ -13,6 +13,7 @@ import { GoOn } from "./Later";
 import { CopyIcon, Markdown } from "./Markdown";
 import { RunCard } from "./RunThread";
 import { blocks, Fold, Plan, plural, Steps } from "./Steps";
+import { Picture, shownAs } from "./Shown";
 import { more, useWork, whole } from "./store";
 import { FlowCard, Reported } from "./Subflows";
 import { Tries } from "./Tries";
@@ -108,14 +109,13 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
         {item.images.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
             {item.images.map((image, index) => (item.held ? <span key={index} className="h-32 w-44 animate-pulse rounded-sm bg-border" />
-              : <img key={index} alt="Attached" src={`data:${image.mime};base64,${image.data}`}
-                className="max-h-48 max-w-full rounded-sm border border-border" />
+              : <Picture key={index} alt="Attached picture" src={`data:${image.mime};base64,${image.data}`} className="max-h-48" />
             ))}
           </div>
         )}
         {!!item.attached?.length && (
           <p className="mb-1 flex flex-wrap gap-x-3 text-body text-muted-foreground">
-            {item.attached.map((file) => <span key={file.id} className="inline-flex min-w-0 items-center gap-1.5"><FileText className="size-3.5 shrink-0" /><span className="truncate">{file.name}</span></span>)}
+            {item.attached.map((file) => shownAs(file.name) === "picture" ? <Picture key={file.id} src={api.kept(file)} alt={file.name} className="max-h-48" /> : <span key={file.id} className="inline-flex min-w-0 items-center gap-1.5"><FileText className="size-3.5 shrink-0" /><span className="truncate">{file.name}</span></span>)}
           </p>
         )}
         {(item.text || !(inputs.length || item.attached?.length || item.images.length)) && (
@@ -263,7 +263,6 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
     const users = items.filter((item) => item.kind === "user" && !item.flows) as UserItem[];
     return new Set(users.filter((item, at) => (at ? item.to !== users[at - 1].to : !!workflowOf(item.to))).map((item) => item.id));
   }, [items]);
-  const onFile = useMemo(() => (path: string, line?: number) => openNamed(space, path, line), [space]);
   return (
     <>
       {rest && (
@@ -295,7 +294,7 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
           case "assistant":
             return (
               <div key={item.id} className="my-2 text-sm leading-relaxed">
-                <Markdown text={item.text} onFile={onFile} />
+                <Markdown text={item.text} space={space} />
               </div>
             );
           case "plan":

@@ -348,6 +348,20 @@ describe("a chat", () => {
     expect(to.value).toBe("Ann");
   });
 
+  it("lets an agent do what it planned, at the level that is chosen", async () => {
+    const items: Item[] = [
+      { id: "u", at: 0, kind: "user", text: "How?", files: [], images: [] },
+      { id: "a", at: 1, kind: "assistant", text: "First this, then that." },
+      { id: "e", at: 2, kind: "turn_end", reason: "end_turn", seconds: 3, before: null, after: null, files: [] },
+    ];
+    open(items, { level: "plan" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit files" }));
+    await waitFor(() => expect(called("sendMessage")).toEqual([["sendMessage", "c", { text: "Go ahead with this plan." }]]));
+    expect(called("changeChat")).toEqual([["changeChat", "c", { level: "edits" }]]);
+    act(() => useWork.setState((s) => ({ chats: { c: { ...s.chats.c, detail: { ...detail, level: "edits" } } } })));
+    expect(screen.queryByText("Go ahead with this plan?")).toBeNull();
+  });
+
   it("offers a way on after a run that failed", async () => {
     open([
       { id: "u", at: 0, kind: "user", text: "Hello", files: [], images: [], to: "workflow:note" },

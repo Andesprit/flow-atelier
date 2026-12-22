@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
+import re
+import tempfile
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -21,6 +25,11 @@ if TYPE_CHECKING:
     from flow_atelier.services.workspace.hub import Workspace
 
 MOST = 200
+# The latest files that are asked where their conversation was, and what they say about it.
+FILES = 400
+WHERE = re.compile(rb'"cwd":\s*("(?:[^"\\]|\\.)*")')
+# What is done here is not a project someone comes back to.
+PASSING = {Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
 
 
 class Past:
@@ -94,6 +103,47 @@ class Past:
         self.hub.agents[session.id] = session
         session._refresh()
         return session
+
+
+def places() -> list[str]:
+    """Return the projects where this person's agents worked, the latest first.
+
+    They come from the files that Claude Code and Codex keep about their conversations.
+    """
+    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    codex = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    files = []
+    for file in (*claude.glob("projects/*/*.jsonl"), *codex.glob("sessions/*/*/*/*.jsonl")):
+        with suppress(OSError):
+            files.append((file.stat().st_mtime, file))
+    found: dict[Path, None] = {}
+    seen = set()
+    for _, file in sorted(files, reverse=True)[:FILES]:
+        with suppress(OSError, ValueError):
+            with file.open("rb") as read:
+                said = WHERE.search(read.read(65536))
+            if said is None or said[1] in seen:
+                continue
+            seen.add(said[1])
+            if (project := _project(Path(json.loads(said[1])).resolve())) is not None:
+                found.setdefault(project)
+    # A folder inside another one is a part of it, unless it is a repository.
+    return [str(p) for p in found if (p / ".git").exists() or not found.keys() & set(p.parents)]
+
+
+def _project(folder: Path) -> Path | None:
+    """Return the repository around a folder, or the folder, when someone would open it."""
+    home = Path.home().resolve()
+    root = next((p for p in (folder, *folder.parents)
+                 if (p / ".git").exists() and p != home), folder)
+    mark = root / ".git"
+    passing = {*PASSING, home / "Library", home / "AppData"}
+    if (not root.is_dir() or root in (home, *home.parents) or passing & {root, *root.parents}
+            or any(part.startswith(".") for part in root.parts)
+            # A worktree is shown below its repository.
+            or mark.is_file() and "/worktrees/" in mark.read_text(encoding="utf-8")):
+        return None
+    return root
 
 
 def _seconds(at: str | None) -> float | None:

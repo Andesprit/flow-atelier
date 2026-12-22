@@ -8,7 +8,6 @@ interface Data {
   /** The ones from last time until the server answers. */
   spaces: Space[] | null;
   read: boolean;
-  suggested: string[];
   lost: LostFolder[];
   error: string;
   /** Paths of the files in each folder, for the tree, quick open and mentions. */
@@ -20,13 +19,13 @@ interface Data {
 }
 
 export const useData = create<Data>(() => ({
-  spaces: last.spaces, read: false, suggested: [], lost: [], error: "", files: {}, workflows: {}, stamp: 0,
+  spaces: last.spaces, read: false, lost: [], error: "", files: {}, workflows: {}, stamp: 0,
 }));
 
 export async function loadSpaces(): Promise<Space[]> {
   try {
-    const { spaces, suggested, lost = [] } = await api.spaces();
-    useData.setState({ spaces, read: true, suggested, lost, error: "" });
+    const { spaces, lost = [] } = await api.spaces();
+    useData.setState({ spaces, read: true, lost, error: "" });
     return spaces;
   } catch (error) {
     useData.setState({ error: reason(error) });

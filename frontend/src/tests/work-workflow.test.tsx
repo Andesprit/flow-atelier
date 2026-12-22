@@ -15,7 +15,7 @@ vi.mock("@/features/work/api", () => ({
     calls.list.push([name, ...args]);
     const answers: Record<string, unknown> = {
       newChat: { id: "run", kind: "agent", space: "/demo", state: "idle", title: "New flow", harness: "workflow:release" },
-      files: { files: [] }, workflows: [], spaces: { spaces: [], suggested: [] }, agents: [],
+      files: { files: [] }, workflows: [], spaces: { spaces: [] }, agents: [],
     };
     return Promise.resolve(answers[name] ?? {});
   } }),

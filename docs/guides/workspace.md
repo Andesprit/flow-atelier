@@ -12,7 +12,8 @@ agent, or one run of a workflow. A flow that another flow started is its
 ## Folders and worktrees
 
 The project you started the server in is there from the start. The folder button
-at the top adds others, clones a repository or starts a new project. Under each
+at the top adds others, clones a repository or starts a new project. It offers
+the folders where you worked with Claude Code or Codex lately. Under each
 folder are its flows and terminals, with a mark for the ones that need you.
 
 A new flow can work in the folder itself or in a new worktree: a second copy of

@@ -172,6 +172,11 @@ export function Sidebar({ phone, hidden, onPhone, onFind }: {
             Add a folder to start
           </button>
         )}
+        {main && spaces?.length === 1 && (
+          <button type="button" onClick={() => setAdding(true)} className="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-body text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-11">
+            <FolderPlus className="size-3.5 shrink-0" /> Add another folder
+          </button>
+        )}
         {main && computers.map((computer) => <Away key={computer.id} computer={computer} />)}
         {phone && shelves}
       </div>

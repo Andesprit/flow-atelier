@@ -8,10 +8,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { act, addSpace, foundSpace, useLost } from "./actions";
 import { api, reason } from "./api";
-import { loadSpaces, useData } from "./data";
+import { loadSpaces } from "./data";
 import { useLayout } from "./layout";
 import type { Space } from "./types";
-import { fileName } from "./ui";
+import { fileName, folderOf } from "./ui";
 
 const Settings = lazy(() => import("./Settings"));
 const useSettings = create<{ shown: boolean }>(() => ({ shown: false }));
@@ -31,7 +31,7 @@ export function LostDialog() {
 
 /** Choose a folder of the computer Atelier runs on. It can be the new place of one that is `lost`. */
 export function AddFolder({ opened, lost, onClose }: { opened: boolean; lost?: string; onClose: () => void }) {
-  const suggested = useData((s) => s.suggested);
+  const [past, setPast] = useState<string[]>([]);
   const [typed, setTyped] = useState("");
   const [at, setAt] = useState<Awaited<ReturnType<typeof api.folders>>>();
   const [error, setError] = useState("");
@@ -43,7 +43,11 @@ export function AddFolder({ opened, lost, onClose }: { opened: boolean; lost?: s
     (read) => { setAt(read); setTyped(read.path); setError(""); },
     (caught) => setError(reason(caught)),
   );
-  useEffect(() => { if (opened) void go("~"); }, [opened]);
+  useEffect(() => {
+    if (!opened) return;
+    void go("~");
+    if (!lost) api.pastSpaces().then(setPast, () => {});
+  }, [opened, lost]);
 
   const add = async (path: string, name?: string) => {
     if (!(await (lost ? foundSpace(lost, path) : addSpace(path, name)))) return;
@@ -69,13 +73,16 @@ export function AddFolder({ opened, lost, onClose }: { opened: boolean; lost?: s
           <DialogDescription>{lost ? `There is no folder at ${lost}. Its flows go on in the one you choose.`
             : "Agents and terminals you start in it can read and change its files."}</DialogDescription>
         </DialogHeader>
-        {!lost && suggested.length > 0 && (
+        {!lost && past.length > 0 && (
           <div>
-            <p className="mb-1 text-label text-muted-foreground">Folders with earlier runs</p>
+            <p className="mb-1 text-label text-muted-foreground">Where you worked lately</p>
             <div className="flex flex-wrap gap-1.5">
-              {suggested.slice(0, 8).map((path) => (
+              {past.slice(0, 8).map((path) => (
                 <button key={path} type="button" title={path} onClick={() => void add(path)}
-                  className="min-h-8 rounded-sm border border-border px-2.5 text-body hover:border-border-strong hover:bg-muted pointer-coarse:min-h-11">{fileName(path)}</button>
+                  className="min-h-8 rounded-sm border border-border px-2.5 text-body hover:border-border-strong hover:bg-muted pointer-coarse:min-h-11">
+                  {fileName(path)}{" "}
+                  {past.some((other) => other !== path && fileName(other) === fileName(path)) && <span className="text-muted-foreground">in {fileName(folderOf(path))}</span>}
+                </button>
               ))}
             </div>
           </div>

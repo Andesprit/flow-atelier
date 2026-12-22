@@ -30,6 +30,7 @@ from flow_atelier.services.workspace import editors, git, shown, spaces, words
 from flow_atelier.services.workspace.agents import LEVELS, WORKFLOW, check_image
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.hub import Page, Workspace
+from flow_atelier.services.workspace.past import places
 from flow_atelier.services.workspace.spaces import Conflict
 from flow_atelier.services.workspace.workflows import RUN
 
@@ -82,15 +83,18 @@ class Folder(Body):
 
 @router.get("/spaces")
 async def list_spaces(work: Work) -> dict[str, Any]:
-    """List open folders with their worktrees, and folders with past runs to add."""
+    """List open folders with their worktrees."""
+    return {"spaces": await work.spaces.view(), "lost": work.lost()}
+
+
+@router.get("/spaces/past")
+async def past_spaces(work: Work) -> list[str]:
+    """List the folders to add where agents or workflows worked before, the latest first."""
     listed = await work.spaces.view()
     known = {p["path"] for p in listed} | {w["path"] for p in listed for w in p["worktrees"]}
-    past = work.atelier.store.flow_projects(global_only=True).values()
-    return {
-        "spaces": listed,
-        "suggested": sorted({str(p) for p in past if Path(p).is_dir()} - known),
-        "lost": work.lost(),
-    }
+    runs = work.atelier.store.flow_projects(global_only=True).values()
+    ran = sorted({str(p) for p in runs if Path(p).is_dir()})
+    return [p for p in dict.fromkeys([*await asyncio.to_thread(places), *ran]) if p not in known]
 
 
 class NewPlace(Body):

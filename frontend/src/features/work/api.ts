@@ -72,7 +72,9 @@ export interface FileText {
 }
 
 export const api = {
-  spaces: () => get<{ spaces: Space[]; suggested: string[]; lost?: LostFolder[] }>("/work/spaces"),
+  spaces: () => get<{ spaces: Space[]; lost?: LostFolder[] }>("/work/spaces"),
+  /** Folders where agents or workflows worked before, the latest first. */
+  pastSpaces: () => get<string[]>("/work/spaces/past"),
   foundSpace: (path: string, now: string) => send<{ path: string }>("POST", "/work/spaces/found", { path, now }),
   /** List a folder, or a new one with this name inside it. */
   addSpace: (path: string, name = "") => send<{ path: string }>("POST", "/work/spaces", { path, name }),

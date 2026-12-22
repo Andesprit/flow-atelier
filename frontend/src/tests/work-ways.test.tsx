@@ -10,7 +10,7 @@ import { setUnsaved } from "@/features/work/unsaved";
 import type { Session } from "@/features/work/types";
 import Workspace from "@/features/work/Workspace";
 
-const calls = vi.hoisted(() => ({ list: [] as unknown[][], spaces: { spaces: [] as unknown[], suggested: [] } }));
+const calls = vi.hoisted(() => ({ list: [] as unknown[][], spaces: { spaces: [] as unknown[] } }));
 vi.mock("@/features/work/api", () => {
   const answers: Record<string, () => unknown> = {
     spaces: () => calls.spaces, files: () => ({ files: [], truncated: false }), agents: () => [{ id: "codex", available: true, installed: true }], workflows: () => [], editors: () => [],
@@ -32,7 +32,7 @@ class Socket {
 let phone = true;
 beforeEach(() => {
   Socket.all = []; calls.list = []; phone = true;
-  calls.spaces = { spaces: [{ path: "/first", name: "first", branch: "main", git: true, home: false, worktrees: [] }, { path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], suggested: [] };
+  calls.spaces = { spaces: [{ path: "/first", name: "first", branch: "main", git: true, home: false, worktrees: [] }, { path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }] };
   vi.stubGlobal("WebSocket", Socket);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("matchMedia", () => ({ matches: phone, addEventListener() {}, removeEventListener() {} }));

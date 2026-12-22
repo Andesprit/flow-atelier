@@ -1,4 +1,9 @@
 """Conversations that began outside Atelier."""
+import json
+import os
+from pathlib import Path
+
+from flow_atelier.services.workspace import past as elsewhere
 from tests.test_api.test_work import chat_view, kinds, new_chat, said, wait
 
 OLD = [
@@ -65,3 +70,30 @@ def test_a_conversation_that_does_not_open_leaves_nothing(serve, project):
     assert "empty" in take(client, project).json()["detail"]
     assert client.app.state.workspace.agents == {}
     assert new_chat(client, project)
+
+
+def test_the_projects_where_agents_worked_are_offered(serve, project, tmp_path, monkeypatch):
+    monkeypatch.setattr(elsewhere, "PASSING", set())
+    home = Path.home()
+    folders = {name: tmp_path / name for name in ("shop", "notes", "tree", "gone")}
+    for name in ("shop/.git", "shop/web", "notes/old", "tree"):
+        (tmp_path / name).mkdir(parents=True)
+    (folders["tree"] / ".git").write_text(f"gitdir: {tmp_path}/shop/.git/worktrees/tree\n")
+    (home / "Library").mkdir()
+    worked = [
+        (".claude/projects/a/1.jsonl", tmp_path / "notes" / "old"),
+        (".claude/projects/b/1.jsonl", folders["notes"]),
+        (".claude/projects/c/1.jsonl", folders["tree"]),
+        (".claude/projects/d/1.jsonl", home),
+        (".claude/projects/e/1.jsonl", home / "Library"),
+        (".codex/sessions/2026/12/01/1.jsonl", tmp_path / "shop" / "web"),
+        (".codex/sessions/2026/12/02/1.jsonl", folders["gone"]),
+        (".codex/sessions/2026/12/03/1.jsonl", project),
+    ]
+    for at, (name, folder) in enumerate(worked):
+        file = home / name
+        file.parent.mkdir(parents=True)
+        file.write_text('{"type":"first"}\n' + json.dumps({"payload": {"cwd": str(folder)}}) + "\n")
+        os.utime(file, (1000 + at, 1000 + at))
+    (home / ".codex/sessions/2026/12/03/2.jsonl").write_text('{"cwd": "')
+    assert serve().get("/work/spaces/past").json() == [str(folders["shop"]), str(folders["notes"])]

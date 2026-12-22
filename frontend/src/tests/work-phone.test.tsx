@@ -18,7 +18,7 @@ const server = vi.hoisted(() => ({
   login: { supported: false, on: false },
 }));
 vi.mock("@/features/work/api", () => {
-  const spaces = { spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], suggested: [] };
+  const spaces = { spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }] };
   const answers: Record<string, () => unknown> = {
     spaces: () => spaces, files: () => ({ files: [], truncated: false }), agents: () => [], workflows: () => [], editors: () => [],
     phone: () => server.phone, atLogin: () => server.login, phoneCode: () => ({ code: "ABCD2345", until: Date.now() / 1000 + 600 }),

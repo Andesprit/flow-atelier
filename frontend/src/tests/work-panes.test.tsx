@@ -57,6 +57,7 @@ vi.mock("@/features/work/api", () => {
       get: (_, name: string) => (...args: unknown[]) => {
         calls.list.push([name, ...args]);
         if (name === "push") return Promise.reject(new Error("This repository has no remote to push to"));
+        if (name === "changes" && args[0] === "/shop/web") return Promise.resolve({ repos: [], inside: "/shop", files: [] });
         return Promise.resolve(answers[name] ?? {});
       },
     }),
@@ -623,6 +624,12 @@ describe("the changes", () => {
     await waitFor(() => expect(useDrafts.getState().drafts).toEqual({}));
     fireEvent.click(screen.getByRole("button", { name: "Discard changes in new.py" }));
     await waitFor(() => expect(called("discard")).toEqual([["discard", "/demo", ".", ["old.py", "new.py"]]]));
+  });
+
+  it("opens the whole repository from a folder that is a part of it", async () => {
+    render(<ChangesPanel space="/shop/web" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open shop" }));
+    await waitFor(() => expect(called("addSpace")).toEqual([["addSpace", "/shop", undefined]]));
   });
 });
 

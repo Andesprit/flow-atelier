@@ -31,7 +31,8 @@ vi.mock("@/features/work/api", () => ({
       : name === "issues" ? [{ number: 7, title: "It rounds up", kind: "issue" }, { number: 9, title: "Round half up", kind: "pr" }]
       : name === "checkOut" ? { path: "/trees/pr-9", branch: "round", stranger: calls.runs.length > 0, runs: calls.runs }
       : name === "newChat" ? { id: "new", kind: "agent", state: "idle", title: "New flow", ...args[0] as object }
-      : name === "spaces" ? { spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], suggested: [], lost: calls.lost }
+      : name === "spaces" ? { spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], lost: calls.lost }
+      : name === "pastSpaces" ? ["/code/shop", "/code/api", "/old/shop"] : name === "addSpace" ? { path: args[0] }
       : name === "folders" ? { path: "/new/shop", parent: "/new", folders: [] }
       : name === "foundSpace" ? { path: args[1] }
       : name === "agents" ? [{ id: "codex", available: true, installed: true }]
@@ -61,6 +62,15 @@ beforeEach(() => {
   useData.setState({ spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], files: {}, workflows: {} });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it("offers the folders where someone worked before", async () => {
+  show([flow("a")]);
+  fireEvent.click(screen.getByRole("button", { name: "Add another folder" }));
+  await screen.findByRole("button", { name: "api" });
+  screen.getByRole("button", { name: "shop in old" });
+  fireEvent.click(screen.getByRole("button", { name: "shop in code" }));
+  await waitFor(() => expect(called("addSpace")).toEqual([["addSpace", "/code/shop", undefined]]));
+});
 
 describe("a folder that is not where it was", () => {
   const lost = [{ path: "/old/shop", listed: true }];

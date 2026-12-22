@@ -20,7 +20,7 @@ vi.mock("@/features/work/api", () => ({
   api: new Proxy({}, { get: (_, name: string) => (...args: unknown[]) => {
     calls.list.push([name, ...args]);
     return Promise.resolve({
-      changes: { files: calls.files }, diff: { patch: "@@ -1 +1 @@\n-a\n+b\n" }, spaces: { spaces, suggested: [] },
+      changes: { files: calls.files }, diff: { patch: "@@ -1 +1 @@\n-a\n+b\n" }, spaces: { spaces },
       word: calls.word, moveChat: { ...session, space: args[1] ?? "/new" },
     }[name] ?? {});
   } }),

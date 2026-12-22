@@ -12,7 +12,7 @@ import Workspace from "@/features/work/Workspace";
 vi.mock("@/features/work/api", () => ({
   reason: String,
   api: new Proxy({}, { get: (_, name: string) => () => Promise.resolve(
-    name === "spaces" ? { spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], suggested: [] }
+    name === "spaces" ? { spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }] }
       : name === "files" ? { files: [] } : ["agents", "workflows", "editors"].includes(name) ? [] : {}) }),
 }));
 

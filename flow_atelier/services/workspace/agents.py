@@ -59,6 +59,7 @@ from acp.schema import (
     UserMessageChunk,
 )
 
+from flow_atelier.services.executor.acp_registry import without_npx
 from flow_atelier.services.executor.harness import (
     EDIT_TOOL_KINDS,
     ERROR_REPLY_MAX_CHARS,
@@ -473,7 +474,7 @@ class AgentSession(_ProbeClient):
     async def launch(self) -> Any:
         """Start the agent's process, without a session, and return what it can do."""
         assert self.executor is not None
-        cmd, *args = self.executor.launch_cmd
+        cmd, *args = without_npx(self.executor.launch_cmd)
         spawn = acp.spawn_agent_process if sys.platform == "win32" else _spawn_agent
         self._received = self._handled = 0
         self._stderr.clear()

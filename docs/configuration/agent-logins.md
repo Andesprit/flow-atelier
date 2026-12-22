@@ -102,16 +102,15 @@ prefer an API key or Vertex AI for a new setup. See
 [Google's notice](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals)
 and [Gemini CLI's authentication guide](https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/authentication.mdx).
 
-`npx` spends about a second on every launch resolving a package it has
-already cached, and a conduit launches the agent once per task. Install
-the pinned version once and every launch runs it directly:
+The first launch through `npx` downloads the agent. Later launches run that
+copy directly. To download it ahead of time, into a folder of Atelier's own:
 
 ```bash
 atelier harness install claude-code codex
 ```
 
 After `atelier harness sync` pins a newer version, that agent goes back to
-`npx` until you run `atelier harness install` again; sync says which ones.
+`npx` for its first launch, unless you run `atelier harness install` again; sync says which ones.
 
 ### Picking a model
 

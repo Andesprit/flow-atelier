@@ -46,6 +46,7 @@ from flow_atelier.schemas.log import (
     TurnUsage,
     UsageLimit,
 )
+from flow_atelier.services.executor.acp_registry import without_npx
 from flow_atelier.services.executor.base import (
     ExecutorBase,
     FlowContext,
@@ -1660,7 +1661,7 @@ class AcpHarnessExecutor(ExecutorBase):
         """
         import acp
 
-        cmd, *args = self.launch_cmd
+        cmd, *args = without_npx(self.launch_cmd)
         cmd = _resolve_cmd(cmd)
         client = _ProbeClient()
         async with acp.spawn_agent_process(
@@ -1841,7 +1842,9 @@ class AcpHarnessExecutor(ExecutorBase):
         spawned_at = time.monotonic()
         try:
             async with contextlib.AsyncExitStack() as resources:
-                cmd, *args = self.launch_cmd
+                # The sandbox knows npx, and what it may read.
+                cmd, *args = (self.launch_cmd if task.deny_cloud_config
+                              else without_npx(self.launch_cmd))
                 argv = [_resolve_cmd(cmd), *args]
                 env = self._spawn_env()
                 if task.deny_cloud_config:

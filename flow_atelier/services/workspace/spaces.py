@@ -34,6 +34,8 @@ SETTINGS = {
     "archive_after": 14,
     # The computer does not fall asleep while a flow works.
     "keep_awake": True,
+    # The worktree of a flow is deleted with its move to the archive, when all is committed.
+    "tidy_worktrees": False,
 }
 
 

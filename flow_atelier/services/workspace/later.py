@@ -187,6 +187,7 @@ class Later:
         message = {**plan["message"], "plan": plan["id"]}
         if plan["chat"]:
             chat = self.hub.chat(plan["chat"])
+            await self.hub.back(chat)
             if chat.archived:
                 self.hub.put_away(chat, False)
         else:

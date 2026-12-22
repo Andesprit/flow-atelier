@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { ChevronRight, CornerLeftUp, GitPullRequest, Square, Waypoints } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { act, open, viewOf, workflowOf } from "./actions";
+import { act, open, showSession, viewOf, workflowOf } from "./actions";
 import { api } from "./api";
 import { Asks } from "./Asks";
 import { panes, useLayout } from "./layout";
@@ -23,7 +23,7 @@ export function useSubflows(id: string): Session[] {
 }
 
 const beside = (space: string, session: Session) =>
-  open(session.space, viewOf(session), session.space === space ? "row" : "tab");
+  void showSession(session, session.space === space ? "row" : "tab");
 
 /** A subflow where the agent started it, and how it is doing now. */
 export const FlowCard = memo(function FlowCard({ item, space }: { item: FlowItem; space: string }) {

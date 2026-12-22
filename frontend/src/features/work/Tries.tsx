@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, FolderDown, GitCompareArrows, Plus, Scale, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { act, bring, deleteFlow, open, usePrefs, viewOf } from "./actions";
+import { act, bring, deleteFlow, open, showSession, usePrefs } from "./actions";
 import { api } from "./api";
 import { Markdown } from "./Markdown";
 import { plural } from "./Steps";
@@ -70,7 +70,7 @@ function Try({ session, space }: { session: Session; space: string }) {
   const sum = (of: "added" | "removed") => files.reduce((total, file) => total + (file[of] ?? 0), 0);
   return (
     <article className="rounded-sm border border-border">
-      <button type="button" onClick={() => open(session.space, viewOf(session), apart ? "tab" : "row")} title="Show the whole conversation"
+      <button type="button" onClick={() => void showSession(session, apart ? "tab" : "row")} title="Show the whole conversation"
         className="flex min-h-10 w-full items-center gap-2.5 px-3 text-left text-body hover:bg-muted pointer-coarse:min-h-11">
         <StateIcon state={session.state === "idle" ? "done" : session.state} />
         <span className="min-w-0 truncate font-medium">{session.title}</span>

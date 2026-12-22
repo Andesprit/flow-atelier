@@ -583,6 +583,19 @@ async def add_worktree(root: Path, folder: Path, branch: str, base: str | None) 
     return path.resolve()
 
 
+async def restore_worktree(root: Path, path: Path, branch: str, commit: str) -> None:
+    """Check out a worktree again where it was, on its branch when that is free."""
+    await run(root, "worktree", "prune")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if any(tree["branch"] == branch for tree in await worktrees(root)):
+        what = ["--detach", str(path), commit]
+    elif branch in await branches(root):
+        what = [str(path), branch]
+    else:
+        what = ["-b", branch, str(path), commit] if branch else ["--detach", str(path), commit]
+    await run(root, "worktree", "add", *what, timeout=300)
+
+
 async def remove_worktree(root: Path, path: Path, force: bool) -> None:
     """Delete a worktree's folder. Its branch stays, unless all of it is in another one."""
     branch = (await run(path, "branch", "--show-current")).strip()

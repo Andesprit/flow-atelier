@@ -12,7 +12,7 @@ from flow_atelier.services.workspace import git as git_service
 from flow_atelier.services.workspace.agents import AgentSession
 from flow_atelier.services.workspace.git import WorkspaceError
 from tests.test_api.conftest import agent, git
-from tests.test_api.test_work import chat_view, new_chat, said, wait
+from tests.test_api.test_work import HOST, chat_view, new_chat, said, wait
 
 
 def out(folder, *args):
@@ -559,3 +559,67 @@ def test_a_flow_can_be_about_no_project(serve, tmp_path):
     assert (Path(path) / "note.txt").read_text() == "hi"
     assert client.request("DELETE", "/work/spaces", params={"path": path}).status_code == 204
     assert (Path(path) / "note.txt").exists()
+
+
+def flow_in_a_worktree(client, project, task="Add a file"):
+    tree = client.post("/work/worktrees", json={"space": str(project), "task": task}).json()
+    id = new_chat(client, tree["path"], "Go")
+    wait(client, id, ("done",))
+    return id, Path(tree["path"]), tree["branch"]
+
+
+def flow_of(client, id):
+    with client.websocket_connect("/ws/work", headers=HOST) as socket:
+        return next(s for s in socket.receive_json()["sessions"] if s["id"] == id)
+
+
+def test_a_flow_outlives_its_worktree_and_gets_it_back(serve, project):
+    client = serve(turns=[{"write": {"path": "new.txt", "text": "new"}, "chunks": ["ok"]}])
+    id, path, branch = flow_in_a_worktree(client, project)
+    git(path, "add", "-A")
+    git(path, "commit", "-m", "New file")
+    params = {"space": str(project), "path": str(path)}
+    assert client.delete("/work/worktrees", params=params).status_code == 204
+    assert not path.exists()
+    gone = flow_of(client, id)
+    assert gone["archived"] and gone["was"] == str(project)
+    assert said(chat_view(client, id)) == ["ok"], "what was said can be read"
+
+    assert client.post(f"/work/chats/{id}/folder").status_code == 204
+    assert (path / "new.txt").read_text() == "new"
+    assert out(path, "branch", "--show-current").strip() == branch
+    assert flow_of(client, id)["was"] is None
+    assert client.post(f"/work/chats/{id}/folder").status_code == 204, "it is there already"
+
+
+def test_a_message_brings_back_a_worktree_whose_branch_is_gone(serve, project):
+    client = serve(turns=[{"chunks": ["ok"]}])
+    id, path, branch = flow_in_a_worktree(client, project)
+    client.delete("/work/worktrees", params={"space": str(project), "path": str(path)})
+    assert branch not in out(project, "branch"), "nothing was done on it"
+    assert client.post(f"/work/chats/{id}/messages", json={"text": "More"}).status_code == 204
+    wait(client, id, ("done",))
+    assert out(path, "branch", "--show-current").strip() == branch
+    assert not flow_of(client, id)["archived"]
+
+
+def test_the_archive_takes_the_clean_worktrees_when_asked(serve, project):
+    client = serve(turns=[{"chunks": ["ok"]}])
+    id, kept, _ = flow_in_a_worktree(client, project, "Before the setting")
+    client.patch(f"/work/chats/{id}", json={"archived": True})
+
+    assert client.patch("/work/settings", json={"tidy_worktrees": True}).json()["tidy_worktrees"]
+    _, dirty, _ = flow = flow_in_a_worktree(client, project, "Has changes")
+    (dirty / "mine.txt").write_text("not committed")
+    client.patch(f"/work/chats/{flow[0]}", json={"archived": True})
+    id, shared, _ = flow_in_a_worktree(client, project, "Two flows here")
+    new_chat(client, shared, "Me too")
+    client.patch(f"/work/chats/{id}", json={"archived": True})
+    id, clean, _ = flow_in_a_worktree(client, project, "All is committed")
+    client.patch(f"/work/chats/{id}", json={"archived": True})
+    for _ in range(100):
+        if not clean.exists():
+            break
+        time.sleep(0.05)
+    assert not clean.exists() and flow_of(client, id)["was"] == str(project)
+    assert kept.exists() and dirty.exists() and shared.exists()

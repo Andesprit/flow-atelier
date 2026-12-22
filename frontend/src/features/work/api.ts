@@ -186,6 +186,8 @@ export const api = {
   /** Answer an agent's questions. No answers skip them. */
   fillForm: (id: string, form: string, answer: [string, FormValue][]) =>
     send<void>("POST", `/work/chats/${id}/forms/${form}`, { answer }),
+  /** Check out the deleted worktree of a flow again. */
+  bringFolder: (id: string) => send<void>("POST", `/work/chats/${id}/folder`),
   /** Sign in to a flow's agent. Some do it in a terminal. */
   signIn: (id: string, way: string) =>
     send<{ terminal: Session | null }>("POST", `/work/chats/${id}/sign-in`, { way }),
@@ -248,6 +250,8 @@ export interface WorkSettings {
   /** In days. Without it, flows stay in the list. */
   archiveAfter: number | null;
   keepAwake: boolean;
+  /** Delete the worktree of a flow that goes to the archive. */
+  tidyWorktrees: boolean;
   /** This computer can be kept awake. */
   canStayAwake: boolean;
 }

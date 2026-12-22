@@ -124,6 +124,7 @@ async def remove_space(path: str, work: Work) -> Response:
 class Settings(Body):
     archive_after: int | None = Field(None, ge=1, le=365)
     keep_awake: bool | None = None
+    tidy_worktrees: bool | None = None
 
 
 @router.get("/settings")
@@ -855,6 +856,7 @@ async def ask_several(chat_id: str, body: Several, work: Work) -> Response:
 async def send_message(chat_id: str, body: Send, work: Work) -> Response:
     """Start a turn, or queue the message while the agent works."""
     chat = work.chat(chat_id)
+    await work.back(chat)
     message = chat.send(await _message(work, chat.space, chat.harness, body))
     if chat.archived:  # It goes on, so it belongs in the list again.
         work.put_away(chat, False)
@@ -908,6 +910,13 @@ class Filled(Body):
 async def fill_form(chat_id: str, form_id: str, body: Filled, work: Work) -> Response:
     """Answer the questions an agent asked."""
     work.chat(chat_id).fill(form_id, dict(body.answer))
+    return Response(status_code=204)
+
+
+@router.post("/chats/{chat_id}/folder", status_code=204)
+async def bring_folder(chat_id: str, work: Work) -> Response:
+    """Check out the deleted worktree of a chat again."""
+    await work.back(work.chat(chat_id))
     return Response(status_code=204)
 
 

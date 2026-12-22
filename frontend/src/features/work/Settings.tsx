@@ -51,6 +51,12 @@ export default function Settings({ onClose }: { onClose: () => void }) {
                 <option value="">Never</option>
               </select>
             </label>
+            <label className="flex items-start gap-2 text-body pointer-coarse:min-h-11">
+              <input type="checkbox" checked={now.tidyWorktrees} onChange={(e) => void change({ tidyWorktrees: e.target.checked })} className="mt-0.5 accent-primary" />
+              <span>Delete a flow's worktree when it goes to the archive
+                <span className="block text-label text-muted-foreground">Only when all is committed. Files that git ignores go too. The worktree comes back when you open the flow.</span>
+              </span>
+            </label>
             {!isTouch() && (
               <button type="button" onClick={() => { onClose(); showShortcuts(); }} className="flex min-h-8 items-center gap-2 text-left text-body hover:text-primary">
                 <span className="flex-1">Keyboard shortcuts<span className="block text-label text-muted-foreground">See them all, and choose your own.</span></span>

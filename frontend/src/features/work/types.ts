@@ -29,6 +29,8 @@ export interface Session {
   parent?: string | null;
   /** What it does now, or what it said last. */
   line?: string;
+  /** The project of its worktree, when that is deleted. */
+  was?: string | null;
 }
 
 export interface Worktree {

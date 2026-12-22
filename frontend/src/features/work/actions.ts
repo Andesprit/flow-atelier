@@ -277,7 +277,15 @@ export async function chatAboutRun(space: string, flow: string, draft: Partial<D
 export const viewOf = ({ kind, id }: Pick<Session, "kind" | "id">): View =>
   kind === "run" ? { kind, ref: id.slice(RUN.length) } : { kind: kind === "agent" ? "chat" : "terminal", ref: id };
 
-export const showSession = (session: Session) => open(session.space, viewOf(session));
+/** Show a session. One whose worktree was deleted gets it back first. */
+export async function showSession(session: Session, where?: Where) {
+  if (session.was) {
+    const back = act(api.bringFolder(session.id).then(loadSpaces).then(() => true));
+    toast.promise(back, { loading: "Its worktree was deleted. Making it again…" });
+    if (!(await back)) return;
+  }
+  open(session.space, viewOf(session), where);
+}
 
 export async function rename(session: Session, title: string) {
   await act<unknown>(

@@ -84,8 +84,9 @@ export function Sidebar({ phone, onPhone, onFind }: {
     const pinned = !main ? [] : tops.filter((session) => session.pinned);
     for (const session of tops) {
       if (pinned.includes(session)) continue;
-      if (!groups.has(session.space)) groups.set(session.space, []);
-      groups.get(session.space)!.push(session);
+      const place = session.was ?? session.space;
+      if (!groups.has(place)) groups.set(place, []);
+      groups.get(place)!.push(session);
     }
     return { bySpace: groups, under, pinned };
   }, [sessions, away, shelf, main]);

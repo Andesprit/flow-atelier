@@ -211,6 +211,8 @@ class AgentSession(_ProbeClient):
         self.trial: bool = saved.get("trial", False)
         # An agent wants to run this, and the person has to allow it first.
         self.held: bool = saved.get("held", False)
+        # The deleted worktree it worked in: its project, branch and commit.
+        self.tree: dict[str, str] | None = saved.get("tree")
         # The pull request it looks after, and what it knows of it.
         self.minds: dict[str, Any] | None = saved.get("minds")
         self.usage: dict[str, Any] | None = saved.get("usage")
@@ -335,7 +337,7 @@ class AgentSession(_ProbeClient):
             "created_at": self.created_at, "updated_at": self.updated_at,
             "unseen": self.unseen, "archived": self.archived, "parent": self.parent,
             "pinned": self.pinned, "snoozed": self.snoozed,
-            "line": self.line,
+            "line": self.line, "was": self.tree and self.tree["project"],
         }
 
     def detail(self) -> dict[str, Any]:
@@ -401,7 +403,7 @@ class AgentSession(_ProbeClient):
             "usage": self.usage, "queue": self.queue, "outcome": self.outcome,
             "working": self.turn is not None, "told": self.told, "parked": self.parked,
             "parent": self.parent, "owes": self.owes, "held": self.held, "minds": self.minds,
-            "trial": self.trial,
+            "trial": self.trial, "tree": self.tree,
             "items": self.items,
         }
 

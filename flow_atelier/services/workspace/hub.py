@@ -146,6 +146,7 @@ class Workspace:
         runs.inputs.changed = self._asked
         self._dirty: set[str] = set()
         self._tasks: set[asyncio.Task[Any]] = set()
+        self._backs = asyncio.Lock()
         self._lock = ExitStack()
         self.open = False
 
@@ -496,6 +497,39 @@ class Workspace:
         for one in (session, *self.subflows.under(session)):
             one.archived = archived
             one._refresh()
+        if archived and self.spaces.settings["tidy_worktrees"]:
+            self._spawn(self._tidy_worktrees({
+                one.space for one in (session, *self.subflows.under(session))}))
+
+    async def _tidy_worktrees(self, spaces: set[str]) -> None:
+        """Delete worktrees made here in which nothing is open and all is committed."""
+        for project in await self.spaces.view():
+            for tree in project["worktrees"]:
+                path = tree["path"]
+                if not (tree["managed"] and tree["branch"] and path in spaces) or any(
+                        s["space"] == path and not s.get("archived") for s in self.sessions()):
+                    continue
+                with suppress(WorkspaceError):  # Such as one with changes.
+                    await self.remove_worktree(project["path"], path, False)
+
+    async def back(self, session: AgentSession) -> None:
+        """Check out the deleted worktree of a chat again, for it to be read or to go on."""
+        tree, path = session.tree, Path(session.space)
+        if tree is None:
+            return
+        async with self._backs:  # Two pages may ask at once.
+            if not path.is_dir():
+                main = Path(tree["project"])
+                if not main.is_dir():
+                    raise WorkspaceError(f"{main} no longer exists")
+                self.spaces.add(str(main))
+                await git.restore_worktree(main, path, tree["branch"], tree["commit"])
+                await self._ready(main, path)
+            for one in self.agents.values():
+                if one.space == session.space and one.tree:
+                    one.tree = None
+                    self._dirty.add(one.id)
+                    one._refresh()
 
     async def delete_with_worktrees(self, session_id: str) -> None:
         """Delete a chat and its subflows, and the worktrees that nothing else works in."""
@@ -745,12 +779,20 @@ class Workspace:
             raise WorkspaceError("This is the main folder, not a worktree")
         if not force and (await git.changes(tree))["files"]:
             raise WorkspaceError("This worktree has changes that are not committed")
-        for session in [s for s in self.agents.values() if s.space == str(tree)]:
+        here = [s for s in self.agents.values() if s.space == str(tree)]
+        for session in here:
             await session.halt()
         for terminal in [t for t in self.terminals.values() if t.space == str(tree)]:
             await self.close_terminal(terminal.id)
+        was = {"project": (await git.worktrees(root))[0]["path"], "commit": await head(tree),
+               "branch": (await git.run(tree, "branch", "--show-current")).strip()}
         await git.remove_worktree(root, tree, force)
         await self.spaces.view()
+        for session in here:  # What was said stays to be read.
+            session.tree = was
+            session.archived = session.archived or session.parent is None
+            self._changed(session)
+            session._refresh()
 
 
 _BRANCH = re.compile(r"[^a-z0-9]+")

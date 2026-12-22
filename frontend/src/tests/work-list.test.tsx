@@ -72,6 +72,15 @@ describe("the list of flows", () => {
     expect(called("changeChat")).toEqual([["changeChat", "a", { pinned: true }], ["changeChat", "b", { pinned: false }]]);
   });
 
+  it("keeps a flow whose worktree was deleted, and makes the worktree again to show it", async () => {
+    show([flow("a"), flow("t", { space: "/trees/one", was: "/demo", archived: true })]);
+    fireEvent.click(screen.getByRole("button", { name: "Archived" }));
+    fireEvent.click(screen.getByText("Flow t"));
+    await waitFor(() => expect(useLayout.getState().space).toBe("/trees/one"));
+    expect(called("bringFolder")).toEqual([["bringFolder", "t"]]);
+    expect(useLayout.getState().desks["/trees/one"].tabs).toHaveLength(1);
+  });
+
   it("takes a flow back out of the archive", async () => {
     show([flow("a")]);
     choose("Flow a", "Archive");

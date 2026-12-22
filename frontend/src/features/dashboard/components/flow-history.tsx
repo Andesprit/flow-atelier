@@ -92,7 +92,7 @@ export function FlowHistory({
         if (!ignore) setPriorFlows(flows);
       })
       .catch(() => {
-        if (!ignore) toast.error("Failed to load flows");
+        if (!ignore) toast.error("Failed to load runs");
       });
     return () => {
       ignore = true;
@@ -220,7 +220,7 @@ export function FlowHistory({
           setPriorRunPath(runPath);
         })
         .catch(() => {
-          if (!ignore) toast.error("Failed to load flow logs");
+          if (!ignore) toast.error("Failed to load the run's logs");
         });
       return () => {
         ignore = true;
@@ -331,7 +331,7 @@ export function FlowHistory({
       <div className="mb-5 flex items-baseline gap-0 border-b border-border">
         {(
           [
-            { id: "flows" as Tab, label: `recent flows · ${rows.length}` },
+            { id: "flows" as Tab, label: `recent runs · ${rows.length}` },
             { id: "scheduled" as Tab, label: `scheduled · ${scheduledJobs.length}` },
           ] as const
         ).map((tab) => (
@@ -367,7 +367,7 @@ export function FlowHistory({
         rows.length === 0 ? (
           <div className="py-12 text-center">
             <div className="font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">
-              no flows yet
+              no runs yet
             </div>
             <div className="mt-2 font-mono text-label text-muted-foreground">
               run a conduit to see it here
@@ -378,7 +378,7 @@ export function FlowHistory({
           <div className={cn(HIST_COLS, "items-center border-b border-border font-mono text-mini uppercase tracking-[0.08em] text-muted-foreground")}>
             <span />
             {([
-              { col: "flow" as SortCol, label: "flow", align: "" },
+              { col: "flow" as SortCol, label: "run", align: "" },
               { col: "duration" as SortCol, label: "duration", align: "hidden sm:flex" },
               { col: "started" as SortCol, label: "started", align: "" },
               { col: "state" as SortCol, label: "state", align: "flex-row-reverse" },

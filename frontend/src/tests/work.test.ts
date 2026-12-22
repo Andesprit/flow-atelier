@@ -6,7 +6,7 @@ import { pairs } from "@/features/work/DiffView";
 import { rows } from "@/features/work/FilesPanel";
 import { best } from "@/features/work/fuzzy";
 import {
-  closePane, closeView, EMPTY, moveTab, openTab, panes, setRatio, show, split, stepPane, toggleZoom, type Desk, type Split,
+  closePane, closeView, EMPTY, moveTab, noted, openTab, panes, setRatio, show, split, stepPane, toggleZoom, type Desk, type Split,
 } from "@/features/work/layout";
 import { family, worst, worthALine } from "@/features/work/Sidebar";
 import { apply } from "@/features/work/store";
@@ -88,6 +88,28 @@ describe("tabs and panes", () => {
     expect(refs(next)).toEqual([["a"]]);
     expect(next.active).toBe(desk.tabs[0].id);
     expect(closePane(next, panes(next.tabs[0].root)[0].id)).toEqual(EMPTY);
+  });
+
+  it("remembers the chat that was looked at last, for what is said about its changes", () => {
+    let next = noted(show(desk, chat("a")));
+    expect(next.chat).toBe("a");
+    next = noted(openTab(next, { kind: "changes", ref: "" }));
+    expect(next.chat).toBe("a");
+    // Two beside each other: the one in focus last.
+    next = noted(split(noted(show(next, chat("b"))), panes(next.tabs.at(-1)!.root)[0].id, "row", { kind: "changes", ref: "x" }));
+    expect(next.chat).toBe("b");
+  });
+
+  it("puts away the flows that nobody looked at for long, and never a file or a terminal", () => {
+    let many = noted(openTab(openTab(EMPTY, { kind: "file", ref: "a.py" }), { kind: "terminal", ref: "t" }));
+    for (let n = 0; n < 12; n += 1) {
+      many = noted(openTab(many, chat(`c${n}`)));
+      if (n > 5) many = noted(show(many, chat("c1")));  // This one is looked at again and again.
+    }
+    const open = refs(many).flat();
+    expect(open).toHaveLength(12);
+    expect(open).toEqual(expect.arrayContaining(["a.py", "t", "c1", "c11"]));
+    expect(open).not.toContain("c0");
   });
 
   it("keeps a usable size for each side and reorders tabs", () => {

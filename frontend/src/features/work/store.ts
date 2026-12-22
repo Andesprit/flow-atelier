@@ -134,6 +134,10 @@ let pages = 0;
 let retry = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let pulse: ReturnType<typeof setTimeout> | undefined;
+let beat: ReturnType<typeof setInterval> | undefined;
+let heard = 0;
+/** After this long without a word it is asked whether it is still there. */
+const SILENCE = 10_000;
 const watched = new Map<string, number>();
 
 function open() {
@@ -149,6 +153,7 @@ function open() {
   };
   next.onmessage = (event) => {
     clearTimeout(pulse);
+    heard = Date.now();
     const message = toCamelCase<WorkMessage | { type: "pong" }>(JSON.parse(event.data as string));
     if (message.type === "pong") return;
     useWork.setState((state) => apply(state, message));
@@ -165,7 +170,7 @@ function open() {
 }
 
 /** A phone that slept or changed networks may hold a connection that is dead and still looks open. */
-function wake() {
+function wake(patience = 3000) {
   if (document.hidden || !pages || socket?.readyState === WebSocket.CONNECTING) return;
   const tried = socket;
   if (tried?.readyState !== WebSocket.OPEN) return open();
@@ -176,8 +181,9 @@ function wake() {
     useWork.setState({ link: "lost" });
     open();
     tried.close();
-  }, 3000);
+  }, patience);
 }
+const woken = () => wake();
 
 function tell(type: "watch" | "unwatch" | "seen" | "writes" | "more", session: string, from?: string, to?: string) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, session, from, to }));
@@ -205,13 +211,16 @@ export async function whole<T extends Item>(session: string, item: T): Promise<T
 export function connect(): () => void {
   pages += 1;
   if (!socket) open();
-  document.addEventListener("visibilitychange", wake);
-  window.addEventListener("online", wake);
+  document.addEventListener("visibilitychange", woken);
+  window.addEventListener("online", woken);
+  clearInterval(beat);
+  beat = setInterval(() => { if (Date.now() - heard >= SILENCE && socket?.readyState === WebSocket.OPEN) wake(6000); }, SILENCE);
   return () => {
     pages -= 1;
     if (pages) return;
-    document.removeEventListener("visibilitychange", wake);
-    window.removeEventListener("online", wake);
+    document.removeEventListener("visibilitychange", woken);
+    window.removeEventListener("online", woken);
+    clearInterval(beat);
     clearTimeout(pulse);
     clearTimeout(timer);
     const last = socket;

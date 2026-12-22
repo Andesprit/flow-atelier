@@ -12,12 +12,12 @@ import { Markdown } from "./Markdown";
 import { follow } from "./Places";
 import { Shown, shownAs } from "./Shown";
 import { IconButton, isTouch } from "./ui";
+import { keyOf, setUnsaved, useUnsaved, type Saved } from "./unsaved";
 
 const MARKDOWN = /\.(md|mdx|markdown)$/i;
 const bar = "flex h-9 shrink-0 items-center gap-1 border-b border-border pl-3 pr-1 pointer-coarse:h-12";
 
 /** A file's text as the editor holds it, and what it takes to write it back unchanged. */
-interface Saved { text: string; digest: string | null; crlf: boolean }
 
 /** The editor ends every line in one letter. A file that uses two throughout gets them back on saving. */
 export function readText(text: string): { text: string; crlf: boolean } {
@@ -26,17 +26,13 @@ export function readText(text: string): { text: string; crlf: boolean } {
   return crlf ? { text: plain, crlf } : { text, crlf };
 }
 
-/** Files with text that is not saved yet, kept when their tab is put away. Closing one asks first. */
-export const unsaved = new Map<string, { text: string; saved: Saved }>();
-window.addEventListener("beforeunload", (event) => { if (unsaved.size) event.preventDefault(); });
-
 export default function FilePane({ space, path, line, stamp, visible }: {
   space: string; path: string; line?: number; stamp?: number; visible: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const key = `${space}\n${path}`;
-  const [kept] = useState(() => unsaved.get(key));
+  const key = keyOf(space, path);
+  const [kept] = useState(() => useUnsaved.getState()[key]);
   const saved = useRef<Saved>(kept?.saved ?? { text: "", digest: null, crlf: false });
   const [file, setFile] = useState<FileText | undefined>(kept && { text: kept.text, digest: null, size: 0, reason: null });
   const [error, setError] = useState("");
@@ -50,8 +46,7 @@ export default function FilePane({ space, path, line, stamp, visible }: {
   const mark = useCallback((now: string) => {
     const same = now === saved.current.text;
     setDirty(!same);
-    if (same) unsaved.delete(key);
-    else unsaved.set(key, { text: now, saved: saved.current });
+    setUnsaved(key, same ? null : { text: now, saved: saved.current });
   }, [key]);
 
   const save = useCallback(async (over = false) => {
@@ -67,7 +62,7 @@ export default function FilePane({ space, path, line, stamp, visible }: {
       setConflict(false);
       setError("");
       // The tab may be put away by now, or hold newer words.
-      mark(view.current?.state.doc.toString() ?? unsaved.get(key)?.text ?? text);
+      mark(view.current?.state.doc.toString() ?? useUnsaved.getState()[key]?.text ?? text);
       filesChanged();
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) setConflict(true);
@@ -101,7 +96,7 @@ export default function FilePane({ space, path, line, stamp, visible }: {
   useEffect(() => {
     if (!readable || !host.current) return;
     const editor = makeEditor({
-      parent: host.current, text: unsaved.get(key)?.text ?? saved.current.text, path,
+      parent: host.current, text: useUnsaved.getState()[key]?.text ?? saved.current.text, path,
       onChange: (now) => mark(now.state.doc.toString()),
       onSave: () => void save(),
       onFollow: (word, at) => void follow(space, word, path, at),

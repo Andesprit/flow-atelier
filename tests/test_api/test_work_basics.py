@@ -262,6 +262,10 @@ def test_a_folder_moves_to_another_branch(serve, project):
     (project / "app.py").write_text("mine\n")
     assert client.post("/work/switch", json={**space, "branch": "work"}).status_code == 422
     assert (project / "app.py").read_text() == "mine\n"
+    # One that a worktree has open says where.
+    tree = client.post("/work/worktrees", json={**space, "branch": "work"}).json()["path"]
+    [other] = client.get("/work/branches", params=space).json()["trees"]
+    assert other["branch"] == "work" and Path(other["path"]).samefile(tree)
     for bad in ("--detach", "a b", "missing"):
         assert client.post("/work/switch", json={**space, "branch": bad}).status_code == 422
 
@@ -271,7 +275,8 @@ def test_a_branch_does_not_change_under_an_agent(serve, project):
     chat = new_chat(client, project, "one")
     refused = client.post("/work/switch", json={
         "space": str(project), "branch": "work", "create": True})
-    assert (refused.status_code, "Stop it first" in refused.text) == (422, True)
+    assert refused.status_code == 422
+    assert "“one” is working in project. Stop it first." in refused.json()["detail"]
     # Nor from a folder around it.
     client.post("/work/spaces", json={"path": str(project.parent)})
     around = {"space": str(project.parent), "repo": "project", "branch": "work", "create": True}

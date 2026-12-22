@@ -9,7 +9,7 @@ import { api } from "./api";
 import { Markdown } from "./Markdown";
 import { Output, StepBody } from "./Steps";
 import type { AskItem, ChatDetail, FormField, FormItem, FormValue, Item, ToolItem } from "./types";
-import { isTouch, isWriting } from "./ui";
+import { isTouch, isWriting, useStray } from "./ui";
 
 /** What an agent waits for, the first asked first. */
 export const waiting = (items: Item[]) =>
@@ -31,7 +31,11 @@ export function Asks({ chat, items, focused, from }: {
     : <Form key={first.id} form={first} {...props} />;
 }
 
-const card = "mb-2 rounded-md border border-warning bg-card p-3 outline-none";
+/** Go to the box of a flow, to write what comes next. */
+const toComposer = (flow: string) => document.querySelector<HTMLElement>(`[data-composer="${flow}"] textarea`)?.focus();
+
+// It gives way when a phone's keyboard leaves little room.
+const card = "mb-2 overflow-y-auto rounded-md border border-warning bg-card p-3 outline-none";
 const answerButton = "h-auto min-h-9 whitespace-normal py-1.5 text-left font-sans text-body normal-case tracking-normal pointer-coarse:min-h-11";
 const From = ({ name }: { name?: string }) => (name ? <p className="mb-1.5 truncate text-label text-warning">{name}</p> : null);
 const More = ({ count }: { count: number }) => (
@@ -68,9 +72,12 @@ function Ask({ ask, more, items, session, focused, from }: {
   const command = tool?.command ?? (ask.toolKind === "execute" ? ask.title : undefined);
   const options = [...ask.options].sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
   useFocus(box, focused);
-  const answer = async (option: string) => {
+  const stray = useStray();
+  const answer = async (option: AskItem["options"][number]) => {
     setSent(true);
-    if (!(await act(api.answer(session, ask.id, option).then(() => true)))) setSent(false);
+    // Right away: a phone opens its keyboard only while it handles the tap.
+    if (option.kind === "reject_once" && /\b(tell|instead)\b/i.test(option.name)) toComposer(session);
+    if (!(await act(api.answer(session, ask.id, option.id).then(() => true)))) setSent(false);
   };
   return (
     <div
@@ -80,7 +87,7 @@ function Ask({ ask, more, items, session, focused, from }: {
       aria-label={`The agent asks: ${ask.title}`}
       onKeyDown={(e) => {
         const option = options[numberKey(e) ?? -1];
-        if (option && !sent) { e.preventDefault(); void answer(option.id); }
+        if (option && !sent) { e.preventDefault(); void answer(option); }
       }}
       className={card}
     >
@@ -95,7 +102,7 @@ function Ask({ ask, more, items, session, focused, from }: {
         {options.map((option, index) => (
           <Button key={option.id} type="button" size="sm" disabled={sent}
             variant={index === 0 ? "default" : "outline"} className={answerButton}
-            onClick={() => void answer(option.id)}>
+            onClick={() => { if (!stray()) void answer(option); }}>
             <kbd aria-hidden className="text-micro opacity-70 pointer-coarse:hidden">{index + 1}</kbd>
             {option.name}
           </Button>
@@ -110,6 +117,7 @@ function Ask({ ask, more, items, session, focused, from }: {
 function Held({ chat, focused, from }: { chat: ChatDetail; focused: boolean; from?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [sent, setSent] = useState(false);
+  const stray = useStray();
   const message = chat.queue[0];
   useFocus(box, focused);
   if (!message) return null;
@@ -136,7 +144,7 @@ function Held({ chat, focused, from }: { chat: ChatDetail; focused: boolean; fro
         </div>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="button" size="sm" className={answerButton} disabled={sent} onClick={() => void decide(true)}>Run it</Button>
+        <Button type="button" size="sm" className={answerButton} disabled={sent} onClick={() => { if (!stray()) void decide(true); }}>Run it</Button>
         <Button type="button" size="sm" variant="outline" className={answerButton} disabled={sent} onClick={() => void decide(false)}>Do not run it</Button>
       </div>
     </div>
@@ -213,7 +221,7 @@ function Form({ form, more, session, focused, from }: {
   };
   const showSend = !quick || filled(values[noteOf(only)?.id ?? ""]);
   return (
-    <form ref={box} tabIndex={-1} onSubmit={submit} aria-label="Questions from the agent" className={cn(card, "max-h-[60vh] overflow-y-auto")}
+    <form ref={box} tabIndex={-1} onSubmit={submit} aria-label="Questions from the agent" className={cn(card, "max-h-[60vh]")}
       onKeyDown={(e) => {
         const option = quick ? only.options[numberKey(e) ?? -1] : undefined;
         if (option && !sent) { e.preventDefault(); set(only, option.value); }
@@ -246,6 +254,7 @@ function Form({ form, more, session, focused, from }: {
         <Button type="button" size="sm" variant="ghost" className={answerButton} disabled={sent} onClick={() => void send({})}>
           {questions.length === 1 ? "Skip the question" : "Skip the questions"}
         </Button>
+        {showSend && some && open.length > 0 && <span className="min-w-0 text-label text-muted-foreground">Still open: {asked(open[0]).main}</span>}
       </div>
       <More count={more} />
     </form>

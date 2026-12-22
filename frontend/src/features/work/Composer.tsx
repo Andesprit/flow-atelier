@@ -11,13 +11,13 @@ import {
 import { api, type Message } from "./api";
 import { nextWaiting } from "./attention";
 import { loadFiles, loadSpaces, placeOf, useData, useFiles, useIssues, useWorkflows } from "./data";
-import { best } from "./fuzzy";
+import { best, score } from "./fuzzy";
 import { LaterMenu } from "./Later";
 import { focusedPane } from "./layout";
 import { markWriting, useWork } from "./store";
 import { Others, type Other } from "./Tries";
 import type { AgentOption, ChatDetail, Harness, Level, Named, UserItem, WorkflowInfo } from "./types";
-import { ago, fileName, folderOf, IconButton, isMac, isTouch, keys, Menu, type MenuItem } from "./ui";
+import { ago, fileName, folderOf, IconButton, isMac, isTouch, keys, Menu, useStray, type MenuItem } from "./ui";
 import { Meter, short } from "./Meter";
 import { Effects, EffectsMenu, Fields, missing, useReview } from "./WorkflowForm";
 
@@ -56,6 +56,20 @@ interface Choice {
 }
 
 /** What a message starts with when it is a question beside the flow. */
+/** Ends the turn. It stands where the button to send was. */
+function Stop({ flow, stopping }: { flow: string; stopping?: boolean }) {
+  const stray = useStray();
+  const [asked, setAsked] = useState(false);
+  const off = asked || stopping;
+  return (
+    <button type="button" aria-label={off ? "Stopping" : "Stop the agent"} title={off ? "Stopping" : "Stop the agent"} disabled={off}
+      onClick={() => { if (!stray()) { setAsked(true); void act(api.stop(flow)).then(() => setAsked(false)); } }}
+      className="inline-flex size-8 items-center justify-center rounded-sm bg-foreground text-background hover:brightness-90 disabled:opacity-40 pointer-coarse:size-11">
+      <Square className="size-3 fill-current" />
+    </button>
+  );
+}
+
 const SIDE = /^\/(?:side|btw)(?:\s+([\s\S]*))?$/;
 
 export function Composer({ chat, fresh, focused }: {
@@ -85,7 +99,7 @@ export function Composer({ chat, fresh, focused }: {
   const files = useFiles(chat.space)?.files;
   // One that starts in a worktree was put there on purpose.
   const canMove = !!place?.space.git && !place.worktree;
-  const apart = isolated && canMove;
+  const apart = (draft.apart ?? isolated) && canMove;
   const working = chat.state === "working" || chat.state === "blocked";
   // Agents that write need a copy of the files each.
   const canAskMore = fresh && !workflowOf(chat.harness) && !chat.parent && (!!place?.space.git || chat.level === "plan");
@@ -138,12 +152,12 @@ export function Composer({ chat, fresh, focused }: {
     const flows = workflow ? [] : useWork.getState().sessions
       .filter((s) => s.kind === "agent" && s.id !== chat.id && !s.archived && !!s.line)
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    return [
-      ...best(flows, mention.query, (s) => s.title, mention.query ? 6 : 3)
-        .map((s) => ({ value: nameFlow(s.title), name: s.title, hint: `Flow in ${spaceName(s.space)}, ${s.updatedAt ? ago(s.updatedAt) : ""}`, icon: <MessageSquare />, flow: { id: s.id, title: s.title } })),
-      ...best(files ?? [], mention.query, (path) => path, 30)
-        .map((path) => ({ value: `@${path}`, name: fileName(path), hint: folderOf(path), icon: <FileText /> })),
-    ];
+    const named = best(flows, mention.query, (s) => s.title, mention.query ? 6 : 3)
+      .map((s) => ({ points: score(mention.query.toLowerCase(), s.title) - 0.5, choice: { value: nameFlow(s.title), name: s.title, hint: `Flow in ${spaceName(s.space)}, ${s.updatedAt ? ago(s.updatedAt) : ""}`, icon: <MessageSquare />, flow: { id: s.id, title: s.title } } }));
+    const found = best(files ?? [], mention.query, (path) => path, 30)
+      .map((path) => ({ points: score(mention.query.toLowerCase(), path), choice: { value: `@${path}`, name: fileName(path), hint: folderOf(path), icon: <FileText /> } }));
+    // What fits best comes first. A file before a flow that fits as well.
+    return [...named, ...found].sort((a, b) => (mention.query ? b.points - a.points : 0)).map(({ choice }) => choice);
   }, [mention?.kind, mention?.query, chat.commands, chat.id, files, issues, workflows, workflow, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const listed = choices.length > 0 && closed !== draft.text;
   useEffect(() => setPicked(0), [mention?.query]);
@@ -214,7 +228,10 @@ export function Composer({ chat, fresh, focused }: {
       const tree = await act(api.newWorktree(place.space.path, { task: text }));
       const moved = tree && (await newChat(tree.path, message, chat.harness));
       if (tree) await loadSpaces();
-      if (moved && leave) clearSent(chat.id, draft);  // This one stays, for the next message.
+      if (moved && leave) {  // This one stays, for the next message.
+        clearSent(chat.id, draft);
+        setDraft(chat.id, { apart });
+      }
       else if (moved) {
         setDraft(moved.id, clearSent(chat.id, draft));
         await closeSession(chat);
@@ -332,6 +349,11 @@ export function Composer({ chat, fresh, focused }: {
     <div className="relative" data-composer={chat.id}>
       {listed && (
         <div role="listbox" aria-label={mention?.kind === "file" ? "Files and flows" : mention?.kind === "issue" ? "Issues and pull requests" : "Commands"}
+          // No higher than the pane, which is low while a phone shows its keyboard.
+          ref={(list) => {
+            const pane = list?.closest("[data-pane]");
+            if (pane) list!.style.maxHeight = `${Math.max(88, Math.min(288, list!.parentElement!.getBoundingClientRect().top - pane.getBoundingClientRect().top - 8))}px`;
+          }}
           className="absolute inset-x-0 bottom-full z-dropdown mb-1 max-h-72 overflow-y-auto rounded-sm border border-border bg-card p-1 shadow-xl">
           {choices.map((choice, index) => (
             <button key={choice.workflow ? `workflow:${choice.workflow}` : choice.flow?.id ?? choice.value} type="button" role="option" aria-selected={index === picked}
@@ -406,8 +428,8 @@ export function Composer({ chat, fresh, focused }: {
           }}>
           {fresh && !workflow && !several && place && canMove && (
             <Menu label="Where to work" heading="Where should the agent work?" items={[
-              { label: `This folder${place.branch ? ` (${place.branch})` : ""}`, hint: "Next to your own changes", icon: <Folder />, checked: !apart, onSelect: () => usePrefs.setState({ apart: false }) },
-              { label: "A new worktree", hint: "Its own branch and copy of the files", icon: <FolderGit2 />, checked: apart, onSelect: () => usePrefs.setState({ apart: true }) },
+              { label: `This folder${place.branch ? ` (${place.branch})` : ""}`, hint: "Next to your own changes", icon: <Folder />, checked: !apart, onSelect: () => setDraft(chat.id, { apart: false }) },
+              { label: "A new worktree", hint: "Its own branch and copy of the files", icon: <FolderGit2 />, checked: apart, onSelect: () => setDraft(chat.id, { apart: true }) },
             ]}>
               <button type="button" className={picker}>
                 {apart ? <FolderGit2 /> : <Folder />}
@@ -455,10 +477,7 @@ export function Composer({ chat, fresh, focused }: {
               <IconButton label="Stop the agent and send this now" onClick={() => void submit({ now: true })}><Zap /></IconButton>
             )}
             {stops ? (
-              <button type="button" aria-label="Stop the agent" title="Stop the agent" onClick={() => void act(api.stop(chat.id))}
-                className="inline-flex size-8 items-center justify-center rounded-sm bg-foreground text-background hover:brightness-90 pointer-coarse:size-11">
-                <Square className="size-3 fill-current" />
-              </button>
+              <Stop flow={chat.id} stopping={chat.stopping} />
             ) : (
               <button type="button" data-send aria-label={working ? "Send after this turn" : workflow ? `Run ${workflow}` : "Send"}
                 title={wants.length ? `Fill in ${wants.join(", ")} first` : working ? "Send after this turn" : workflow ? "Run (Enter)" : `Send (Enter). ${keys("Mod+Enter")} also ${fresh ? "opens another flow" : "goes to the next that needs you"}`}

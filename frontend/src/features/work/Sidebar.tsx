@@ -1,10 +1,11 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlarmClock, Archive, ArrowLeft, CalendarClock, ChevronDown, ChevronRight, CircleCheck, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, GitPullRequest, History, MessageSquarePlus, Monitor, PencilLine, Pin, Plus, Settings, Smartphone,
   SquareArrowOutUpRight, SquareTerminal, Trash2, Workflow,
 } from "lucide-react";
 import { HERE } from "@/config/env";
 import { PHONE } from "@/hooks/useIsMobile";
+import { useLayer } from "@/hooks/useLayer";
 import { cn } from "@/lib/cn";
 import { act, attach, bring, open, openChat, openComputer, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
 import { api, computerUrl } from "./api";
@@ -12,13 +13,13 @@ import { snoozedOnes } from "./attention";
 import { AddFolder, NewWorktree, showSettings } from "./dialogs";
 import { showIssues } from "./Issues";
 import { showPlans } from "./Later";
-import { loadSpaces, placeOf, useData } from "./data";
-import { panes, sameView, useLayout } from "./layout";
-import { current, ListHeader, Now } from "./Phone";
+import { loadSpaces, useData } from "./data";
+import { focusedPane, panes, sameView, useLayout } from "./layout";
+import { current, ListHeader, Now, readAll, whereIs } from "./Phone";
 import { showPast } from "./Past";
 import { toggleChosen, useChosen, useSessionItems } from "./SessionMenu";
 import { choose, Several } from "./Several";
-import { useWork } from "./store";
+import { RUN, useWork } from "./store";
 import type { Computer, Session, SessionState, Space } from "./types";
 import { ago, IconButton, isTouch, Menu, openMenu, RenameBox, StateIcon, type MenuItem } from "./ui";
 
@@ -79,6 +80,20 @@ export function Sidebar({ phone, onPhone, onFind }: {
   const shelf = chosen === "snoozed" && !counts.snoozed ? "open" : chosen;
   const main = shelf === "open";
 
+  // An archived or snoozed flow comes back when the person writes in it, and the list goes with it.
+  const front = useLayout((s) => {
+    const view = s.space ? focusedPane(s.space, s.desks)?.view : undefined;
+    return view && "ref" in view ? (view.kind === "run" ? RUN + view.ref : view.ref) : undefined;
+  });
+  const inFront = sessions.find((s) => s.id === front);
+  const kept = !!inFront && (inFront.archived || away.has(inFront.id));
+  const before = useRef({ front, kept });
+  useEffect(() => {
+    if (before.current.front === front && before.current.kept && !kept && inFront) setShelf("open");
+    before.current = { front, kept };
+  }, [front, kept]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayer(!!phone && !main, () => setShelf("open"));
+
   const { bySpace, under, pinned } = useMemo(() => {
     const groups = new Map<string, Session[]>();
     const { tops, under } = family(sessions.filter((session) =>
@@ -96,6 +111,27 @@ export function Sidebar({ phone, onPhone, onFind }: {
   const borrowed = useMemo(() => new Set([...under.values()].flat().map((session) => session.space)), [under]);
   const states = (path: string) => (bySpace.get(path) ?? []).flatMap((session) => statesOf(session, under));
 
+  // On a phone they are the end of the list, which needs all the room there is.
+  const shelves = (
+    <>
+      {plans > 0 && main && (
+        <button type="button" onClick={showPlans} className={below}>
+          <CalendarClock className="size-3.5" />Planned{" "}<span className="tabular-nums">{plans}</span>
+        </button>
+      )}
+      {main && counts.snoozed > 0 && (
+        <button type="button" onClick={() => setShelf("snoozed")} className={below}>
+          <AlarmClock className="size-3.5" />Snoozed{" "}<span className="tabular-nums">{counts.snoozed}</span>
+        </button>
+      )}
+      {main && counts.archived && (
+        <button type="button" onClick={() => setShelf("archived")} className={below}><Archive className="size-3.5" />Archived</button>
+      )}
+      {!main && (
+        <button type="button" onClick={() => setShelf("open")} className={below}><ArrowLeft className="size-3.5" />Back to the open ones</button>
+      )}
+    </>
+  );
   return (
     <nav aria-label="Folders and flows" className={cn("flex h-full flex-col", !phone && "bg-card/50")}>
       {phone ? <ListHeader title={TITLES[shelf]} onAdd={() => setAdding(true)} onFind={onFind} /> : (
@@ -131,24 +167,10 @@ export function Sidebar({ phone, onPhone, onFind }: {
           </button>
         )}
         {main && computers.map((computer) => <Away key={computer.id} computer={computer} />)}
+        {phone && shelves}
       </div>
       <Several key={shelf} />
-      {plans > 0 && main && (
-        <button type="button" onClick={showPlans} className={below}>
-          <CalendarClock className="size-3.5" />Planned{" "}<span className="tabular-nums">{plans}</span>
-        </button>
-      )}
-      {main && counts.snoozed > 0 && (
-        <button type="button" onClick={() => setShelf("snoozed")} className={below}>
-          <AlarmClock className="size-3.5" />Snoozed{" "}<span className="tabular-nums">{counts.snoozed}</span>
-        </button>
-      )}
-      {main && counts.archived && (
-        <button type="button" onClick={() => setShelf("archived")} className={below}><Archive className="size-3.5" />Archived</button>
-      )}
-      {!main && (
-        <button type="button" onClick={() => setShelf("open")} className={below}><ArrowLeft className="size-3.5" />Back to the open ones</button>
-      )}
+      {!phone && shelves}
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
       <NewWorktree space={branching} onClose={() => setBranching(null)} />
     </nav>
@@ -161,7 +183,7 @@ function NowMenu() {
   const spaces = useData((s) => s.spaces);
   const computers = useWork((s) => s.computers);
   const now = useMemo(() => [
-    ...current(sessions).map((session) => ({ session, where: placeOf(spaces, session.space)?.name, go: () => showSession(session) })),
+    ...current(sessions).map((session) => ({ session, where: whereIs(session, sessions, spaces), go: () => showSession(session) })),
     ...computers.flatMap((c) => current(c.flows).map((session) => ({
       session, where: c.name, go: () => openComputer(c.id, session.id),
     }))),
@@ -170,15 +192,15 @@ function NowMenu() {
   const working = now.filter(({ session }) => session.state === "working").length;
   const rest = now.length - working;
   return (
-    <Menu label="Now" className="w-80" items={now.map(({ session, where, go }) => ({
+    <Menu label="Now" className="w-80" items={[...now.map(({ session, where, go }) => ({
       label: session.title,
       hint: [where, session.line].filter(Boolean).join(" · "),
       icon: <StateIcon state={session.state} terminal={session.kind === "terminal"} />,
       onSelect: go,
-    }))}>
+    })), ...readAll(sessions)]}>
       <button type="button" className="-ml-1.5 inline-flex h-7 max-w-full items-center gap-1 rounded-sm px-1.5 hover:bg-muted hover:text-foreground">
         <span className="truncate">
-          {rest > 0 && <span className="text-foreground">{rest} to look at</span>}
+          {rest > 0 && <span className="text-foreground">{rest} to see</span>}
           {rest > 0 && working > 0 && " · "}
           {working > 0 && `${working} working`}
         </span>
@@ -283,10 +305,11 @@ function Family({ session, under }: { session: Session; under: Map<string, Sessi
   const [chosen, setChosen] = useState<boolean>();
   const near = useLayout((s) => !!flows && [session, ...flows].some((one) => shows(one)(s)));
   if (!flows) return <SessionRow session={session} />;
+  const busy = ["idle", "done"].includes(session.state) && flows.some((flow) => statesOf(flow, under).some((state) => state === "working" || state === "blocked"));
   const opened = chosen ?? (near || flows.some((flow) => worst(statesOf(flow, under))));
   return (
     <>
-      <SessionRow session={session} flows={flows.length} opened={opened} onFold={() => setChosen(!opened)} />
+      <SessionRow session={session} busy={busy} flows={flows.length} opened={opened} onFold={() => setChosen(!opened)} />
       {opened && (
         <li>
           <ul aria-label={`Subflows of ${session.title}`} className="ml-3 border-l border-border pl-1">
@@ -307,8 +330,10 @@ const sees = (flow: string) => {
 const line = "group/row flex items-center rounded-sm hover:bg-muted aria-[current]:bg-muted";
 const inner = "flex min-h-7 min-w-0 flex-1 items-center gap-2 pl-1.5 text-left text-body pointer-coarse:min-h-11";
 
-const SessionRow = memo(function SessionRow({ session, flows = 0, opened, onFold }: {
+const SessionRow = memo(function SessionRow({ session, busy, flows = 0, opened, onFold }: {
   session: Session;
+  /** Its subflows are at work, so it is too. */
+  busy?: boolean;
   /** How many subflows it has, and whether they show. */
   flows?: number; opened?: boolean; onFold?: () => void;
 }) {
@@ -340,10 +365,10 @@ const SessionRow = memo(function SessionRow({ session, flows = 0, opened, onFold
         // The browser would mark text up to here.
         onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
         onClick={(e) => { if (!choose(e, session.id)) showSession(session); }}>
-        {chosen ? <CircleCheck role="img" aria-label="Chosen" className="size-3.5 shrink-0 text-primary" /> : <StateIcon state={session.state} terminal={!lasts} />}
+        {chosen ? <CircleCheck role="img" aria-label="Chosen" className="size-3.5 shrink-0 text-primary" /> : <StateIcon state={busy ? "working" : session.state} terminal={!lasts} />}
         <span className={cn("min-w-0 flex-1", strong ? "text-foreground" : "text-foreground/85")}>
-          <span className="block truncate max-lg:text-sm">{session.title}</span>
-          {session.line && <span className="block truncate text-label text-muted-foreground lg:hidden">{session.line}</span>}
+          <span className="block truncate phone:text-sm">{session.title}</span>
+          {session.line && <span className="hidden truncate text-label text-muted-foreground phone:block">{session.line}</span>}
         </span>
         {(run || workflowOf(session.harness)) && <Workflow role="img" aria-label="Workflow" className="size-3 shrink-0 text-muted-foreground" />}
         <span className="shrink-0 pr-1 text-micro text-muted-foreground group-hover/row:hidden">
@@ -357,7 +382,7 @@ const SessionRow = memo(function SessionRow({ session, flows = 0, opened, onFold
         </button>
       )}
       <span className="hidden group-focus-within/row:flex group-hover/row:flex has-[[aria-expanded=true]]:flex pointer-coarse:flex">
-        <Menu label={`Actions for ${session.title}`}
+        <Menu label={`Actions for ${session.title}`} side={isTouch() ? "left" : undefined}
           items={isTouch() ? [{ label: "Choose several", icon: <CircleCheck />, onSelect: () => toggleChosen(session.id) }, ...items] : items}>
           <IconButton label={`More for ${session.title}`} className="size-6"><EllipsisVertical /></IconButton>
         </Menu>

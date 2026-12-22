@@ -130,7 +130,8 @@ function Bar({ flow }: { flow: string }) {
     else show(next);
   };
   return (
-    <div className="relative z-10">
+    // A row of its own, so that nothing it finds is behind it.
+    <div className="relative z-10 flex h-13 shrink-0 justify-end px-3 pt-2">
       <div role="search" aria-label="Find in this flow"
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
@@ -140,7 +141,7 @@ function Bar({ flow }: { flow: string }) {
           e.stopPropagation();
           act();
         }}
-        className="absolute right-3 top-2 flex w-96 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-md border border-border-strong bg-card shadow-xl">
+        className="flex h-fit w-96 max-w-full flex-col overflow-hidden rounded-md border border-border-strong bg-card shadow-xl">
         <div className="flex items-center gap-0.5 pl-3 pr-1 [&>svg]:size-3.5 [&>svg]:shrink-0">
           <Search className="text-muted-foreground" />
           <input ref={box} autoFocus aria-label="Words to find" value={words} placeholder="Find in this flow"

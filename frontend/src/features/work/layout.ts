@@ -47,10 +47,14 @@ export interface Tab {
   focus: string;
   /** The pane that fills the tab for now. */
   zoom?: string;
+  /** Which was looked at after which. */
+  at?: number;
 }
 export interface Desk {
   tabs: Tab[];
   active: string | null;
+  /** The chat that was in focus last. What is said about a file or a change goes there. */
+  chat?: string;
 }
 export const EMPTY: Desk = { tabs: [], active: null };
 
@@ -86,7 +90,7 @@ export function openTab(desk: Desk, view: View): Desk {
   const pane: Pane = { type: "pane", id: newId(), view };
   const tab: Tab = { id: newId(), root: pane, focus: pane.id };
   const at = desk.tabs.findIndex((t) => t.id === desk.active) + 1 || desk.tabs.length;
-  return { tabs: [...desk.tabs.slice(0, at), tab, ...desk.tabs.slice(at)], active: tab.id };
+  return { ...desk, tabs: [...desk.tabs.slice(0, at), tab, ...desk.tabs.slice(at)], active: tab.id };
 }
 
 /** Show a view: where it already is, else in the empty pane in focus, else in a new tab. */
@@ -148,7 +152,7 @@ export function closePane(desk: Desk, paneId: string): Desk {
   const tabs = desk.tabs.filter((t) => t.id !== tab.id);
   const active =
     desk.active === tab.id ? (tabs[Math.min(index, tabs.length - 1)]?.id ?? null) : desk.active;
-  return { tabs, active };
+  return { ...desk, tabs, active };
 }
 
 export function closeView(desk: Desk, matches: (view: View) => boolean): Desk {
@@ -197,6 +201,30 @@ export function stepPane(desk: Desk, step: 1 | -1): Desk {
   return focusPane(desk, tab.id, all[(at + step + all.length) % all.length].id);
 }
 
+/** More tabs than this help nobody. The flows stay in the list. */
+const TABS = 12;
+/** What can go without a word: it opens again as it was. */
+const LIGHT: View["kind"][] = ["chat", "run", "changes", "workflow", "start"];
+
+/** Remember what is looked at, and put away the tabs that nobody looked at for the longest time. */
+export function noted(desk: Desk): Desk {
+  const tab = desk.tabs.find((t) => t.id === desk.active);
+  if (!tab) return desk;
+  const all = panes(tab.root);
+  const focused = all.find((p) => p.id === tab.focus)?.view;
+  const chats = all.flatMap(({ view }) => (view.kind === "chat" ? [view.ref] : []));
+  const chat = focused?.kind === "chat" ? focused.ref : desk.chat && chats.includes(desk.chat) ? desk.chat : chats[0] ?? desk.chat;
+  let { tabs } = desk;
+  if (tab.at === undefined || tabs.some((t) => (t.at ?? 0) > tab.at!)) {
+    const at = Math.max(0, ...tabs.map((t) => t.at ?? 0)) + 1;
+    tabs = tabs.map((t) => (t === tab ? { ...t, at } : t));
+  }
+  const spare = tabs.filter((t) => t.id !== tab.id && t.root.type === "pane" && LIGHT.includes(t.root.view.kind))
+    .sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).slice(0, Math.max(0, tabs.length - TABS));
+  if (spare.length) tabs = tabs.filter((t) => !spare.includes(t));
+  return tabs === desk.tabs && chat === desk.chat ? desk : { ...desk, tabs, chat };
+}
+
 const OWN = "atelier-flow-";
 
 /** Open a flow in a small window, to keep beside other work. */
@@ -235,9 +263,9 @@ export const useLayout = create<LayoutState>()(
       folded: [],
       setSpace: (space) => set({ space }),
       edit: (space, change) =>
-        set((s) => ({ desks: { ...s.desks, [space]: change(s.desks[space] ?? EMPTY) } })),
+        set((s) => ({ desks: { ...s.desks, [space]: noted(change(s.desks[space] ?? EMPTY)) } })),
       show: (space, view) =>
-        set((s) => ({ space, desks: { ...s.desks, [space]: show(s.desks[space] ?? EMPTY, view) } })),
+        set((s) => ({ space, desks: { ...s.desks, [space]: noted(show(s.desks[space] ?? EMPTY, view)) } })),
       setPanel: (panel) => set({ panel }),
       toggleSidebar: () => set((s) => ({ sidebar: !s.sidebar })),
       toggleFold: (space) =>
@@ -256,8 +284,8 @@ export const useLayout = create<LayoutState>()(
 );
 
 /** The pane that the person works in. */
-export const focusedPane = (space: string): Pane | undefined => {
-  const desk = useLayout.getState().desks[space];
+export const focusedPane = (space: string, desks = useLayout.getState().desks): Pane | undefined => {
+  const desk = desks[space];
   const tab = desk?.tabs.find((t) => t.id === desk.active);
   return tab && panes(tab.root).find((p) => p.id === tab.focus);
 };

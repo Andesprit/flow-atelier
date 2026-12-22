@@ -383,6 +383,8 @@ export interface ChatDetail extends Session {
   /** The number of the pull request it looks after. */
   minds?: number | null;
   connecting: boolean;
+  /** It was told to stop, and has not yet. */
+  stopping?: boolean;
   /** Set when the agent cannot be held to the chosen permissions. */
   note: string | null;
 }

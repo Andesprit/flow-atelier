@@ -88,6 +88,22 @@ export interface MenuItem {
   onSelect: () => void;
 }
 
+/** The last click of the person, and the one before it. */
+const clicks = [{ at: -Infinity, x: 0, y: 0 }, { at: -Infinity, x: 0, y: 0 }];
+window.addEventListener("click", ({ isTrusted, clientX: x, clientY: y }) => {
+  if (isTrusted) clicks.splice(0, 2, clicks[1], { at: performance.now(), x, y });
+}, true);
+
+/** Tells whether a click was meant for what stood there a moment before, such as the second of a double tap. */
+export function useStray(): () => boolean {
+  const born = useRef(0);
+  useEffect(() => { born.current = performance.now(); }, []);
+  return () => {
+    const [before, now] = clicks;
+    return before.at < born.current && now.at - before.at < 700 && Math.hypot(now.x - before.x, now.y - before.y) < 60;
+  };
+}
+
 /** Lets a right click on a row open the row's own menu. */
 export function openMenu(event: MouseEvent<HTMLElement>) {
   // What the menu itself holds is not in the row, though its clicks come by here.
@@ -107,14 +123,16 @@ export function Menu({
   children: ReactNode;
   label: string;
   align?: "start" | "end";
-  side?: "top" | "bottom";
+  side?: "top" | "bottom" | "left";
   heading?: string;
   className?: string;
   onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const list = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement | null>(null);
+  const [more, setMore] = useState(false);
+  const look = (at: HTMLElement | null) => { if (at) setMore(at.scrollHeight - at.scrollTop - at.clientHeight > 8); };
   const long = items.length > (isTouch() ? 20 : 14);
   const shown = items.filter(
     (item) => !query || `${item?.label} ${item?.hint ?? ""}`.toLowerCase().includes(query.toLowerCase()),
@@ -141,7 +159,7 @@ export function Menu({
           // What the choice opened may have taken the focus already.
           if (document.activeElement && document.activeElement !== document.body) event.preventDefault();
         }}
-        className={cn("flex max-h-[min(30rem,var(--radix-popover-content-available-height))] pointer-coarse:max-h-[min(40rem,var(--radix-popover-content-available-height))] w-64 flex-col p-1", className)}
+        className={cn("flex max-h-[min(38rem,var(--radix-popover-content-available-height))] w-64 flex-col p-1", className)}
       >
         {long && (
           <input
@@ -159,7 +177,9 @@ export function Menu({
           />
         )}
         {heading && <p className="px-2 pb-1 pt-1.5 text-label text-muted-foreground">{heading}</p>}
-        <div ref={list} className="min-h-0 overflow-y-auto">
+        {/* The end fades while there is more below it. */}
+        <div ref={(at) => { list.current = at; look(at); }} onScroll={(e) => look(e.currentTarget)}
+          className={cn("min-h-0 overflow-y-auto", more && "[mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]")}>
           {shown.map((item, index) =>
             item === null ? (
               !query && <div key={index} role="separator" className="my-1 h-px bg-border" />

@@ -114,6 +114,22 @@ describe("the list of flows", () => {
     expect(useLayout.getState().desks["/demo"].tabs).toHaveLength(1);
   });
 
+  it("goes back to the open flows with one that is written in", () => {
+    show([flow("a", { archived: true }), flow("b")]);
+    fireEvent.click(screen.getByRole("button", { name: "Archived" }));
+    fireEvent.click(screen.getByText("Flow a"));
+    screen.getByRole("button", { name: "Back to the open ones" });
+    act(() => useWork.setState({ sessions: [flow("a", { state: "working" }), flow("b")] }));
+    expect(screen.queryByRole("button", { name: "Back to the open ones" })).toBeNull();
+    screen.getByText("Flow b");
+  });
+
+  it("marks all that is new as read", () => {
+    show([flow("a", { state: "done" }), flow("b", { state: "failed" })]);
+    fireEvent.click(screen.getByRole("button", { name: "2 to see" }));
+    screen.getByRole("button", { name: "Mark all as read" });
+  });
+
   it("takes files dropped on a flow", async () => {
     show([flow("a"), flow("r", { kind: "run" })]);
     const files = [new File(["x"], "notes.txt")];
@@ -222,7 +238,7 @@ describe("the list of flows", () => {
 
   it("says what goes on now, and leads to it", () => {
     show([flow("a", { state: "blocked", line: "May I?" }), flow("b", { state: "working" }), flow("c")]);
-    fireEvent.click(screen.getByRole("button", { name: "1 to look at · 1 working" }));
+    fireEvent.click(screen.getByRole("button", { name: "1 to see · 1 working" }));
     const now = screen.getByRole("dialog", { name: "Now" });
     expect(within(now).getAllByRole("button").map((b) => b.textContent)).toEqual(["Flow ademo · May I?", "Flow bdemo"]);
     fireEvent.click(within(now).getByText("Flow b"));

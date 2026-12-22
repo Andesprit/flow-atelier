@@ -1,9 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Columns2, FileSymlink, Space, Undo2 } from "lucide-react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { cn } from "@/lib/cn";
-import { discard, openFile, tellAgent, usePrefs } from "./actions";
+import { chatFor, discard, openFile, tellAgent, usePrefs } from "./actions";
 import { api, reason, type DiffQuery } from "./api";
 import { useData } from "./data";
 import { DiffView } from "./DiffView";
@@ -140,6 +140,8 @@ const FileDiff = memo(function FileDiff({ id, file, space, repo, scope, before, 
   const onComment = useMemo(() => (line: number, code: string, text: string) =>
     void tellAgent(space, `@${inSpace} line ${line}: ${text}\n> ${code.trim()}`), [space, inSpace]);
 
+  const to = useCallback(() => chatFor(space)?.title, [space]);
+
   return (
     <section ref={box} data-path={file.path} className="border-b border-border">
       <header className="group/file sticky top-0 z-[1] flex min-h-9 items-center gap-2 border-b border-border/60 bg-card pl-2 pr-1 text-body">
@@ -181,7 +183,7 @@ const FileDiff = memo(function FileDiff({ id, file, space, repo, scope, before, 
         <div className="h-24" />
       ) : (
         <>
-          <DiffView patch={patch} path={file.path} sideBySide={sideBySide} onComment={onComment} />
+          <DiffView patch={patch} path={file.path} sideBySide={sideBySide} onComment={onComment} to={to} />
           {file.status !== "D" && !after && shownAs(file.path) === "picture" && (
             <div className="px-3 py-2"><Picture src={api.raw(space, inSpace, String(file.edited ?? ""))} alt={file.path} className="max-h-80" /></div>
           )}

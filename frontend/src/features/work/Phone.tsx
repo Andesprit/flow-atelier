@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
-  AppWindow, ArrowLeft, Bell, BellOff, ChevronDown, EllipsisVertical, Files, FolderPlus, GitCompare, History, Kanban, List,
+  AppWindow, ArrowLeft, Bell, BellOff, CheckCheck, ChevronDown, EllipsisVertical, Files, FolderPlus, GitCompare, History, Kanban, List,
   MessageSquarePlus, Moon, PencilRuler, Search, Settings, SquareTerminal, Sun, X,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
@@ -14,8 +14,8 @@ import { findIn } from "./Find";
 import { focusedPane, focusPane, panes, useLayout, type Desk, type SidePanel } from "./layout";
 import { shut, viewName } from "./Panes";
 import { useSessionItems } from "./SessionMenu";
-import { RUN, useWork } from "./store";
-import type { Session, SessionState } from "./types";
+import { markSeen, RUN, useWork } from "./store";
+import type { Session, SessionState, Space } from "./types";
 import { ago, IconButton, Menu, StateIcon, type MenuItem } from "./ui";
 
 /** A phone shows the list of flows or one open thing. Each thing opened is a step in the browser's history. */
@@ -47,6 +47,38 @@ export function usePhoneRoute(phone: boolean): boolean {
     layout.setSpace(space);
     layout.edit(space, (desk) => focusPane(desk, tab, pane));
   }, [phone, pathname, state, times]);
+
+  // Another tab or pane came to the front without being opened, so this step is that one now.
+  const front = useLayout((s) => {
+    const tab = s.space ? s.desks[s.space]?.tabs.find((t) => t.id === s.desks[s.space!].active) : undefined;
+    return tab && `${s.space}\n${tab.id}\n${tab.focus}`;
+  });
+  useEffect(() => {
+    if (!phone || !front) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const note = () => {
+      const [space, tab, pane] = front.split("\n");
+      const step = window.history.state as { layer?: boolean; usr?: { space?: string; tab?: string; pane?: string; drawer?: string } } | null;
+      // The step of the menu this was chosen in goes away first.
+      if (step?.layer) { timer = setTimeout(note, 80); return; }
+      const now = step?.usr;
+      if (window.location.pathname !== OPEN || (now?.space === space && now.tab === tab && now.pane === pane)) return;
+      navigate(OPEN, { replace: true, state: { ...now, space, tab, pane } });
+    };
+    // What was opened adds its own step first.
+    timer = setTimeout(note, 80);
+    return () => clearTimeout(timer);
+  }, [phone, front, navigate]);
+
+  // A window that becomes this narrow goes on with what it showed.
+  const was = useRef(phone);
+  useEffect(() => {
+    if (phone && !was.current && front && window.location.pathname !== OPEN) {
+      const [space, tab, pane] = front.split("\n");
+      navigate(OPEN, { state: { space, tab, pane } });
+    }
+    was.current = phone;
+  }, [phone, front, navigate]);
 
   // Nothing is left to show after the last tab of a folder closes.
   const empty = useLayout((s) => !s.space || !s.desks[s.space]?.active);
@@ -136,6 +168,7 @@ export function ListHeader({ title, onAdd, onFind }: { title: string; onAdd: () 
   const navigate = useNavigate();
   const { theme, toggle } = useTheme();
   const notices = useNoticeItem();
+  const sessions = useWork((s) => s.sessions);
   return (
     <div className="flex h-14 shrink-0 items-center gap-1 pl-4 pr-1">
       <h1 className="flex-1 font-display text-head">{title}</h1>
@@ -143,6 +176,7 @@ export function ListHeader({ title, onAdd, onFind }: { title: string; onAdd: () 
       <Menu label="More" align="end" items={[
         notices,
         { label: "Add a folder", icon: <FolderPlus />, onSelect: onAdd },
+        ...readAll(sessions).slice(1),
         null,
         { label: "Run history", icon: <History />, onSelect: () => navigate("/dashboard") },
         { label: "Workflow designer", icon: <PencilRuler />, onSelect: () => navigate("/designer") },
@@ -177,6 +211,16 @@ export function current(sessions: Session[]): Session[] {
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
 
+/** Where a flow is, for a list of all folders: under another flow, or in a folder. */
+export const whereIs = (session: Session, sessions: Session[], spaces: Space[] | null) =>
+  (session.parent && sessions.find((s) => s.id === session.parent)?.title) || placeOf(spaces, session.space)?.name;
+
+/** Say of all that is new that it was looked at. */
+export function readAll(sessions: Session[]): (MenuItem | null)[] {
+  const fresh = sessions.filter((s) => s.state === "done" || s.state === "failed");
+  return fresh.length < 2 ? [] : [null, { label: "Mark all as read", icon: <CheckCheck />, onSelect: () => fresh.forEach((s) => markSeen(s.id)) }];
+}
+
 export function Now() {
   const sessions = useWork((s) => s.sessions);
   const spaces = useData((s) => s.spaces);
@@ -196,7 +240,7 @@ export function Now() {
                   {session.updatedAt && <span className="shrink-0 text-label text-muted-foreground">{ago(session.updatedAt)}</span>}
                 </span>
                 <span className="block truncate text-body text-muted-foreground">
-                  {[placeOf(spaces, session.space)?.name, session.line].filter(Boolean).join(" · ")}
+                  {[whereIs(session, sessions, spaces), session.line].filter(Boolean).join(" · ")}
                 </span>
               </span>
             </button>

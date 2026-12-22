@@ -6,6 +6,7 @@ import { openFile, showSession } from "@/features/work/actions";
 import { useData } from "@/features/work/data";
 import { useLayout } from "@/features/work/layout";
 import { connect, useWork } from "@/features/work/store";
+import { setUnsaved } from "@/features/work/unsaved";
 import type { Session } from "@/features/work/types";
 import Workspace from "@/features/work/Workspace";
 
@@ -18,7 +19,7 @@ vi.mock("@/features/work/api", () => {
   };
   return { reason: String, api: new Proxy({}, { get: (_, name: string) => (...args: unknown[]) => { calls.list.push([name, ...args]); return Promise.resolve(answers[name]?.() ?? {}); } }) };
 });
-vi.mock("@/features/work/FilePane", () => ({ default: ({ path }: { path: string }) => <p>File {path}</p>, unsaved: { has: () => true, delete() {} } }));
+vi.mock("@/features/work/FilePane", () => ({ default: ({ path }: { path: string }) => <p>File {path}</p> }));
 const flow = (id: string, over: Partial<Session> = {}): Session => ({ id, kind: "agent", space: "/demo", state: "idle", title: `Flow ${id}`, harness: "codex", createdAt: 1, updatedAt: 1, ...over });
 class Socket {
   static OPEN = 1; static CONNECTING = 0; static all: Socket[] = [];
@@ -142,7 +143,7 @@ it("says that a result was looked at once the connection is back", async () => {
 it("stays at an unsaved file that is not closed after all", async () => {
   vi.stubGlobal("confirm", () => false);
   const router = await start();
-  act(() => openFile("/demo", "app.py"));
+  act(() => { setUnsaved("/demo\napp.py", { text: "mine", saved: { text: "", digest: null, crlf: false } }); openFile("/demo", "app.py"); });
   await waitFor(() => expect(router.state.location.pathname).toBe("/work/open"));
   fireEvent.click(screen.getByRole("button", { name: "More" }));
   fireEvent.click(screen.getByRole("button", { name: /^Close this/ }));

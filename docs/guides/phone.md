@@ -49,7 +49,8 @@ public internet.
 The first page lists all flows, with those that need you at the top and a search
 over what was said in them. Return begins a new line, and the arrow sends.
 The paper clip takes pictures too. A terminal has a row of keys that a phone
-does not have, such as Escape, Tab and Ctrl.
+does not have, such as Escape, Tab and Ctrl. Back closes a menu or dialog first,
+then goes to what was open before.
 
 A site that runs on the computer opens under **Local site**, through a port of
 its own from 8500 to 8519. Only paired devices reach it. A site that calls

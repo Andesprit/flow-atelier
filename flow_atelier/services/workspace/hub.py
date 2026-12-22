@@ -774,7 +774,11 @@ class Workspace:
             if session.turn is not None and (
                 other.is_relative_to(root) or root.is_relative_to(other)
             ):
-                raise WorkspaceError("An agent is working in this folder. Stop it first.")
+                name = f"“{session.title or 'New flow'}”"
+                raise WorkspaceError(
+                    f"{name} waits for your answer in {other.name}. Answer it or stop it first."
+                    if session.state == "blocked" else
+                    f"{name} is working in {other.name}. Stop it first.")
 
     async def add_worktree(self, space: str, branch: str = "", task: str = "",
                            base: str | None = None, here: bool = False) -> dict[str, str]:

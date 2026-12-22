@@ -27,7 +27,7 @@ vi.mock("@/features/work/api", () => {
     commit: { commit: "abcdef123", pushed: null, pushError: null },
     discard: { snapshot: "s", paths: ["old.py", "new.py"] },
     writeCommitMessage: { message: "Rename the module" },
-    branches: { branches: ["main", "work"], remote: ["theirs"], base: "main" },
+    branches: { branches: ["main", "work"], remote: ["theirs"], base: "main", trees: [{ path: "/trees/work", branch: "work" }] },
     commits: [{ id: "c0ffee1234", parent: "p", author: "Ann", at: 0, subject: "Count to three", pushed: false }],
     commitFiles: { before: "p", after: "c0ffee1234", files: [] },
     item: { id: "t", at: 1, kind: "tool", title: "Edit app.py", tool: "edit", status: "completed", text: "the whole output" },
@@ -170,6 +170,31 @@ describe("a chat", () => {
     await waitFor(() => expect(called("sendMessage")).toEqual([
       ["sendMessage", "c", { text: "Go on from @“Fix the login page” for #12", images: [], files: [], about: ["other-flow"] }, false],
     ]));
+  });
+
+  it("puts a file before a flow that fits no better", () => {
+    const box = open([]);
+    act(() => {
+      useData.setState({ files: { "/demo": { files: ["docs/scale.md", "src/cart.py"], truncated: false } } });
+      useWork.setState((s) => ({ sessions: [...s.sessions, { ...detail, id: "o", title: "Find the callers", line: "x" }, { ...detail, id: "p", title: "Cart", line: "x" }] }));
+    });
+    type(box, "Fix @ca");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      expect.stringMatching(/^cart.py/), expect.stringMatching(/^Cart/), expect.stringMatching(/^scale.md/), expect.stringMatching(/^Find the callers/)]);
+  });
+
+  it("starts in a new worktree only the flow that asks for it", async () => {
+    open([]);
+    fireEvent.click(screen.getByRole("button", { name: "This folder" }));
+    fireEvent.click(screen.getByRole("button", { name: /^A new worktree/ }));
+    screen.getByRole("button", { name: "New worktree" });
+    cleanup();
+    act(() => useDrafts.setState({ drafts: {} }));
+    open([]);
+    screen.getByRole("button", { name: "This folder" });
+    act(() => usePrefs.setState({ apart: true }));
+    screen.getByRole("button", { name: "New worktree" });
+    act(() => usePrefs.setState({ apart: false }));
   });
 
   it("opens another new flow while the first one works, in the same pane", async () => {
@@ -614,6 +639,15 @@ describe("branches and commits", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "fix/login" } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(called("switchBranch")[1]).toEqual(["switchBranch", "/demo", ".", "fix/login", true]));
+  });
+
+  it("opens the worktree that has the branch, since git allows no second one", async () => {
+    useData.setState({ spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [{ path: "/trees/work", name: "work", branch: "work", managed: true }] }] });
+    render(<ChangesPanel space="/demo" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Branch: main" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^work.*Opens its worktree/ }));
+    expect(useLayout.getState().space).toBe("/trees/work");
+    expect(called("switchBranch")).toEqual([]);
   });
 
   it("shows what an earlier commit changed", async () => {

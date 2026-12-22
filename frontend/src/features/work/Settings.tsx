@@ -4,7 +4,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { HERE } from "@/config/env";
-import { act } from "./actions";
+import { act, usePrefs } from "./actions";
 import { api, type WorkSettings } from "./api";
 import { AtLogin } from "./AtLogin";
 import { Plans } from "./Meter";
@@ -17,6 +17,7 @@ const DAYS = [3, 7, 14, 30];
 /** What holds for the whole workspace, on every device. */
 export default function Settings({ onClose }: { onClose: () => void }) {
   const [now, setNow] = useState<WorkSettings>();
+  const apart = usePrefs((s) => s.apart);
   useEffect(() => { void act(api.settings()).then(setNow); }, []);
   const change = async (one: Partial<WorkSettings>) => {
     const next = await act(api.changeSettings(one));
@@ -55,6 +56,12 @@ export default function Settings({ onClose }: { onClose: () => void }) {
               <input type="checkbox" checked={now.tidyWorktrees} onChange={(e) => void change({ tidyWorktrees: e.target.checked })} className="mt-0.5 accent-primary" />
               <span>Delete a flow's worktree when it goes to the archive
                 <span className="block text-label text-muted-foreground">Only when all is committed. Files that git ignores go too. The worktree comes back when you open the flow.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-body pointer-coarse:min-h-11">
+              <input type="checkbox" checked={apart} onChange={(e) => usePrefs.setState({ apart: e.target.checked })} className="mt-0.5 accent-primary" />
+              <span>Start each new flow in a worktree of its own
+                <span className="block text-label text-muted-foreground">On this device. You can choose otherwise for each flow, under its first message.</span>
               </span>
             </label>
             {!isTouch() && (

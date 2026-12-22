@@ -32,7 +32,7 @@ vi.mock("@/features/work/api", () => {
     } }),
   };
 });
-vi.mock("@/features/work/FilePane", () => ({ default: ({ path }: { path: string }) => <p>File {path}</p>, unsaved: new Set() }));
+vi.mock("@/features/work/FilePane", () => ({ default: ({ path }: { path: string }) => <p>File {path}</p> }));
 
 const flow = (id: string, over: Partial<Session> = {}): Session => ({
   id, kind: "agent", space: "/demo", state: "idle", title: `Flow ${id}`, harness: "codex", createdAt: 1, updatedAt: 1, ...over,

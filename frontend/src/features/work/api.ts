@@ -85,7 +85,7 @@ export const api = {
   removeWorktree: (space: string, path: string, force: boolean) =>
     send<void>("DELETE", "/work/worktrees", undefined, { space, path, force }),
   branches: (space: string, repo = "") =>
-    get<{ branches: string[]; remote: string[]; base: string | null }>("/work/branches", { space, repo }),
+    get<{ branches: string[]; remote: string[]; base: string | null; trees: { path: string; branch: string }[] }>("/work/branches", { space, repo }),
   clone: (address: string, folder: string) =>
     send<{ path: string }>("POST", "/work/clone", { address, folder }),
   saveActions: (space: string, actions: FolderAction[]) =>

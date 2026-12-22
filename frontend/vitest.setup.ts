@@ -44,3 +44,6 @@ for (const name of ["localStorage", "sessionStorage"] as const) {
     });
   }
 }
+
+// jsdom does no layout, so no media query matches until a test says otherwise.
+if (typeof window !== "undefined") window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;

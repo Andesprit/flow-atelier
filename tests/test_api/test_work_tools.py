@@ -205,6 +205,13 @@ def test_a_used_up_plan_is_no_reason_to_sign_in(serve, project):
     assert "limit" in notice["text"] and "ways" not in notice and "resets" in notice
 
 
+def test_an_agent_that_is_busy_needs_no_sign_in(serve, project):
+    client = serve(auth_methods=WAYS, turns=[
+        {"fail_auth": "The model is overloaded. Try again in a minute.", "chunks": []}])
+    notice = wait(client, new_chat(client, project, "hi"), ("failed",))["items"][-2]
+    assert "overloaded" in notice["text"] and "ways" not in notice
+
+
 def test_an_agent_signs_in_with_a_code(serve, project, tmp_path):
     client, id = signed_out(serve, project, tmp_path)
     client.post(f"/work/chats/{id}/sign-in", json={"way": "code"})

@@ -41,7 +41,13 @@ export function PlacesDialog() {
             <DialogTitle>{found.defines ? "Where it is defined" : "Where it is used"}</DialogTitle>
             <DialogDescription><span className="font-mono">{found.word}</span>, in {found.hits.length} places</DialogDescription>
           </DialogHeader>
-          <ul className="-mx-2 min-h-0 overflow-y-auto">
+          <ul className="-mx-2 min-h-0 overflow-y-auto" onKeyDown={(e) => {
+            const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+            if (!step) return;
+            e.preventDefault();
+            const all = [...e.currentTarget.querySelectorAll("button")];
+            all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length].focus();
+          }}>
             {found.hits.map((hit) => (
               <li key={`${hit.path} ${hit.line}`}>
                 <button type="button" title={hit.path} onClick={() => { close(); openFile(found.space, hit.path, hit.line); }}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, CloudDownload, GitBranch, GitBranchPlus } from "lucide-react";
+import { ChevronDown, CloudDownload, FolderGit2, GitBranch, GitBranchPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,15 +8,17 @@ import {
 import { Input } from "@/components/ui/input";
 import { act, open } from "./actions";
 import { api, reason } from "./api";
-import { filesChanged, loadSpaces, useData } from "./data";
+import { filesChanged, loadSpaces, placeOf, useData } from "./data";
+import { useLayout } from "./layout";
 import type { Changes, CommitInfo } from "./types";
 import { ago, Menu, type MenuItem } from "./ui";
 
 /** The branch a folder is on, and the way to another one. */
 export function BranchMenu({ space, repo, branch }: { space: string; repo: string; branch: Changes["branch"] }) {
-  const [known, setKnown] = useState<{ branches: string[]; remote: string[] }>({ branches: [], remote: [] });
+  const [known, setKnown] = useState<{ branches: string[]; remote: string[]; trees: { path: string; branch: string }[] }>({ branches: [], remote: [], trees: [] });
   const [naming, setNaming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const spaces = useData((s) => s.spaces);
   const read = () => void act(api.branches(space, repo)).then((found) => found && setKnown(found));
 
   const go = async (name: string, create = false) => {
@@ -35,9 +37,15 @@ export function BranchMenu({ space, repo, branch }: { space: string; repo: strin
     if (await act(api.fetch(space, repo).then(() => true))) { toast.success("Up to date with the server"); filesChanged(); }
     setBusy(false);
   };
-  const row = (hint?: string) => (name: string): MenuItem => ({
-    label: name, hint, checked: name === branch?.name, onSelect: () => void go(name),
-  });
+  const row = (hint?: string) => (name: string): MenuItem => {
+    // Git has a branch open in one folder only.
+    const tree = known.trees.find((one) => one.branch === name);
+    const there = tree && placeOf(spaces, tree.path);
+    return tree ? {
+      label: name, hint: there ? "Opens its worktree" : `Open in ${tree.path}`, icon: <FolderGit2 />, disabled: !there,
+      onSelect: () => useLayout.getState().setSpace(tree.path),
+    } : { label: name, hint, checked: name === branch?.name, onSelect: () => void go(name) };
+  };
   return (
     <>
       <Menu label="Branch" side="top" onOpen={read} className="w-72" items={[

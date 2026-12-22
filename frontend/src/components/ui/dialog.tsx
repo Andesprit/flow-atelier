@@ -2,6 +2,7 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "@lib/cn";
+import { Layer } from "@/hooks/useLayer";
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
@@ -34,11 +35,12 @@ export const DialogContent = React.forwardRef<
       className={cn(
         // anim-dialog owns the centring transform, because the open/close
         // animation animates it.
-        "anim-dialog fixed left-[50%] top-[50%] z-modal grid max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg gap-4 overflow-y-auto border border-border bg-card p-6 shadow-xl rounded-sm",
+        "anim-dialog fixed left-[50%] top-[50%] z-modal grid grid-cols-[minmax(0,1fr)] max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg gap-4 overflow-y-auto border border-border bg-card p-6 shadow-xl rounded-sm",
         className,
       )}
       {...props}
     >
+      <Layer />
       {children}
       <DialogPrimitive.Close className="absolute right-3 top-3 flex size-8 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary">
         <X className="h-4 w-4" />
@@ -66,7 +68,7 @@ export function DialogFooter({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("flex justify-end gap-2 pt-2", className)}
+      className={cn("flex flex-wrap justify-end gap-2 pt-2", className)}
       {...props}
     />
   );

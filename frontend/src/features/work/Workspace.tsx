@@ -2,11 +2,12 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   AppWindow, ArrowDown, ArrowUp, BellRing, Bot, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, Keyboard, MessageSquareDashed, MessageSquarePlus, Monitor, PanelLeft,
-  PencilLine, Play, Plus, Power, RotateCw, Rows2, Search, Settings, ShieldCheck, Smartphone, Square, SquareArrowOutUpRight, SquareTerminal, Undo2, Workflow, X,
+  PencilLine, Play, Plus, Power, RotateCw, Rows2, Search, Settings, ShieldCheck, Smartphone, Square, SquareArrowOutUpRight, SquareTerminal, Undo2, Workflow, X, Moon, Sun,
 } from "lucide-react";
 import { HERE } from "@/config/env";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { useIsMobile } from "@/hooks/useIsMobile";
+import { useTheme } from "@/context/ThemeContext";
+import { TIGHT, useIsMobile } from "@/hooks/useIsMobile";
 import { cn } from "@/lib/cn";
 import { act, open, openChat, openLoose, openTerminal, restart, runAction, showSession } from "./actions";
 import { api } from "./api";
@@ -36,7 +37,8 @@ import { ShortcutsDialog, showShortcuts, slot } from "./Shortcuts";
 import { Sidebar } from "./Sidebar";
 import { SnoozeDialog } from "./Snooze";
 import { connect, useWork } from "./store";
-import { IconButton, Menu, type MenuItem } from "./ui";
+import { keyOf, useUnsaved } from "./unsaved";
+import { IconButton, Menu, openMenu, type MenuItem } from "./ui";
 
 const PhoneDialog = lazy(() => import("./PhoneDialog"));
 
@@ -118,6 +120,8 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
   const [adding, setAdding] = useState(false);
   const [pairing, setPairing] = useState(false);
   const navigate = useNavigate();
+  const { theme, toggle } = useTheme();
+  const tight = useIsMobile(TIGHT);
   // A step in the history, so that Back closes it, and comes back to it from what was opened there.
   const { pathname, state } = useLocation();
   const drawer = (phone && (state as { drawer?: SidePanel } | null)?.drawer) || null;
@@ -128,7 +132,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
   const tab = desk.tabs.find((t) => t.id === desk.active);
   const view = tab && panes(tab.root).find((p) => p.id === tab.focus)?.view;
 
-  const flow = view?.kind === "chat" ? view.ref : null;
+  const of = view?.kind === "chat" ? view.ref : null;
 
   const showPanel = useCallback((name: SidePanel) => {
     if (phone) navigate(pathname, { state: { ...state, drawer: name } });
@@ -138,6 +142,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
   const actions = useFolder(space)?.actions;
   const commands = useMemo((): Command[] => {
     const here = (run: (space: string) => void) => () => { if (space) run(space); };
+    const flow = of ?? "";
     return [
       { id: "chat", name: "New flow", shortcut: "Alt+N", icon: <MessageSquarePlus />, run: here((s) => void openChat(s)) },
       { id: "loose", name: "New flow without a project", shortcut: "Mod+Alt+N", icon: <MessageSquareDashed />, run: () => void openLoose() },
@@ -145,7 +150,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       { id: "workflow", name: "Run a workflow", icon: <Workflow />, run: here((s) => open(s, { kind: "workflow", ref: "" })) },
       { id: "browser", name: "View a local site", icon: <AppWindow />, run: here((s) => open(s, { kind: "browser", ref: "" }, "row")) },
       { id: "next", name: "Go to the next that needs you", shortcut: "Alt+U", icon: <BellRing />, run: nextWaiting },
-      ...(flow ? [
+      ...([
         { id: "find", name: "Find in this flow", shortcut: "Mod+F", icon: <Search />, run: () => findIn(flow) },
         { id: "before", name: "Go to your message before", shortcut: "Alt+ArrowUp", icon: <ArrowUp />, run: () => stepMessage(flow, -1) },
         { id: "after", name: "Go to your message after", shortcut: "Alt+ArrowDown", icon: <ArrowDown />, run: () => stepMessage(flow, 1) },
@@ -156,7 +161,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         { id: "level", name: "Choose what the agent may do", shortcut: "Alt+P", icon: <ShieldCheck />, run: () => choose(flow, "level") },
         { id: "stop", name: "Stop the agent", shortcut: "Mod+.", icon: <Square />, run: () => { if (["working", "blocked"].includes(session(flow)?.state ?? "")) void act(api.stop(flow)); } },
         { id: "restart", name: "Start the agent again", hint: "It reads its skills and settings anew", icon: <RotateCw />, run: () => void restart(flow) },
-      ] : []),
+      ] as Command[]).map((command) => ({ ...command, off: !of })),
       ...(phone ? [] : [
         { id: "right", name: "Split to the right", shortcut: "Mod+\\", icon: <Columns2 />, run: here((s) => splitHere(s, "row")) },
         { id: "down", name: "Split down", shortcut: "Mod+Shift+\\", icon: <Rows2 />, run: here((s) => splitHere(s, "column")) },
@@ -182,11 +187,12 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       ...(HERE ? [{ id: "phone", name: "Use on your phone", icon: <Smartphone />, run: () => setPairing(true) },
         { id: "computer", name: "Connect another computer", icon: <Monitor />, run: askConnect },
         { id: "login", name: "Start Atelier when I sign in", icon: <Power />, run: () => setPairing(true) }] : []),
+      { id: "theme", name: `Theme: ${theme === "dark" ? "light" : "dark"} colours`, icon: theme === "dark" ? <Sun /> : <Moon />, run: toggle },
       { id: "settings", name: "Settings", shortcut: "Mod+,", icon: <Settings />, run: showSettings },
       { id: "designer", name: "Open the workflow designer", run: () => navigate("/designer") },
       { id: "dashboard", name: "Open the run history", run: () => navigate("/dashboard") },
     ];
-  }, [space, flow, edit, showPanel, toggleSidebar, navigate, editors, actions, phone]);
+  }, [space, of, edit, showPanel, toggleSidebar, navigate, editors, actions, phone, theme, toggle]);
   useShortcuts(space, commands, setPalette);
 
   const panelBody = (name: SidePanel | null) =>
@@ -203,7 +209,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
 
   const dialogs = (
     <>
-      <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} flow={flow} />
+      <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} flow={of} />
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
       <LaterDialogs /><DeleteDialog /><MoveDialog /><PastDialog /><PlacesDialog /><IssuesDialog /><ConnectDialog /><SnoozeDialog /><SettingsDialog />
       <ShortcutsDialog commands={commands} />
@@ -238,7 +244,8 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
   }
   return (
     <div className="flex h-full overflow-hidden" data-testid="workspace">
-      {sidebar && (
+      {/* A narrow window has no room for both sides. */}
+      {sidebar && !(tight && panel) && (
         <aside className="relative shrink-0 border-r border-border" style={{ width: sideWidth }}>
           <Sidebar onPhone={() => setPairing(true)} />
           <Edge at="right" label="Resize the sidebar" width={sideWidth} onResize={(width) => useLayout.setState({ sideWidth: width })} />
@@ -347,10 +354,16 @@ function TabButton({ tab, space, active }: { tab: Tab; space: string; active: bo
   const { edit } = useLayout.getState();
   const button = useRef<HTMLDivElement>(null);
   useEffect(() => { if (active) button.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [active, name]);
+  const unsaved = useUnsaved((s) => all.some(({ view }) => view.kind === "file" && keyOf(space, view.ref) in s));
   const close = async () => { for (const each of all) await shut(space, each); };
+  const closeAll = async (which: (tabs: Tab[]) => Tab[]) => {
+    const { tabs } = useLayout.getState().desks[space];
+    for (const each of which(tabs).flatMap((one) => panes(one.root))) if (!(await shut(space, each))) return;
+  };
   return (
     <div
       ref={button}
+      onContextMenu={openMenu}
       draggable
       onDragStart={(e) => e.dataTransfer.setData("application/x-atelier-tab", tab.id)}
       onDragOver={(e) => { if (e.dataTransfer.types.includes("application/x-atelier-tab")) e.preventDefault(); }}
@@ -368,7 +381,15 @@ function TabButton({ tab, space, active }: { tab: Tab; space: string; active: bo
         {icon}
         <span className="truncate">{name}</span>
         {all.length > 1 && <span className="shrink-0 text-micro text-muted-foreground">+{all.length - 1}</span>}
+        {unsaved && <span role="img" aria-label="Not saved" title="Not saved" className="size-1.5 shrink-0 rounded-full bg-primary" />}
       </button>
+      <Menu label={`Actions for the tab ${name}`} className="w-52" items={[
+        { label: "Close", icon: <X />, onSelect: () => void close() },
+        { label: "Close the others", onSelect: () => void closeAll((tabs) => tabs.filter((one) => one.id !== tab.id)) },
+        { label: "Close those to the right", onSelect: () => void closeAll((tabs) => tabs.slice(tabs.findIndex((one) => one.id === tab.id) + 1)) },
+      ]}>
+        <button type="button" tabIndex={-1} aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-0" />
+      </Menu>
       <IconButton label={`Close ${name}`} onClick={() => void close()}
         className={cn("size-5 focus-visible:opacity-100 group-hover/tab:opacity-100 pointer-coarse:size-8 pointer-coarse:opacity-100", !active && "opacity-0")}><X className="size-3!" /></IconButton>
     </div>
@@ -417,7 +438,7 @@ const choose = (flow: string, what: string) =>
 function useShortcuts(space: string | null, commands: Command[], setPalette: (mode: "all" | "files") => void) {
   const own = useKeys((s) => s.own);
   useEffect(() => {
-    const byKeys = new Map(commands.map((c) => [own[slot(c)] ?? c.shortcut, c.run]));
+    const byKeys = new Map(commands.filter((c) => !c.off).map((c) => [own[slot(c)] ?? c.shortcut, c.run]));
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented) return;
       const wanted = pressed(event);

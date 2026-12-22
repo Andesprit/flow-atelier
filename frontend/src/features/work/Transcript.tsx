@@ -101,6 +101,8 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
 }) {
   const inputs = Object.entries(item.inputs ?? {});
   const [back, setBack] = useState(false);
+  const long = item.text.length > 1500 || item.text.split("\n").length > 24;
+  const [all, setAll] = useState(false);
   useEffect(() => { whole(session, item).catch(() => {}); }, [session, item]);
   return (
     <div data-item={item.id} data-mine className="group/user mt-6 flex flex-col items-end first:mt-0">
@@ -121,7 +123,10 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
           </p>
         )}
         {(item.text || !(inputs.length || item.attached?.length || item.images.length)) && (
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed"><Said text={item.text || "Run it"} about={item.about} /></p>
+          <>
+            <p className={cn("whitespace-pre-wrap break-words text-sm leading-relaxed", long && !all && "max-h-60 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]")}><Said text={item.text || "Run it"} about={item.about} /></p>
+            {long && <button type="button" onClick={() => setAll(!all)} className="mt-1 text-label text-primary hover:underline pointer-coarse:min-h-11">{all ? "Show less" : "Show all of it"}</button>}
+          </>
         )}
         {inputs.map(([name, value]) => (
           <p key={name} className="whitespace-pre-wrap break-words text-body leading-relaxed"><span className="text-muted-foreground">{name}</span> {value}</p>

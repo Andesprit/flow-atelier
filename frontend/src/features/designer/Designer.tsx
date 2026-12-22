@@ -38,7 +38,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { renderConduitYaml } from "@/utils/yaml";
 import { useUndoState } from "@/hooks/useUndoState";
-import { useIsMobile } from "@/hooks/useIsMobile";
+import { TIGHT, useIsMobile } from "@/hooks/useIsMobile";
 import { renameConditionSource, toWireTasks } from "@/utils/conditions";
 import { Menu, Undo2, Redo2, Play } from "lucide-react";
 
@@ -112,7 +112,7 @@ export function Designer() {
   const [createMaxConcurrency, setCreateMaxConcurrency] = useState("1");
   const positionRef = useRef<((tool: string) => { x: number; y: number }) | null>(null);
   const navigate = useNavigate();
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobile(TIGHT);
   const [toolPanelOpen, setToolPanelOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);

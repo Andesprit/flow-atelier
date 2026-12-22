@@ -1,5 +1,6 @@
 import { useEffect, type MouseEvent } from "react";
 import { Archive, ArchiveRestore, Pin, PinOff, Trash2, X } from "lucide-react";
+import { useLayer } from "@/hooks/useLayer";
 import { archive, pin } from "./actions";
 import { askDelete, countOf, toggleChosen, useChosen } from "./SessionMenu";
 import { useWork } from "./store";
@@ -42,6 +43,7 @@ export function Several() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [ids]);
+  useLayer(chosen.length > 0, none);
   // The last of them was deleted somewhere else.
   useEffect(() => { if (!chosen.length) none(); }, [chosen.length]);
   if (!chosen.length) return null;

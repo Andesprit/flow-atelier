@@ -1,6 +1,12 @@
 @import "tailwindcss";
 @import "@/assets/styles/index.css";
 
+/* The same as PHONE in useIsMobile.ts. */
+@custom-variant phone {
+  @media (max-width: 767px) { @slot; }
+  @media (min-width: 768px) and (max-width: 1023px) and (pointer: coarse) { @slot; }
+}
+
 :root {
   color-scheme: dark;
   --color-type-conduit: oklch(0.80 0.16 70);

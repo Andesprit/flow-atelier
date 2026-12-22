@@ -171,6 +171,7 @@ export default function TerminalPane({ id, space, pane, focused }: {
       return true;
     });
 
+    const unswipe = swipe(element, term);
     const watcher = new ResizeObserver(resize);
     // Cell sizes are measured once, so the font has to be there first.
     void document.fonts.load('13px "JetBrains Mono"').catch(() => {}).then(() => {
@@ -183,6 +184,7 @@ export default function TerminalPane({ id, space, pane, focused }: {
     return () => {
       gone = true;
       clearTimeout(timer);
+      unswipe();
       watcher.disconnect();
       socket?.close();
       term.dispose();
@@ -249,6 +251,53 @@ export default function TerminalPane({ id, space, pane, focused }: {
       )}
     </div>
   );
+}
+
+/** Let a finger move the output, as a wheel does. Returns how to end that. */
+export function swipe(element: HTMLElement, term: Terminal): () => void {
+  let at = 0;
+  let then = 0;
+  let speed = 0;
+  let frame = 0;
+  let rest = 0;
+  // A made-up wheel event does nothing in xterm, so this does what a wheel does to each program.
+  const turn = (by: number) => {
+    const height = (element.querySelector(".xterm-screen")?.clientHeight ?? 0) / term.rows || 16;
+    rest += by / height;
+    const lines = Math.trunc(rest);
+    if (!lines) return;
+    rest -= lines;
+    if (term.modes.mouseTrackingMode !== "none") term.input(`\x1b[<${lines < 0 ? 64 : 65};1;1M`.repeat(Math.abs(lines)), false);
+    else if (term.buffer.active.type === "normal") term.scrollLines(lines);
+    else term.input(`\x1b${term.modes.applicationCursorKeysMode ? "O" : "["}${lines < 0 ? "A" : "B"}`.repeat(Math.abs(lines)), false);
+  };
+  const glide = () => {
+    speed *= 0.95;
+    if (Math.abs(speed) < 0.3) return;
+    turn(speed);
+    frame = requestAnimationFrame(glide);
+  };
+  const end = new AbortController();
+  const on = (name: "touchstart" | "touchmove" | "touchend", hear: (event: TouchEvent) => void) =>
+    element.addEventListener(name, hear, { signal: end.signal, passive: false });
+  on("touchstart", (event) => {
+    cancelAnimationFrame(frame);
+    at = event.touches[0].clientY;
+    then = event.timeStamp;
+    speed = 0;
+    rest = 0;
+  });
+  on("touchmove", (event) => {
+    if (event.touches.length > 1) return;
+    event.preventDefault();
+    const by = at - event.touches[0].clientY;
+    speed = by / Math.max(1, event.timeStamp - then) * 16;
+    at -= by;
+    then = event.timeStamp;
+    if (by) turn(by);
+  });
+  on("touchend", (event) => { if (event.timeStamp - then < 60) frame = requestAnimationFrame(glide); });
+  return () => { end.abort(); cancelAnimationFrame(frame); };
 }
 
 /** The keys a phone's keyboard does not have. A press keeps that keyboard open. */

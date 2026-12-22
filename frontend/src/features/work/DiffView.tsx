@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn";
 import { parseDiff, type DiffLine, type Hunk } from "./diff";
 import { colour, type CodeLine } from "./highlight";
 import { Line } from "./Markdown";
-import { isMac } from "./ui";
+import { isMac, isTouch } from "./ui";
 
 type Colours = Map<DiffLine, CodeLine>;
 
@@ -57,9 +57,11 @@ interface Props {
   sideBySide?: boolean;
   /** Offers a comment on each line, sent with the line it is about. */
   onComment?: (line: number, code: string, text: string) => void;
+  /** Says which flow gets a comment. */
+  to?: () => string | undefined;
 }
 
-export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComment }: Props) {
+export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComment, to }: Props) {
   const diff = useMemo(() => parseDiff(patch), [patch]);
   const [all, setAll] = useState(false);
   const [colours, setColours] = useState<Colours>();
@@ -85,6 +87,9 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
     return () => { active = false; };
   }, [shown, path]);
 
+  const comment = (line: DiffLine) => setCommenting(isAt(line) ? null : { old: line.old, new: line.new, text: "" });
+  // The numbers are too small for a finger, so there the whole line does it.
+  const tap = (line: DiffLine) => (onComment && isTouch() ? () => { if (!window.getSelection()?.toString()) comment(line); } : undefined);
   const text = (line: DiffLine) => <Line pieces={colours?.get(line) ?? [{ text: line.text, cls: "" }]} />;
   const number = (line: DiffLine | null, side: "old" | "new") => {
     const value = line?.[side];
@@ -98,7 +103,7 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
         tabIndex={-1}
         aria-label={`Comment on line ${value}`}
         title="Comment to the agent"
-        onClick={() => setCommenting(isAt(line) ? null : { old: line.old, new: line.new, text: "" })}
+        onClick={() => comment(line)}
         className={cn("select-none px-2 text-right text-muted-foreground/70 hover:bg-primary hover:text-primary-foreground", tone)}
       >
         {value}
@@ -108,6 +113,7 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
   const form = (line: DiffLine | null) =>
     line && commenting && isAt(line) && onComment && (
       <CommentBox
+        to={to?.()}
         text={commenting.text}
         onText={(text) => setCommenting({ ...commenting, text })}
         onCancel={() => setCommenting(null)}
@@ -127,7 +133,7 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
         <p className="px-3 py-2 text-muted-foreground">No text changed.</p>
       )}
       {shown.map((hunk, index) => (
-        <div key={index} className="overflow-x-auto [scrollbar-width:thin]">
+        <div key={index} className="@container overflow-x-auto [scrollbar-width:thin]">
           {(index > 0 || hunk.heading) && (
             <p className="sticky left-0 truncate border-y border-border/60 bg-muted/40 px-3 py-0.5 text-micro text-muted-foreground">
               {hunk.heading || "⋯"}
@@ -160,7 +166,7 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
                   <span aria-hidden className={cn("w-4 select-none text-center", TONE[line.kind], line.kind === "add" ? "text-ok" : "text-destructive")}>
                     {line.kind === "add" ? "+" : line.kind === "del" ? "−" : ""}
                   </span>
-                  <code className={cn("whitespace-pre pr-4", TONE[line.kind])}>{text(line)}</code>
+                  <code onClick={tap(line)} className={cn("whitespace-pre pr-4", TONE[line.kind])}>{text(line)}</code>
                   {isAt(line) && <div className="col-span-4">{form(line)}</div>}
                 </Fragment>
               ))}
@@ -177,14 +183,14 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
   );
 });
 
-function CommentBox({ text, onText, onSend, onCancel }: {
-  text: string; onText: (text: string) => void; onSend: (text: string) => void; onCancel: () => void;
+function CommentBox({ text, to, onText, onSend, onCancel }: {
+  text: string; to?: string; onText: (text: string) => void; onSend: (text: string) => void; onCancel: () => void;
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => box.current?.focus(), []);
   return (
     <form
-      className="sticky left-0 my-1 flex max-w-xl flex-col gap-2 border-l-2 border-primary bg-card p-2 font-sans"
+      className="sticky left-0 my-1 flex w-[min(36rem,100cqi)] flex-col gap-2 border-l-2 border-primary bg-card p-2 font-sans"
       onSubmit={(e) => { e.preventDefault(); if (text.trim()) onSend(text.trim()); }}
     >
       <textarea
@@ -201,9 +207,10 @@ function CommentBox({ text, onText, onSend, onCancel }: {
         placeholder="What should the agent change here?"
         className="resize-y rounded-sm border border-border-strong bg-background p-2 text-body outline-none focus:border-primary"
       />
-      <div className="flex gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         <Button type="submit" size="sm" disabled={!text.trim()}>Add to flow</Button>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+        <span className="min-w-0 flex-1 truncate text-label text-muted-foreground">{to ? `To “${to}”` : "To a new flow"}</span>
       </div>
     </form>
   );

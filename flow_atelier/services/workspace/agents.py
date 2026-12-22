@@ -106,7 +106,9 @@ PICTURE_TEXT = 20_000_000
 CONNECT_SECONDS = 120
 SIGN_IN_SECONDS = 600
 _SIGN_IN = re.compile(r"auth(?!ors?\b)|log ?in\b|sign ?in\b", re.IGNORECASE)
+_BUSY = re.compile(r"overloaded|temporarily unavailable|too many requests", re.IGNORECASE)
 AUTH_REQUIRED = -32000  # What the protocol answers to an agent that is not signed in.
+CUT_OFF = "Atelier was closed during this turn. Send a message to continue."
 SNAPSHOT_SECONDS = 30
 CANCEL_SECONDS = 5
 LEGACY_MODEL = "session_model"
@@ -262,6 +264,8 @@ class AgentSession(_ProbeClient):
         self.moving = False
         self.replays = False  # It began elsewhere, and its agent tells here what was said.
         self._stopping = False
+        self._cut = False  # Atelier closed during the turn, which nobody stopped.
+        self._after: str | None = None  # The message to go on with once it has stopped.
         self.sign_ins: list[Any] = []  # The ways to sign in that the agent offers.
         self._signing: asyncio.Task[None] | None = None
         self._heard = False  # The agent got this turn's message.
@@ -283,8 +287,7 @@ class AgentSession(_ProbeClient):
             self._settle_tools("failed")
             if self.items and self.items[-1]["kind"] == "run":
                 self._add("run", id=self.items[-1]["id"], status="crashed")
-            self._add("notice", text="The server stopped during this turn. Send a message to "
-                                     "continue.", tone="error")
+            self._add("notice", text=CUT_OFF, tone="error")
 
     # --- What the page sees ---------------------------------------------------
 
@@ -357,6 +360,7 @@ class AgentSession(_ProbeClient):
             **self.view(), "options": self.options, "commands": self.commands,
             "images": self.images, "usage": self.usage, "queue": self.queue,
             "paused": self.paused, "held": self.held, "connecting": self.connecting,
+            "stopping": self._stopping and self.turn is not None,
             "minds": self.minds and self.minds["number"],
             "note": self.note, "plan": self.plan(self.harness),
         }
@@ -668,11 +672,16 @@ class AgentSession(_ProbeClient):
         :returns: the message's id.
         """
         message = {"id": uuid4().hex, **message}
-        if self.turn is not None or self.moving:
-            self.queue.append(message)
+        if self.turn is None and not self.moving:
+            self._begin(message)
+        elif self._stopping and not self.between and self._after is None and not self.moving:
+            # Written after the person pressed stop, so it is not one of those that wait for them.
+            self._after = message["id"]
+            self.queue.insert(0, message)
             self._refresh()
         else:
-            self._begin(message)
+            self.queue.append(message)
+            self._refresh()
         return str(message["id"])
 
     def tell(self, message: dict[str, Any]) -> None:
@@ -784,8 +793,8 @@ class AgentSession(_ProbeClient):
         finally:
             self._open = {}
             self._answer_all(None)
-            self._settle_tools("failed" if end["reason"] in ("failed", "cancelled")
-                               else "completed")
+            self._settle_tools({"failed": "failed", "cancelled": "stopped"}.get(
+                end["reason"], "completed"))
         if end["before"] and (after := await self._snapshot(user["id"], "after")):
             end["after"] = after
             with suppress(WorkspaceError):
@@ -837,6 +846,9 @@ class AgentSession(_ProbeClient):
 
     def _end(self, user: dict[str, Any], end: dict[str, Any], seconds: float) -> None:
         """Close the turn, whatever ended it, and send the next waiting message."""
+        if self._cut and end["reason"] == "cancelled":
+            end["reason"] = "failed"
+            self._add("notice", text=CUT_OFF, tone="error")
         self._add("turn_end", id=f"{user['id']}-end", seconds=round(seconds, 1), **end)
         self.waiting = False
         if self._heard:
@@ -855,9 +867,11 @@ class AgentSession(_ProbeClient):
             self.paused or self._stopping or self.closed
             or end["reason"] in ("failed", "cancelled")
         )
+        after, self._after = self._after, None
         if self.between:
             self._refresh()
-        elif self.queue and not self.paused:
+        elif self.queue and (not self.paused or self.queue[0]["id"] == after) and not self.closed:
+            self.paused = self.paused and len(self.queue) > 1
             self._begin(self.queue.pop(0))
         else:
             self._refresh()
@@ -973,6 +987,8 @@ class AgentSession(_ProbeClient):
     def _signed_out(self, exc: Exception, text: str) -> bool:
         if self.workflow or is_usage_limit(getattr(exc, "data", None), text):
             return False  # Some agents tell of a used up plan with the same code.
+        if _BUSY.search(text):
+            return False  # Nor is this one, whatever its code says.
         return getattr(exc, "code", None) == AUTH_REQUIRED or bool(_SIGN_IN.search(text))
 
     def _ways_in(self, exc: Exception, text: str) -> dict[str, Any]:
@@ -1033,6 +1049,7 @@ class AgentSession(_ProbeClient):
             return
         self._stopping = True
         self._answer_all(None)
+        self._refresh()
         if self._session is not None:
             with suppress(Exception):
                 await asyncio.wait_for(self._conn.cancel(session_id=self.agent_session), 1)
@@ -1208,6 +1225,7 @@ class AgentSession(_ProbeClient):
 
     async def close(self) -> None:
         """Stop for good: nothing starts the agent again."""
+        self._cut = self.turn is not None and not self._stopping and not self.workflow
         self.closed = True
         await self.halt()
 
@@ -1313,7 +1331,9 @@ class AgentSession(_ProbeClient):
         if update.kind:
             fields["tool"] = update.kind
         if update.status:
-            fields["status"] = update.status
+            # An agent has no other word for what the person ended.
+            fields["status"] = "stopped" if (
+                self._stopping and update.status == "failed") else update.status
         if update.locations:
             fields["paths"] = [
                 {"path": self._short(place.path), "line": place.line} for place in update.locations
@@ -1640,7 +1660,7 @@ def light(item: dict[str, Any]) -> dict[str, Any]:
     if item["kind"] == "user" and item.get("images"):
         return {**item, "held": True,
                 "images": [{"mime": image["mime"], "data": ""} for image in item["images"]]}
-    if item["kind"] == "tool" and item["status"] in ("completed", "failed"):
+    if item["kind"] == "tool" and item["status"] in ("completed", "failed", "stopped"):
         patch = item.get("patch") or ""
         if len(patch) + len(item.get("text") or "") > HELD_TEXT:
             lines = [line for line in patch.splitlines() if not line.startswith(("+++", "---"))]

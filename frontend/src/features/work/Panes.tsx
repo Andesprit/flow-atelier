@@ -19,6 +19,7 @@ import { showPast } from "./Past";
 import { RunPane } from "./RunPane";
 import { RUN, useWork } from "./store";
 import type { Session } from "./types";
+import { keyOf, setUnsaved, useUnsaved } from "./unsaved";
 import { fileName, IconButton, keys, StateIcon } from "./ui";
 import { WorkflowPane } from "./WorkflowPane";
 
@@ -88,7 +89,10 @@ export function reopen() {
   for (let last = closed.pop(); last; last = closed.pop()) {
     const { space, view } = last;
     const known = !["chat", "terminal", "run"].includes(view.kind) || sessionOf(view, useWork.getState().sessions);
-    if (!known || !placeOf(useData.getState().spaces, space)) continue;
+    if (!placeOf(useData.getState().spaces, space)) continue;
+    // A shell that waited at its prompt ended with its pane. A new one takes its place.
+    if (!known && view.kind === "terminal") return void openTerminal(space);
+    if (!known) continue;
     useLayout.getState().setSpace(space);
     return open(space, view);
   }
@@ -98,10 +102,11 @@ export function reopen() {
 export async function shut(space: string, pane: Pane): Promise<boolean> {
   const { view } = pane;
   if (view.kind === "file") {
-    const { unsaved } = await import("./FilePane");
-    const key = `${space}\n${view.ref}`;
-    if (unsaved.has(key) && !window.confirm(`Close ${view.ref} without saving?`)) return false;
-    unsaved.delete(key);
+    const key = keyOf(space, view.ref);
+    if (key in useUnsaved.getState()) {
+      if (!window.confirm(`Close ${view.ref} without saving?`)) return false;
+      setUnsaved(key, null);
+    }
   }
   useLayout.getState().edit(space, (desk) => closePane(desk, pane.id));
   if (view.kind !== "start") closed.push({ space, view });
@@ -252,8 +257,8 @@ export function Start({ space, pane }: { space: string; pane?: string }) {
   const choice = "flex min-h-12 w-full items-center gap-3 rounded-sm border border-border px-3 text-left text-sm transition-colors hover:border-border-strong hover:bg-muted [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-primary";
   const hint = "ml-auto text-label text-muted-foreground pointer-coarse:hidden";
   return (
-    <div className="flex h-full items-center justify-center overflow-y-auto p-6">
-      <div className="w-full max-w-md">
+    <div className="flex h-full overflow-y-auto p-6">
+      <div className="m-auto w-full max-w-md">
         <h2 className="font-display text-head">{at?.name ?? "This folder"}</h2>
         {at?.branch && (
           <p className="mt-1 text-label text-muted-foreground">

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Archive, FileText, Folder, FolderGit2, MessageSquare, PencilLine, SquareTerminal, Workflow } from "lucide-react";
+import { Archive, FileText, Folder, FolderGit2, MessageSquare, PencilLine, SquareTerminal, Workflow, X } from "lucide-react";
 import { DialogOverlay, DialogPortal } from "@/components/ui/dialog";
 import { PHONE } from "@/hooks/useIsMobile";
+import { Layer } from "@/hooks/useLayer";
 import { openChat, openFile, openWorkflow, rename, showSession } from "./actions";
 import { api } from "./api";
 import { useData, useFiles, useWorkflows } from "./data";
@@ -11,7 +12,7 @@ import { best } from "./fuzzy";
 import { useLayout } from "./layout";
 import { useSessionItems } from "./SessionMenu";
 import { useWork } from "./store";
-import { fileName, folderOf, keys, StateIcon } from "./ui";
+import { fileName, folderOf, IconButton, keys, StateIcon } from "./ui";
 
 export interface Command {
   id: string;
@@ -19,6 +20,8 @@ export interface Command {
   hint?: string;
   shortcut?: string;
   icon?: ReactNode;
+  /** It needs a flow in view, and there is none. */
+  off?: boolean;
   run: () => void;
 }
 
@@ -37,9 +40,10 @@ export function Palette({ mode, onClose, commands, space, flow = null }: {
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onCloseAutoFocus={(e) => e.preventDefault()}
-          className="fixed left-1/2 top-[12vh] z-modal flex max-h-[70vh] max-lg:top-[calc(env(safe-area-inset-top)+0.5rem)] max-lg:max-h-[calc(var(--visible-height,100dvh)-env(safe-area-inset-top)-1rem)] w-[calc(100vw-1rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-md border border-border-strong bg-card shadow-2xl outline-none"
+          className="fixed left-1/2 top-[12vh] z-modal flex max-h-[70vh] phone:top-[calc(env(safe-area-inset-top)+0.5rem)] phone:max-h-[calc(var(--visible-height,100dvh)-env(safe-area-inset-top)-1rem)] w-[calc(100vw-1rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-md border border-border-strong bg-card shadow-2xl outline-none"
         >
           <DialogPrimitive.Title className="sr-only">{mode === "files" ? "Open a file" : "Find anything"}</DialogPrimitive.Title>
+          <Layer />
           {mode && <Search mode={mode} commands={commands} space={space} flow={flow} onClose={onClose} />}
         </DialogPrimitive.Content>
       </DialogPortal>
@@ -76,7 +80,7 @@ function Search({ mode, commands, space, flow, onClose }: {
         id: session.id, name: session.title, hint: fileName(session.space),
         icon: <StateIcon state={session.state} terminal={session.kind === "terminal"} />, run: () => showSession(session),
       })),
-      ...commands,
+      ...commands.filter((command) => !command.off),
       ...(workflows ?? []).filter((w) => !w.error).map(({ name, description }): Command => ({
         id: `workflow ${name}`, name: `Run ${name}`, hint: description, icon: <Workflow />,
         run: () => void openWorkflow(space!, name),
@@ -128,7 +132,7 @@ function Search({ mode, commands, space, flow, onClose }: {
   };
   return (
     <>
-      <input
+      <div className="flex shrink-0 items-center border-b border-border pointer-coarse:pr-1"><input
         autoFocus
         role="combobox"
         aria-expanded
@@ -146,8 +150,10 @@ function Search({ mode, commands, space, flow, onClose }: {
           if (e.key === "Enter") { e.preventDefault(); run(found[picked]); }
         }}
         placeholder={mode === "files" ? "Open a file" : "Find a flow, a file, a workflow or a command"}
-        className="h-12 shrink-0 border-b border-border bg-transparent px-4 text-sm outline-none pointer-coarse:text-base"
+        className="h-12 min-w-0 flex-1 bg-transparent px-4 text-sm outline-none pointer-coarse:text-base"
       />
+        <IconButton label="Close" onClick={onClose} className="hidden phone:inline-flex"><X /></IconButton>
+      </div>
       <div id="palette-list" role="listbox" aria-label="Results" className="min-h-0 overflow-y-auto p-1.5">
         {found.map((command, index) => (
           <button key={command.id} id={`palette-${index}`} type="button" role="option" aria-selected={index === picked} tabIndex={-1}

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from threading import Thread
 
 import pytest
 from acp.schema import ToolCallProgress, ToolCallStart
@@ -468,6 +469,31 @@ def test_stopping_holds_the_queue_until_the_person_says(serve, project):
     assert not wait(client, chat)["detail"]["paused"]
 
 
+def test_a_message_written_after_a_stop_is_sent(serve, project):
+    # The agent does not listen to the stop, so it takes a while.
+    client = serve(turns=[{"chunks": ["never"], "delay_before": 30}],
+                   reload="resume", resumed_turns=[{"chunks": ["second"]}])
+    chat = new_chat(client, project, "one")
+    wait(client, chat, ("working",))
+    url = f"/work/chats/{chat}"
+    client.post(f"{url}/messages", json={"text": "waits"})
+    stop = Thread(target=client.post, args=(f"{url}/stop",))
+    stop.start()
+    deadline = time.monotonic() + 4
+    while not chat_view(client, chat)["detail"]["stopping"]:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    client.post(f"{url}/messages", json={"text": "do this instead"})
+    stop.join()
+    deadline = time.monotonic() + 20
+    while not said(view := wait(client, chat)):
+        assert time.monotonic() < deadline, view
+    assert [i["text"] for i in view["items"] if i["kind"] == "user"] == ["one", "do this instead"]
+    detail = view["detail"]
+    assert [m["text"] for m in detail["queue"]] == ["waits"]
+    assert detail["paused"] and not detail["stopping"]
+
+
 def test_a_message_can_go_before_the_others_and_end_the_turn(serve, project):
     client = serve(modes=MODES, turns=[
         {"ask_permission": {"summary": "Do it", "kind": "execute", "options": ALLOW}},
@@ -561,6 +587,23 @@ def test_a_chat_continues_after_the_server_restarts(serve, project):
     again.post(f"/work/chats/{chat}/messages", json={"text": "two"})
     time.sleep(0.2)
     assert said(wait(again, chat)) == ["before", "after"]
+
+
+def test_a_turn_that_atelier_cut_off_is_not_one_that_the_person_stopped(serve, project):
+    client = serve(turns=[{"chunks": ["never"], "delay_before": 30}])
+    cut, stopped = new_chat(client, project, "one"), new_chat(client, project, "two")
+    for chat in (cut, stopped):
+        wait(client, chat, ("working",))
+    client.post(f"/work/chats/{stopped}/stop")
+    client.portal.call(client.app.state.workspace.stop)
+
+    again = serve()
+    view = chat_view(again, cut)
+    assert view["detail"]["state"] == "failed"
+    assert [i["kind"] for i in view["items"]] == ["user", "notice", "turn_end"]
+    assert "Atelier was closed" in view["items"][1]["text"]
+    view = chat_view(again, stopped)
+    assert (view["detail"]["state"], view["items"][-1]["reason"]) == ("idle", "cancelled")
 
 
 def test_another_agent_is_told_what_was_said(serve, project, tmp_path):

@@ -54,9 +54,9 @@ export function Follow({ children, header, footer, reset }: {
         }}
         className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
       >
-        <div ref={content} className="mx-auto w-full max-w-3xl px-4 py-6 max-lg:py-4"><Hold.Provider value={letGo}>{children}</Hold.Provider></div>
+        <div ref={content} className="mx-auto w-full max-w-3xl px-4 py-6 phone:py-4"><Hold.Provider value={letGo}>{children}</Hold.Provider></div>
       </div>
-      <div className="relative mx-auto w-full max-w-3xl shrink-0 px-4 pb-4 max-lg:px-2 max-lg:pb-[calc(0.5rem+var(--safe-bottom))]">
+      <div className="relative mx-auto flex min-h-0 w-full max-w-3xl flex-col px-4 pb-4 phone:px-2 phone:pb-[calc(0.5rem+var(--safe-bottom))]">
         {away && (
           <button type="button" onClick={() => { stick.current = true; toEnd(); }}
             className="absolute -top-10 left-1/2 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-label shadow-lg hover:bg-muted">

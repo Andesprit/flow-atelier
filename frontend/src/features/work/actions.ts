@@ -29,7 +29,7 @@ interface Prefs {
   level: Level;
   /** The model and other options last chosen for each agent. */
   picked: Record<string, Record<string, string>>;
-  /** A new flow works in a worktree of its own. */
+  /** A new flow works in a worktree of its own, unless its draft says otherwise. */
   apart: boolean;
   /** Show diffs with the old and new text side by side. */
   sideBySide: boolean;
@@ -51,6 +51,8 @@ export interface Draft {
   about?: Named[];
   /** A workflow's inputs beside the message. */
   inputs?: Record<string, string>;
+  /** Whether a new flow gets a worktree of its own, when it is not as usual. */
+  apart?: boolean;
 }
 const NOTHING: Draft = { text: "", images: [] };
 
@@ -422,13 +424,11 @@ function forget(session: Session) {
 /** The chat that a comment or an error should go to. */
 export function chatFor(space: string): Session | undefined {
   const { sessions } = useWork.getState();
-  const desk = useLayout.getState().desks[space] ?? EMPTY;
-  const tab = desk.tabs.find((t) => t.id === desk.active);
-  const shown = tab ? panes(tab.root).flatMap((p) => (p.view.kind === "chat" ? [p.view.ref] : [])) : [];
   const chats = sessions
     .filter((s) => s.kind === "agent" && s.space === space && !s.archived && !workflowOf(s.harness))
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-  return chats.find((s) => shown.includes(s.id)) ?? chats[0];
+  const last = useLayout.getState().desks[space]?.chat;
+  return chats.find((s) => s.id === last) ?? chats[0];
 }
 
 /** Add text to the message being written to an agent, and show that chat. A `new` one opens beside the pane in focus. */

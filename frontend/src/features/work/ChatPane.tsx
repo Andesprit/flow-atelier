@@ -133,7 +133,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
       {detail.state === "working" && (
         <p role="status" className="mt-3 flex items-center gap-2 text-body text-muted-foreground">
           <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />
-          {detail.connecting ? `Starting ${detail.harness}…` : <Clock since={turn[0]?.at} label="Working" />}
+          {detail.stopping ? "Stopping…" : detail.connecting ? `Starting ${detail.harness}…` : <Clock since={turn[0]?.at} label="Working" />}
         </p>
       )}
     </Follow>

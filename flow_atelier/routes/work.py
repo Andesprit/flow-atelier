@@ -307,9 +307,11 @@ async def remove_worktree(work: Work, space: str, path: str, force: bool = False
 @router.get("/branches")
 async def list_branches(space: str, work: Work, repo: str = "") -> dict[str, Any]:
     root = await work.spaces.repo(space, repo)
-    here, remote, base = await asyncio.gather(
-        git.branches(root), git.remote_branches(root), git.base_branch(root))
-    return {"branches": here, "remote": remote, "base": base}
+    here, remote, base, trees = await asyncio.gather(
+        git.branches(root), git.remote_branches(root), git.base_branch(root), git.worktrees(root))
+    # Git has a branch open in one folder only.
+    return {"branches": here, "remote": remote, "base": base, "trees": [
+        tree for tree in trees if tree["branch"] and not Path(tree["path"]).samefile(root)]}
 
 
 # --- Files -----------------------------------------------------------------------

@@ -132,7 +132,7 @@ export default function Dashboard() {
 
   const handleResume = (flowId: string, conduitName?: string) => {
     resume(flowId, conduitName);
-    toast.success("Resuming flow");
+    toast.success("Resuming the run");
   };
 
   return (

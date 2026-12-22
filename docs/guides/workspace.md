@@ -16,7 +16,8 @@ at the top adds others, clones a repository or starts a new project. Under each
 folder are its flows and terminals, with a mark for the ones that need you.
 
 A new flow can work in the folder itself or in a new worktree: a second copy of
-the files on its own branch, so two agents do not get in each other's way.
+the files on its own branch, so two agents do not get in each other's way. You
+choose this for each flow, and **Settings** can make the worktree the usual way.
 Worktrees are made under `~/.atelier/worktrees`. Removing one keeps its branch,
 unless the branch has no commits of its own. A worktree with changes that are
 not committed is not removed. The flow stays, and brings its worktree back when
@@ -133,7 +134,12 @@ yet.
 ## Panes and keys
 
 Every tab can be split to the right or down, with a different thing in each
-pane. Press `Mod+/` for all the keys, and click the keys of a command to choose
+pane. A right click on a tab closes the others. A folder keeps twelve tabs: the
+flow you have not looked at for the longest makes room, and stays in the list.
+Files and terminals keep their tabs. A dot marks a file with changes that are
+not saved. This browser keeps them until you come back.
+
+Press `Mod+/` for all the keys, and click the keys of a command to choose
 your own. The most useful ones:
 
 | Keys on a Mac | Elsewhere | |

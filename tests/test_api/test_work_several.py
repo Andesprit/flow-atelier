@@ -131,6 +131,6 @@ def test_a_restart_ends_what_the_agents_were_doing(serve, project):
     client.__exit__(None, None, None)
     client = serve(turns=[])
     states = {c["id"]: c["state"] for c in children(client, parent)}
-    assert states == {first["id"]: "idle", second["id"]: "idle"}
+    assert states == {first["id"]: "failed", second["id"]: "idle"}
     assert not session(client, first["id"]).trial
     assert session(client, parent).unseen

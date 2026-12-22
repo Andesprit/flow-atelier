@@ -88,7 +88,7 @@ export function PointedAt({ what, site, space, onDone, onClose }: {
         }}
         className="block w-full resize-none rounded-sm border border-border-strong bg-background px-2.5 py-1.5 text-sm outline-none focus-visible:border-primary pointer-coarse:text-base" />
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-        <span className="min-w-0 flex-1 basis-24 truncate max-lg:basis-full text-label text-muted-foreground">{flow ? `To “${flow}”` : "To a new flow"}</span>
+        <span className="min-w-0 flex-1 basis-24 truncate phone:basis-full text-label text-muted-foreground">{flow ? `To “${flow}”` : "To a new flow"}</span>
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void give(false)}><TextCursorInput className="size-3.5" /> Add to the message</Button>
         <Button type="button" size="sm" disabled={busy || !said.trim()} onClick={() => void give(true)}><SendHorizontal className="size-3.5" /> Send</Button>
       </div>

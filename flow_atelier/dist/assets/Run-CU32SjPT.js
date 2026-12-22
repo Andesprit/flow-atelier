@@ -1,1 +1,0 @@
-import{Gt as e,Xt as t,Yt as n}from"./index-UGCfAdXG.js";import{n as r,t as i}from"./RunDetails-CHxXROxE.js";var a=e();function o(){let{flowId:e=``}=n(),[r,o]=t();return a.jsx(i,{flowId:e,asked:r.get(`task`)??void 0,onTask:e=>o({task:e},{replace:!0})})}export{o as default,r as defaultTask};

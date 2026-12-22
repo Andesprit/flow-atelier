@@ -19,10 +19,10 @@ folder are its flows and terminals, with a mark for the ones that need you.
 A new flow can work in the folder itself or in a new worktree: a second copy of
 the files on its own branch, so two agents do not get in each other's way. You
 choose this for each flow, and **Settings** can make the worktree the usual way.
-Worktrees are made under `~/.atelier/worktrees`, with the project's workflows. Removing one keeps its branch,
-unless the branch has no commits of its own. A worktree with changes that are
-not committed is not removed. The flow stays, and brings its worktree back when
-you open it again.
+Worktrees are made under `~/.atelier/worktrees`, with the project's workflows.
+Removing one keeps its branch, unless the branch has no commits of its own. A
+worktree with changes that are not committed is not removed. The flow stays, and
+brings its worktree back when you open it again.
 
 **New flow without a project** is for a question that belongs to no folder.
 These flows share one folder of their own.
@@ -42,8 +42,9 @@ show, in VS Code, Cursor, Zed or another program on the server's computer.
 Write a message and press Enter. `@` adds a file or names another flow, `#`
 names an issue or a pull request, and `/` lists the agent's own commands and the
 folder's workflows. An agent that gets the name of a flow can read it. Files up
-to 50 MB each can be pasted, dropped or chosen with the paper clip. The up arrow
-brings back the last message you sent. Under the message, choose who answers,
+to 50 MB each can be pasted, dropped or chosen with the paper clip. This browser
+keeps a message you have not sent, with its pictures. The up arrow brings back
+the last message you sent. Under the message, choose who answers,
 its model, and what it may do:
 
 | Level | What the agent may do |
@@ -132,9 +133,10 @@ of a flow starts this.
 
 **Move to another folder** in the menu of a flow takes it to a new worktree, or
 to another copy of the same project, with the changes that are not committed.
-The folder it leaves stays as it is. **Open in its own window** puts one flow in
-a small window beside your other programs. **Find anything** (`⌘K`) does all of
-this to the flow in view, and renames it.
+The folder it leaves stays as it is. The menu of a flow or subflow in a worktree
+can also bring its work to the folder of the project. **Open in its own window**
+puts one flow in a small window beside your other programs. **Find anything**
+(`⌘K`) does all of this to the flow in view, and renames it.
 
 **Earlier conversations** in the menu of a folder lists what you did with Claude
 Code, Codex and others in a terminal. Close it there before you go on with it
@@ -187,9 +189,9 @@ of branches: go to another one, start a new one, or look for new commits on the
 server. **Pull** brings those in when nothing has to be merged. A folder does
 not change its branch while an agent works in it. A comment on a line of a diff
 goes in your next message to the agent. You stay in the review until you have
-said all, and a button above it goes to the message. Discarded changes can be brought back
-from the notice that follows. Tick **Viewed** on a file to fold it. It opens
-again when it changes.
+said all, and a button above it goes to the message. Discarded changes can be
+brought back from the notice that follows. Tick **Viewed** on a file to fold it.
+It opens again when it changes.
 
 Hold `⌘` or `Ctrl` and click a name in a file or a diff to go to where it is
 defined, or press `F12`. On the definition itself it lists where the name is
@@ -227,8 +229,8 @@ the web.
 A workflow answers in a flow, as an agent does. Choose it where you choose the
 agent, or type `/` and its name. Your message fills in its main input, and the
 other inputs are fields above it. **Options** shows and hides those with a usual
-value. Before the first run, the page lists what the workflow may do. A workflow that changes after you read that does not run until
-you read it again.
+value. Before the first run, the page lists what the workflow may do. A workflow
+that changes after you read that does not run until you read it again.
 
 The flow shows each step as it happens: what a command prints, what an agent
 does, and the steps of a workflow inside a workflow. Questions and approvals
@@ -244,7 +246,8 @@ conversation runs it or opens its file. You can also ask any agent for a new
 workflow, or to change one, in your own words.
 
 After a failure, **Continue** keeps the steps that are done, and **Fix with an
-agent** hands the flow to an agent.
+agent** hands the flow to an agent. A no at an approval stops the workflow there
+and is not a failure. To go on after all, run it again.
 
 A run started from a terminal or a schedule is in the sidebar too, and reads the
 same way. It can be stopped or answered only where it was started. When it is

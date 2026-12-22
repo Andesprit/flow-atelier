@@ -276,6 +276,7 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
     return false;
   });
   const lastRun = items.filter((item) => item.kind === "run").pop()?.id;
+  const asked = items.filter((item): item is UserItem => item.kind === "user").pop();
   const lastNotice = items.filter((item) => item.kind === "notice").pop()?.id;
   const failed = useMemo(() => unheard(items), [items]);
   // The messages after which someone else answers.
@@ -337,7 +338,8 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
                     onClick={() => void act(api.rewind(session, item.id)).then(filesChanged)}>Undo</button>
                 )}
                 {item.resets !== undefined && !working && !shown.slice(index).some((later) => later.kind === "item" && later.item.kind === "user") && <GoOn chat={session} resets={item.resets} />}
-                {!working && item.id === lastNotice && <Retry notice={item} message={failed} chat={session} space={space} />}
+                {!working && item.id === lastNotice && <Retry notice={item} message={failed} chat={session} space={space}
+                  stopped={item.tone === "error" && !workflowOf(asked?.to) && !shown.slice(index).some((later) => later.kind === "item" && later.item.kind === "user")} />}
               </p>
             );
           case "turn_end":

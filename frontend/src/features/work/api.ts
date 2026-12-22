@@ -138,6 +138,9 @@ export const api = {
     get<{ before: string; after: string; files: ChangedFile[] }>("/work/commit", { space, repo, id }),
   switchBranch: (space: string, repo: string, branch: string, create: boolean) =>
     send<void>("POST", "/work/switch", { space, repo, branch, create }),
+  /** Put a repository that is only on this computer on GitHub. */
+  publish: (space: string, repo: string, name: string, isPrivate: boolean) =>
+    send<{ url: string }>("POST", "/work/publish", { space, repo, name, private: isPrivate }),
   fetch: (space: string, repo: string) => send<void>("POST", "/work/fetch", { space, repo }),
   pull: (space: string, repo: string) => send<void>("POST", "/work/pull", { space, repo }),
   push: (space: string, repo: string) =>

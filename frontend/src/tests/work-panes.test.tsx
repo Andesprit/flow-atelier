@@ -56,6 +56,7 @@ vi.mock("@/features/work/api", () => {
     api: new Proxy({}, {
       get: (_, name: string) => (...args: unknown[]) => {
         calls.list.push([name, ...args]);
+        if (name === "push") return Promise.reject(new Error("This repository has no remote to push to"));
         return Promise.resolve(answers[name] ?? {});
       },
     }),
@@ -591,6 +592,15 @@ describe("branches and commits", () => {
     expect(called("writeCommitMessage")).toEqual([["writeCommitMessage", "/demo", ".", ["old.py", "new.py"], "codex", []]]);
     expect(screen.queryByRole("button", { name: "Let the agent write the message" })).toBeNull();
     expect(called("commit")).toEqual([]);
+  });
+
+  it("puts a repository that is only here on GitHub, for nobody else to see", async () => {
+    render(<ChangesPanel space="/demo" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "team/shop " } });
+    fireEvent.click(screen.getByRole("button", { name: "Publish, private" }));
+    await waitFor(() => expect(called("publish")).toEqual([["publish", "/demo", ".", "team/shop", true]]));
+    await waitFor(() => expect(screen.queryByLabelText("Name")).toBeNull());
   });
 
   it("moves to another branch, or to a new one", async () => {

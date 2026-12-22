@@ -495,6 +495,18 @@ async def push(body: Repo, work: Work) -> dict[str, str]:
     return {"branch": await git.push(await work.spaces.repo(body.space, body.repo))}
 
 
+class Publish(Repo):
+    name: str = Field(max_length=200)
+    private: bool = True
+
+
+@router.post("/publish")
+async def publish(body: Publish, work: Work) -> dict[str, str]:
+    """Put a repository that is only on this computer on GitHub."""
+    root = await work.spaces.repo(body.space, body.repo)
+    return {"url": await git.publish(root, body.name.strip(), body.private)}
+
+
 @router.post("/fetch", status_code=204)
 async def fetch(body: Repo, work: Work) -> Response:
     """Learn what is new on the server, without changing any file."""

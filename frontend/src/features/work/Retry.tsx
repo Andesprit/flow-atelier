@@ -1,7 +1,8 @@
-import { LogIn, RotateCw } from "lucide-react";
+import { LogIn, Play, RotateCw } from "lucide-react";
 import { toast } from "sonner";
 import { act, know, open, setDraft, type Draft } from "./actions";
 import { api } from "./api";
+import { CONTINUE } from "./Later";
 import { whole } from "./store";
 import type { Item, NoticeItem, UserItem } from "./types";
 
@@ -35,9 +36,11 @@ async function signIn(space: string, chat: string, way: string) {
   open(space, { kind: "terminal", ref: done.terminal.id }, "row");
 }
 
-/** What the person can do about a message that failed: sign in to the agent, and send it again. */
-export function Retry({ notice, message, chat, space }: {
+/** What the person can do about a message that failed: sign in to the agent, and send it again or go on. */
+export function Retry({ notice, message, chat, space, stopped }: {
   notice: NoticeItem; message?: UserItem; chat: string; space: string;
+  /** The turn ended before the agent was ready. */
+  stopped: boolean;
 }) {
   return (
     <span className="block">
@@ -49,6 +52,11 @@ export function Retry({ notice, message, chat, space }: {
       {message && (
         <button type="button" className={link} onClick={() => void sendAgain(chat, message)}>
           <RotateCw className="size-3.5" /> Send the message again
+        </button>
+      )}
+      {!message && stopped && notice.resets === undefined && (
+        <button type="button" className={link} onClick={() => void act(api.sendMessage(chat, { text: CONTINUE }))}>
+          <Play className="size-3.5" /> Continue
         </button>
       )}
     </span>

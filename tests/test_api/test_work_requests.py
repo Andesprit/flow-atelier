@@ -240,3 +240,14 @@ def test_open_issues_and_pull_requests_can_be_named(serve, project, monkeypatch)
     assert [i["number"] for i in ask().json()] == [4]
     lists["pr"] = None
     assert ask().status_code == 422
+
+
+def test_a_repository_that_is_only_here_goes_to_github(serve, project, github):
+    client = serve()
+    body = {"space": str(project), "name": "team/shop"}
+    assert client.post("/work/publish", json=body).status_code == 200
+    assert client.post("/work/publish", json={**body, "private": False}).status_code == 200
+    assert [args[2:4] for args in github.asked if args[0] == "repo"] == [
+        ("team/shop", "--private"), ("team/shop", "--public")]
+    for name in ("--public", "a b", "a/b/c", ""):
+        assert client.post("/work/publish", json={**body, "name": name}).status_code == 422

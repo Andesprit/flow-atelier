@@ -68,9 +68,11 @@ describe("a message that failed", () => {
     await waitFor(() => expect(useDrafts.getState().drafts.a?.text).toBe("Hello"));
   });
 
-  it("is not offered again once the agent did something, or works", () => {
+  it("can only go on once the agent did something, and not while it works", async () => {
     show([said, { id: "x", kind: "assistant", at: 2, text: "I changed a file" }, notice, end]);
     expect(screen.queryByRole("button", { name: "Send the message again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(called("sendMessage")).toEqual([["a", { text: "Continue where you stopped." }]]));
     cleanup();
     show([said, notice, end], "working");
     expect(screen.queryByRole("button", { name: "Send the message again" })).toBeNull();

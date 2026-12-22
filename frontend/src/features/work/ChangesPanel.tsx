@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, GitBranch, GitPullRequest, Sparkles, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import { act, agentToUse, clearSent, discard, namesOf, open, setDraft, tellAgent, useDraft, usePrefs } from "./actions";
-import { api } from "./api";
+import { api, reason } from "./api";
 import { BranchMenu, History } from "./Branches";
 import { SCOPES, useChanges } from "./ChangesPane";
 import { filesChanged } from "./data";
@@ -108,6 +108,7 @@ export function ChangesPanel({ space }: { space: string }) {
   );
 }
 
+const NO_REMOTE = "no remote to push to";
 const sync = "inline-flex shrink-0 items-center rounded-sm px-1.5 py-1 text-primary hover:bg-muted disabled:opacity-40 pointer-coarse:min-h-11";
 
 function Commit({ space, changes, files, writes }: {
@@ -121,6 +122,7 @@ function Commit({ space, changes, files, writes }: {
   const message = draft.text;
   const [busy, setBusy] = useState("");
   const [asking, setAsking] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const { request, read: readRequest } = useRequest(space, repo, !!branch?.upstream);
 
   async function commit(push: boolean) {
@@ -130,7 +132,8 @@ function Commit({ space, changes, files, writes }: {
     if (!done) return;
     clearSent(id, draft);
     filesChanged();
-    if (done.pushError) toast.error(`Committed, but not pushed. ${done.pushError}`);
+    if (done.pushError?.includes(NO_REMOTE)) setPublishing(true);
+    else if (done.pushError) toast.error(`Committed, but not pushed. ${done.pushError}`);
     else toast.success(push ? `Committed and pushed to ${done.pushed}` : `Committed ${done.commit.slice(0, 7)}`);
     if (push) readRequest();
   }
@@ -151,7 +154,10 @@ function Commit({ space, changes, files, writes }: {
   }
   async function push() {
     setBusy("push");
-    const done = await act(api.push(space, repo));
+    const done = await act(api.push(space, repo).catch((error) => {
+      if (!reason(error).includes(NO_REMOTE)) throw error;
+      setPublishing(true);
+    }));
     setBusy("");
     if (done) { toast.success(`Pushed ${done.branch}`); filesChanged(); readRequest(); }
   }
@@ -203,8 +209,47 @@ function Commit({ space, changes, files, writes }: {
           <GitPullRequest className="size-3.5" /> Open a pull request
         </button>
       )}
+      {publishing && <Publish space={space} repo={repo} onClose={() => { setPublishing(false); filesChanged(); }} />}
       <NewPullRequest space={space} repo={repo} opened={asking} branch={branch?.name ?? ""} onClose={() => { setAsking(false); readRequest(); }} />
     </div>
+  );
+}
+
+/** Make a place on GitHub for a repository that is only on this computer. */
+function Publish({ space, repo, onClose }: { space: string; repo: string; onClose: () => void }) {
+  const [name, setName] = useState(fileName(repo || space));
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const go = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    const done = await act(api.publish(space, repo, name.trim(), !open));
+    setBusy(false);
+    if (!done) return;
+    toast.success(`${name.trim()} is on GitHub`, done.url ? { action: { label: "View", onClick: () => window.open(done.url, "_blank", "noopener") } } : undefined);
+    onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Put it on GitHub</DialogTitle>
+          <DialogDescription>This repository is only on this computer. It gets a place on GitHub, with this branch, by the GitHub command line tool.</DialogDescription>
+        </DialogHeader>
+        <form className="grid gap-4" onSubmit={(e) => void go(e)}>
+          <label className="grid gap-1.5 text-body">Name
+            <Input value={name} onChange={(e) => setName(e.target.value)} required spellCheck={false} placeholder="shop, or team/shop" />
+          </label>
+          <label className="flex items-center gap-2 text-body pointer-coarse:min-h-11">
+            <input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} className="accent-primary" /> Everyone on the internet can see it
+          </label>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={busy || !name.trim()}>{busy ? "Publishing…" : open ? "Publish for everyone" : "Publish, private"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

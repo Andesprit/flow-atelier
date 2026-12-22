@@ -308,6 +308,15 @@ async def push(root: Path) -> str:
     return name
 
 
+async def publish(root: Path, name: str, private: bool) -> str:
+    """Make a repository on GitHub for this one, push the branch, and return its address."""
+    if not re.fullmatch(r"([\w.-]+/)?[\w.-]+", name) or name.startswith("-"):
+        raise WorkspaceError("Write a name for the repository, such as shop or team/shop")
+    out = await run(root, "repo", "create", name, "--private" if private else "--public",
+                    "--source", ".", "--push", program="gh", timeout=600)
+    return next((word for word in out.split() if word.startswith("https://")), "")
+
+
 async def fetch(root: Path) -> None:
     """Learn what is new on the server, without changing any file."""
     await run(root, "fetch", "--prune", timeout=600)

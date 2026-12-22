@@ -247,7 +247,7 @@ function Plans() {
   );
 }
 
-const CONTINUE = "Continue where you stopped.";
+export const CONTINUE = "Continue where you stopped.";
 
 /** What to do when an agent's subscription is used up: go on by itself once it can. */
 export function GoOn({ chat, resets }: { chat: string; resets: number | null }) {

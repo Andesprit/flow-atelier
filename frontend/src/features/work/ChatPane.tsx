@@ -101,7 +101,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
       )}
       <Queue chat={detail} />
       <PlannedHere chat={detail} />
-      <Composer chat={detail} fresh={fresh} focused={focused && !waits} />
+      <Composer chat={detail} fresh={fresh} focused={focused && !waits} visible={visible} />
     </>
   );
 
@@ -126,7 +126,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
   return (
     <Follow footer={composer} reset={said} header={<>
       {detail.parent ? <Parent id={detail.parent} space={space} /> : <Snoozed session={detail} />}
-      <FindBar flow={detail.id} />
+      <FindBar flow={detail.id} visible={visible} />
     </>}>
       <div ref={talk} data-flow={detail.id}><Transcript items={items} earlier={earlier} before={before} session={detail.id} parent={detail.parent ?? undefined} space={space} working={working} pinned={plan?.id} /></div>
       <Quote area={talk} session={detail.id} />

@@ -96,7 +96,7 @@ class Workflows:
         done = status == "completed"
         no = thread.refused() if status == "stopped" else ""
         return {"status": status,
-                "text": "" if done else f"You said no at “{no}”." if no else thread.failure(),
+                "text": "" if done else f"The answer at “{no}” was no." if no else thread.failure(),
                 "results": thread.results() if done else []}
 
     async def told(self, flow_id: str) -> tuple[Item, Item]:
@@ -183,6 +183,8 @@ class RunSessions:
         # Runs that answer a chat, listed as that chat.
         self.claimed: set[str] = set()
         self._followed: dict[str, _Followed] = {}
+        # Whether a failed run failed, or a person said no, by its id and when it ended.
+        self._ends: dict[tuple[str, str | None], str] = {}
         self.look = asyncio.Event()
 
     def load(self) -> None:
@@ -225,10 +227,11 @@ class RunSessions:
             self.hub.spaces.known(),
         )
         views = {}
-        for flow in found:
-            if (flow.project not in known or flow.flow_id in self.claimed
-                    or self.marks.get(flow.flow_id, {}).get("hidden")):
-                continue
+        shown = [flow for flow in found if flow.project in known
+                 and flow.flow_id not in self.claimed
+                 and not self.marks.get(flow.flow_id, {}).get("hidden")]
+        await asyncio.to_thread(self._read_ends, shown)
+        for flow in shown:
             view = self._view(flow)
             views[view["id"]] = view
         for id in self.views.keys() - views.keys():
@@ -244,7 +247,20 @@ class RunSessions:
                 if time.time() - self.marks[flow_id].get("at", 0) > LISTED_DAYS * 86_400:
                     del self.marks[flow_id]
 
+    def _read_ends(self, flows: list[PriorFlow]) -> None:
+        """See which of the failed runs only stopped at a person's no."""
+        for flow in flows:
+            key = (flow.flow_id, flow.finished_at)
+            if flow.status == "failed" and key not in self._ends:
+                try:
+                    thread = RunThread(self.atelier, flow.flow_id)
+                    thread.items()
+                    self._ends[key] = thread.status
+                except (OSError, ValueError, LookupError, RunRecordError):
+                    self._ends[key] = flow.status
+
     def _view(self, flow: PriorFlow) -> dict[str, Any]:
+        status = self._ends.get((flow.flow_id, flow.finished_at), flow.status)
         mark = self.marks.get(flow.flow_id, {})
         begun, ended = _at(flow.started_at), _at(flow.finished_at)
         if flow.status == "running":
@@ -252,11 +268,11 @@ class RunSessions:
         elif mark.get("seen") or (ended or begun or 0) < self.since:
             state = "idle"
         else:
-            state = OVER.get(flow.status, "idle")
+            state = OVER.get(status, "idle")
         return {
             "id": RUN + flow.flow_id, "kind": "run", "space": flow.project, "state": state,
             "title": mark.get("title") or flow.conduit_name, "workflow": flow.conduit_name,
-            "created_at": begun, "updated_at": ended or begun, "status": flow.status,
+            "created_at": begun, "updated_at": ended or begun, "status": status,
             "archived": mark.get("archived", False), "pinned": mark.get("pinned", False),
             "line": question(self.runs, flow.flow_id),
         }

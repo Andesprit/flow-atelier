@@ -88,11 +88,12 @@ function nextItem(box: HTMLTextAreaElement): boolean {
   return document.execCommand("delete");
 }
 
-export function Composer({ chat, fresh, focused }: {
+export function Composer({ chat, fresh, focused, visible }: {
   chat: ChatDetail;
   /** Nothing was sent yet, so where to work can still change. */
   fresh: boolean;
   focused: boolean;
+  visible: boolean;
 }) {
   const draft = useDraft(chat.id);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -177,7 +178,7 @@ export function Composer({ chat, fresh, focused }: {
     return [...named, ...found].sort((a, b) => (mention.query ? b.points - a.points : 0)).map(({ choice }) => choice);
   }, [mention?.kind, mention?.query, chat.commands, chat.id, files, issues, workflows, workflow, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const listed = choices.length > 0 && closed !== draft.text;
-  useLayer(listed, () => setClosed(draft.text));
+  useLayer(listed && visible, () => setClosed(draft.text));
   useEffect(() => setPicked(0), [mention?.query]);
 
   function choose(index: number) {

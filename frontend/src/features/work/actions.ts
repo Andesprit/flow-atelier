@@ -84,35 +84,47 @@ export const useDrafts = create<{ drafts: Record<string, Draft> }>()(
 );
 share(useDrafts);
 
-/** Their pictures, in the browser's larger store: a phone throws away a page that is not in view. */
-async function keepPictures() {
-  const db = await new Promise<IDBDatabase>((done, fail) => {
+let pictures: Promise<IDBDatabase> | undefined;
+/** Use the browser's larger store. A phone closes it for a page that is not in view. */
+async function withPictures(use: (store: IDBObjectStore) => void) {
+  pictures ??= new Promise<IDBDatabase>((done, fail) => {
     const asked = indexedDB.open("atelier.work", 1);
     asked.onupgradeneeded = () => asked.result.createObjectStore("pictures");
     asked.onsuccess = () => done(asked.result);
     asked.onerror = () => fail(asked.error);
   });
-  const store = () => db.transaction("pictures", "readwrite").objectStore("pictures");
-  const read = store().openCursor();
-  read.onsuccess = () => {
-    const at = read.result;
-    if (!at) return;
-    const id = String(at.key);
-    const draft = useDrafts.getState().drafts[id];
-    if (!draft) at.delete();
-    else if (!draft.images.length) useDrafts.setState((s) => ({ drafts: { ...s.drafts, [id]: { ...draft, images: at.value as Draft["images"] } } }));
-    at.continue();
-  };
+  use((await pictures).transaction("pictures", "readwrite").objectStore("pictures"));
+}
+/** The pictures are a help only: without them everything else goes on, such as in a private window. */
+const keepPictures = (use: (store: IDBObjectStore) => void) => withPictures(use).catch(() => {
+  pictures = undefined;
+  return withPictures(use);
+}).catch(() => { pictures = undefined; });
+
+/** Their pictures: a phone throws away a page that is not in view. */
+function rememberPictures() {
+  void keepPictures((store) => {
+    const read = store.openCursor();
+    read.onsuccess = () => {
+      const at = read.result;
+      if (!at) return;
+      const id = String(at.key);
+      const draft = useDrafts.getState().drafts[id];
+      if (!draft) at.delete();
+      else if (!draft.images.length) useDrafts.setState((s) => ({ drafts: { ...s.drafts, [id]: { ...draft, images: at.value as Draft["images"] } } }));
+      at.continue();
+    };
+  });
   useDrafts.subscribe(({ drafts }, { drafts: was }) => {
     if (drafts === was) return;
     for (const id of new Set([...Object.keys(was), ...Object.keys(drafts)])) {
       const { images } = drafts[id] ?? NOTHING;
       const before = was[id]?.images ?? NOTHING.images;
-      if (images !== before && (images.length || before.length)) images.length ? store().put(images, id) : store().delete(id);
+      if (images !== before && (images.length || before.length)) void keepPictures((store) => { images.length ? store.put(images, id) : store.delete(id); });
     }
   });
 }
-if ("indexedDB" in window) keepPictures().catch(() => {});  // Such as in a private window.
+if ("indexedDB" in window) rememberPictures();
 
 export const useDraft = (id: string): Draft => useDrafts((s) => s.drafts[id]) ?? NOTHING;
 

@@ -31,9 +31,11 @@ window.addEventListener("popstate", (event) => {
   const ours = stepped;
   stepped = false;
   if (marked()) {
+    // What was opened over something that is still open is gone now. The router has to know.
+    if (layers.length) return void (stepped = true);
     event.stopImmediatePropagation();
     // The step of something that is closed already is no place to stay at.
-    if (!layers.length) window.history.back();
+    window.history.back();
     return;
   }
   if (leaving || (layers.length && ours)) event.stopImmediatePropagation();

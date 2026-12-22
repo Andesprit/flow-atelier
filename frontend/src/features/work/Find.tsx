@@ -89,12 +89,12 @@ export function stepMessage(flow: string, by: 1 | -1) {
 }
 
 /** Look through a flow's messages, also those that are not on the page yet. */
-export function FindBar({ flow }: { flow: string }) {
+export function FindBar({ flow, visible = true }: { flow: string; visible?: boolean }) {
   const opened = useFind((s) => s.flow === flow);
-  return opened ? <Bar flow={flow} /> : null;
+  return opened ? <Bar flow={flow} visible={visible} /> : null;
 }
 
-function Bar({ flow }: { flow: string }) {
+function Bar({ flow, visible }: { flow: string; visible: boolean }) {
   const [words, setWords] = useState("");
   const [hits, setHits] = useState<Hit[]>();
   const [picked, setPicked] = useState(0);
@@ -120,7 +120,7 @@ function Bar({ flow }: { flow: string }) {
     useFind.setState({ flow: null });
     if (!isTouch()) toFront();
   };
-  useLayer(true, close);
+  useLayer(visible, close);
   const show = (index: number) => {
     const hit = hits?.[index];
     if (!hit) return;

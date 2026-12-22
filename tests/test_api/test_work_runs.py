@@ -254,7 +254,7 @@ def test_a_no_at_an_approval_is_not_a_failure(serve, project, workflow):
     post(client, f"/mobile/runs/{flow}/inputs/{asked['id']}", answers={"ok": "no"})
     view = wait(client, chat, state=("idle",))
     assert (run_of(view)["status"], run_of(view)["text"]) == (
-        "stopped", "You said no at “approve”.")
+        "stopped", "The answer at “approve” was no.")
     thread = chat_view(client, f"run:{flow}")
     assert thread["detail"]["status"] == "stopped"
     assert [i["state"] for i in thread["items"] if i["kind"] == "step"] == [
@@ -352,6 +352,10 @@ def test_a_failed_and_a_waiting_run_ask_for_attention(serve, project, workflow):
     gate = outside(client, project, "gate")
     listed(client, lambda s: s.get(f"run:{gate}", {}).get("state") == "blocked")
     assert client.delete(f"/work/runs/{gate}").status_code == 422
+    asked = next(i for i in chat_view(client, f"run:{gate}")["items"] if i["kind"] == "request")
+    post(client, f"/mobile/runs/{gate}/inputs/{asked['id']}", answers={"ok": "no"})
+    listed(client, lambda s: s.get(f"run:{gate}", {}).get("status") == "stopped"
+           and s[f"run:{gate}"]["state"] == "idle")
 
 
 def test_a_run_of_a_chat_is_not_listed_twice(serve, project, workflow):

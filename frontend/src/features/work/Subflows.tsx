@@ -118,7 +118,7 @@ function Blocked({ session, focused }: { session: Session; focused: boolean }) {
   const chat = useWork((s) => s.chats[session.id]) as Transcript<ChatDetail> | undefined;
   const run = chat?.items.filter((item): item is RunItem => item.kind === "run").pop();
   if (!chat) return null;
-  if (run && !chat.detail.held) return <RunAsks flow={run.flow} focused={focused} from={session.title} />;
+  if (run?.status === "running" && !chat.detail.held) return <RunAsks flow={run.flow} focused={focused} from={session.title} />;
   return <Asks chat={chat.detail} items={chat.items} focused={focused} from={session.title} />;
 }
 

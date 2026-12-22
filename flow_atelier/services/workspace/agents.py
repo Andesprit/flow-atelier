@@ -623,10 +623,9 @@ class AgentSession(_ProbeClient):
         if proc and sys.platform != "win32":
             with suppress(Exception):
                 proc.stdin.close()
-            try:
+            with suppress(TimeoutError):
                 await asyncio.wait_for(proc.wait(), CLOSE_SECONDS)
-            except TimeoutError:  # With the commands it runs.
-                _signal_agent_group(proc, signal.SIGTERM)
+            _signal_agent_group(proc, signal.SIGTERM)  # With the commands it left behind.
         await stack.aclose()
 
     async def _leave(self) -> None:

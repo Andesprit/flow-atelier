@@ -647,10 +647,16 @@ async def repair_worktrees(root: Path) -> None:
     await run(root, "worktree", "repair")
 
 
+def _leads(link: Path) -> Path:
+    """Return the path in a file of Git, which may be seen from the folder of the file."""
+    text = link.read_text(encoding="utf-8").removeprefix("gitdir:").strip()
+    return Path(os.path.normpath(link.parent / text))
+
+
 def main_of(tree: Path) -> Path | None:
     """Return the main folder of a worktree, which may be gone, or ``None`` for others."""
     with suppress(OSError):
-        link = Path((tree / ".git").read_text(encoding="utf-8").removeprefix("gitdir:").strip())
+        link = _leads(tree / ".git")
         if link.parent.name == "worktrees":
             return link.parents[2]
     return None
@@ -659,7 +665,7 @@ def main_of(tree: Path) -> Path | None:
 async def repair_worktree(root: Path, old: str, new: Path) -> None:
     """Tell a repository where one of its worktrees is now, when it had one at ``old``."""
     for link in (root / ".git/worktrees").glob("*/gitdir"):
-        if Path(link.read_text(encoding="utf-8").strip()).parent == Path(old):
+        if _leads(link).parent == Path(old):
             await run(root, "worktree", "repair", str(new))
 
 

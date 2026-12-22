@@ -49,6 +49,17 @@ describe("the subflows of a flow", () => {
     await waitFor(() => expect(calls.list).toContainEqual(["answerRun", "f1", "q1", { answers: { approved: "yes" } }]));
   });
 
+  it("shows what an agent asks in a subflow that ran a workflow before", () => {
+    const ask = { id: "q", kind: "ask", at: 4, title: "Run rm -rf build", answer: null, options: [{ id: "y", name: "Allow", kind: "allow_once" }, { id: "n", name: "Reject", kind: "reject_once" }] };
+    const over = { ...run, status: "completed", results: [] };
+    useWork.setState({
+      link: "open", listed: true, sessions: [parent, { ...sub, harness: "codex" }] as Session[], gone: [], plans: [],
+      chats: { a: { items: [said], detail: parent }, b: { items: [said, over, { ...said, id: "u2" }, ask], detail: { ...sub, harness: "codex" } } } as never,
+    });
+    render(<MemoryRouter><ChatPane id="a" space="/demo" pane="x" focused visible /></MemoryRouter>);
+    screen.getByRole("button", { name: /Allow/ });
+  });
+
   it("a new flow goes where the main one works", () => {
     const deep = { ...sub, id: "c", parent: "b", space: "/trees/c" };
     useWork.setState({ sessions: [parent, sub, deep, { ...sub, id: "d", parent: "gone" }] as Session[] });

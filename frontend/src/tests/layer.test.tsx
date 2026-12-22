@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { FindBar, findIn } from "@/features/work/Find";
+import { goBack } from "@/hooks/useLayer";
 import { Menu } from "@/features/work/ui";
 
 const pause = (ms = 90) => new Promise((done) => setTimeout(done, ms));
@@ -35,6 +36,24 @@ it("Back closes the search in a flow", async () => {
   window.history.back();
   await waitFor(() => expect(screen.queryByRole("search")).toBeNull());
   expect(window.history.state).toEqual({ page: 7 });
+});
+
+it("Back closes what was opened over a search, and then the search", async () => {
+  vi.stubGlobal("CSS", {});
+  const heard = vi.fn();
+  window.history.pushState({ page: 8 }, "", "/flow");
+  findIn("a");
+  render(<FindBar flow="a" />);
+  await pause();
+  window.addEventListener("popstate", heard);
+  window.history.pushState({ page: 9 }, "", "/flow");  // Such as the panel with the files.
+  goBack(() => {});
+  await pause();
+  expect([heard.mock.calls.length, !!screen.queryByRole("search")]).toEqual([1, true]);
+  goBack(() => {});
+  await pause();
+  expect([heard.mock.calls.length, !!screen.queryByRole("search"), window.history.state]).toEqual([1, false, { page: 8 }]);
+  window.removeEventListener("popstate", heard);
 });
 
 it("a menu that closed by itself leaves no step behind", async () => {

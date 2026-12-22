@@ -24,10 +24,11 @@ command = subprocess.Popen(["sleep", "60"], stdin=subprocess.DEVNULL, stdout=sub
                            stderr=subprocess.DEVNULL)
 open(sys.argv[1], "w").write(str(command.pid))
 sys.argv = sys.argv[2:]
+seconds = float(sys.argv.pop())
 try:
     runpy.run_path(sys.argv[0], run_name="__main__")
 finally:
-    time.sleep(1)
+    time.sleep(seconds)
 """
 
 
@@ -40,12 +41,13 @@ def alive(pid):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no process groups")
-def test_the_commands_of_an_agent_end_with_it(serve, project, tmp_path, monkeypatch):
+@pytest.mark.parametrize("seconds", ["1", "0"])  # An agent that ends slowly, or at once.
+def test_the_commands_of_an_agent_end_with_it(serve, project, tmp_path, monkeypatch, seconds):
     busy, command = tmp_path / "busy.py", tmp_path / "command"
     busy.write_text(BUSY)
     monkeypatch.setattr(conftest, "agent", lambda _, **script: [
         sys.executable, str(busy), str(command), str(conftest.FAKE), "--script",
-        json.dumps(script)])
+        json.dumps(script), seconds])
     client = serve(turns=[{"chunks": ["x"]}])
     chat = new_chat(client, project, "one")
     wait(client, chat, ("done",))
@@ -146,6 +148,19 @@ def test_a_worktree_that_moved_with_its_project_works_again(serve, project, tmp_
     client.get("/work/changes", params={"space": str(now / ".trees/side")}).raise_for_status()
     assert now.name in {space["name"] for space in client.get("/work/spaces").json()["spaces"]
                         if len(space["worktrees"]) == 1}
+
+
+def test_a_worktree_with_relative_paths_is_at_home_and_can_be_moved(serve, project, tmp_path):
+    client = serve(turns=[{"chunks": ["x"]}])
+    tree = tmp_path / "tree"
+    git(project, "-c", "worktree.useRelativePaths=true", "worktree", "add", "-b", "side", str(tree))
+    chat = new_chat(client, tree, "one")
+    wait(client, chat)
+    assert client.get("/work/spaces").json()["lost"] == []
+    now = tree.rename(tmp_path / "deep-tree")
+    client.post("/work/spaces/found", json={"path": str(tree), "now": str(now)}).raise_for_status()
+    client.get("/work/changes", params={"space": str(now)}).raise_for_status()
+    assert chat_view(client, chat)["detail"]["space"] == str(now)
 
 
 def test_a_new_worktree_keeps_the_workflows_its_branch_has(serve, project):

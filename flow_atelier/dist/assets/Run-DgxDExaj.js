@@ -1,1 +1,0 @@
-import{Ht as e,Lt as t,Vt as n}from"./index-DdcEM-ff.js";import{n as r,t as i}from"./RunDetails-DtvBiS6y.js";var a=t();function o(){let{flowId:t=``}=n(),[r,o]=e();return a.jsx(i,{flowId:t,asked:r.get(`task`)??void 0,onTask:e=>o({task:e},{replace:!0})})}export{o as default,r as defaultTask};

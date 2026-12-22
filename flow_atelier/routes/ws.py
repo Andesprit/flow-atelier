@@ -418,6 +418,7 @@ def _launch(
     :param coro: the engine run or resume coroutine.
     """
     run.task = runs.start(_drive_lifecycle(atelier, broker, run.flow_id, coro))
+    runs.name(run.flow_id, run.task)
     # Not at the end of the lifecycle: a run cancelled before its first step
     # never gets there.
     run.task.add_done_callback(lambda _: broker.close_run(run.flow_id))

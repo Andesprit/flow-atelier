@@ -1,6 +1,7 @@
 """Facade: wires store + executors + engine and exposes the public API."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import shlex
 import subprocess
@@ -588,6 +589,7 @@ class Atelier:
         working_dir: Path | str | None = None,
         stoppable: bool = False,
         agents: Mapping[str, str] | None = None,
+        stop_event: asyncio.Event | None = None,
     ) -> str:
         """Resume a failed or crashed flow, skipping already-completed tasks.
 
@@ -621,6 +623,7 @@ class Atelier:
             Only a pending or failed task may be re-pointed, and every check —
             including whether the agents this resume would use can actually be
             started — happens before any saved byte is touched.
+        :param stop_event: set it to stop the run on purpose.
         :returns: the flow id (same as input)
         :raises WorkspaceError: a checkout this resume has to continue in is
             missing, is no longer a worktree, or belongs to another repository
@@ -716,6 +719,7 @@ class Atelier:
             stoppable=stoppable,
             task_agents=effective,
             workspaces=prior.workspaces,
+            stop_event=stop_event,
         )
 
     def _check_nested_replacement(

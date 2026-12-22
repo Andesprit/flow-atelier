@@ -16,6 +16,7 @@ class ServerRuns:
 
     def __init__(self) -> None:
         self._tasks: set[asyncio.Task[Any]] = set()
+        self._flows: dict[str, tuple[asyncio.Task[Any], asyncio.Event | None]] = {}
 
     def start(self, work: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         """Run ``work`` until it ends or the server stops.
@@ -27,6 +28,25 @@ class ServerRuns:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return task
+
+    def name(
+        self, flow_id: str, task: asyncio.Task[Any], stop: asyncio.Event | None = None,
+    ) -> None:
+        """Remember which run ``task`` drives and how to ask it to stop."""
+        self._flows[flow_id] = (task, stop)
+        task.add_done_callback(lambda _: self._flows.pop(flow_id, None))
+
+    async def stop_run(self, flow_id: str) -> bool:
+        """Stop one run and wait for its cleanup.
+
+        :returns: False when this server is not running ``flow_id``.
+        """
+        if flow_id not in self._flows:
+            return False
+        task, stop = self._flows[flow_id]
+        stop.set() if stop else task.cancel()
+        await asyncio.wait([task])
+        return True
 
     async def stop(self) -> None:
         """Cancel every run and wait until each has cleaned up after itself."""

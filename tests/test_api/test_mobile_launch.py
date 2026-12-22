@@ -183,3 +183,49 @@ def test_interactive_launch_continues_past_an_approval_only_on_yes(tmp_path: Pat
             log = client.get(f"/flows/{flow_id}/tasks/ask/log").json()
             assert any(line["text"].startswith("approval rejected: ")
                        for line in log["rounds"][0]["lines"])
+
+
+def test_a_launched_run_can_be_stopped_continued_and_started_again(tmp_path: Path):
+    server = Atelier(base_dir=tmp_path / "server" / ".atelier")
+    project = tmp_path / "work"
+    for name, first, second in (("slow", "echo ready", "sleep 30"),
+                                ("retry", "echo once >> count", "test -e fixed")):
+        recipe = project / f".atelier/conduits/{name}/conduit.yaml"
+        recipe.parent.mkdir(parents=True)
+        recipe.write_text(
+            f"name: {name}\ndescription: test\ninputs: {{to_whom: text}}\ntasks:\n"
+            f"  - name: first\n    tool: tool:bash\n    description: a\n    task: {first}\n"
+            f"  - name: second\n    tool: tool:bash\n    description: b\n    depends_on: [first]\n"
+            f"    task: {second}\n"
+        )
+
+    def start(name: str) -> str:
+        return client.post("/mobile/runs", json={
+            "conduit_name": name, "run_path": str(project), "inputs": {"to_whom": "Ann"},
+            "confirmed_folder": str(project), "interactive": True,
+        }).json()["flow_id"]
+
+    def status(flow_id: str) -> str:
+        [run] = [f for f in client.get("/flows").json() if f["flow_id"] == flow_id]
+        return run["status"]
+
+    with TestClient(FastApiServer().create_app(server), base_url="http://localhost") as client:
+        slow = start("slow")
+        _wait(lambda: server.store.read_progress(slow).current_tasks == ["second"], "the slow step")
+        assert client.post(f"/mobile/runs/{slow}/resume").status_code == 422, "still running"
+        assert client.post(f"/mobile/runs/{slow}/stop").status_code == 204
+        assert status(slow) == "stopped", "stopped on purpose is not a failure"
+        assert client.post(f"/mobile/runs/{slow}/stop").status_code == 409
+        assert client.get(f"/mobile/runs/{slow}/launch").json() == {"inputs": {"to_whom": "Ann"}}
+
+        retry = start("retry")
+        _wait(lambda: status(retry) == "failed", "the failure")
+        (project / "fixed").touch()
+        response = client.post(f"/mobile/runs/{retry}/resume")
+        assert (response.status_code, response.json()) == (202, {"flow_id": retry})
+        _wait(lambda: status(retry) == "completed", "the run to finish")
+        assert (project / "count").read_text() == "once\n", "the finished step does not run twice"
+        assert client.post(f"/mobile/runs/{retry}/resume").status_code == 422, "nothing left to do"
+        for path in ("resume", "stop"):
+            assert client.post(f"/mobile/runs/20260101_abcd1234_gone/{path}").status_code in (404, 409)
+        assert client.get("/mobile/runs/20260101_abcd1234_gone/launch").status_code == 404

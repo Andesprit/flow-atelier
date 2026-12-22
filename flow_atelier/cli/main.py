@@ -85,10 +85,11 @@ HELP_PANELS = {
     "Build": (
         "create", "compose", "check", "plan", "list", "show", "schema", "save-recipe", "harness",
     ),
+    "Workspace": ("flow", "service"),
     "Inspect and recover": (
         "status", "logs", "outputs", "diagnose", "wait", "stop", "compare", "timing", "history",
     ),
-    "Schedule": ("schedule", "service"),
+    "Schedule": ("schedule",),
     "Share packages": ("install", "update", "uninstall"),
     "Remote": ("runner",),
     "Advanced integrations": ("serve-hooks", "errors", "notify", "meetings-intake"),
@@ -285,6 +286,7 @@ from flow_atelier.cli.commands import (  # noqa: E402, F401
     diagnose,
     errors,
     experiment,
+    flow,
     harness,
     history,
     init,

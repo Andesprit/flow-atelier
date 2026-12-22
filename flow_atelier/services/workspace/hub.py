@@ -171,6 +171,8 @@ class Workspace:
                 )
             self._lock = lock.pop_all()
         self.open = True
+        if self.address:  # For `atelier flow`.
+            replace_private(self.folder / "address", self.address.encode())
         self.later.load()
         self.offers.load()
         self._load()

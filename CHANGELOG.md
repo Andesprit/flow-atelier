@@ -44,6 +44,7 @@
   request from the page. The agent can write the commit message. A comment on
   a line of a diff goes to the agent. Mark files as viewed, and go from a name
   to where it is defined.
+- Start flows and follow them from a terminal or a script with `atelier flow`.
 - Save the commands you run often in a folder, open it in your editor, and
   clone a repository into the list.
 - An agent that `npx` has fetched once starts without it from then on. It is

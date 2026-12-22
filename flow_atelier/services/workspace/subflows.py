@@ -11,6 +11,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from contextlib import suppress
+from itertools import takewhile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -216,8 +217,8 @@ class Subflows:
             message["inputs"] = {n: str(v) for n, v in (inputs or {}).items()}
             await self.hub.workflows.check(caller.space, workflow, message)
         else:
-            harness = self._agent(agent) if agent else caller.harness
-            picked = self._model(harness, model) if model else (
+            harness = self.agent(agent) if agent else caller.harness
+            picked = self.model(harness, model) if model else (
                 dict(caller.picked) if harness == caller.harness else {})
         self.hub.usable(harness)
         space, branch = caller.space, None
@@ -362,7 +363,7 @@ class Subflows:
             if await gone():
                 return
 
-    def _agent(self, name: str) -> str:
+    def agent(self, name: str) -> str:
         """Return the id of the agent a model named, which is often a little off."""
         found = [a for a in self.hub.harnesses() if a["available"]]
         ids = [a["id"] for a in found]
@@ -374,7 +375,7 @@ class Subflows:
         names = ", ".join(a["id"] for a in found if a["installed"])
         raise WorkspaceError(f"There is no agent called {name}. You can use: {names}")
 
-    def _model(self, harness: str, name: str) -> dict[str, str]:
+    def model(self, harness: str, name: str) -> dict[str, str]:
         option = next((o for o in self.hub.offers.options(harness) if o["category"] == "model"),
                       None)
         if option is None:  # Not seen yet. The agent says when it does not know the name.
@@ -475,30 +476,42 @@ class Subflows:
 
     def report(self, child: AgentSession) -> str:
         """Say how a subflow ended, in words for the agent that started it."""
-        parts, last = [self._status(child)], []
-        for item in reversed(child.items):
-            if item["kind"] == "user":
-                break
-            last.append(item)
-        end = next((i for i in last if i["kind"] == "turn_end"), {})
+        parts, end = [self._status(child)], self.end(child)
         if files := end.get("files"):
             names = [f["path"] for f in files]
             more = f" and {len(names) - 30} more" if len(names) > 30 else ""
             parts.append(f"It changed {', '.join(names[:30])}{more}.")
         if Path(child.space) != Path(self._space(child)):
             parts.append(f"Its folder is {child.space}.")
+        said, wrong = self.answer(child)
+        parts += wrong
+        if len(said) > ANSWER_TEXT:
+            said = said[:ANSWER_TEXT] + "\n[the rest is left out; read_flow shows it]"
+        if said:
+            parts.append(f"<answer>\n{said}\n</answer>")
+        return "\n".join(parts)
+
+    @staticmethod
+    def _last(flow: AgentSession) -> list[dict[str, Any]]:
+        """Return what came after a flow's last message, the latest first."""
+        return list(takewhile(lambda item: item["kind"] != "user", reversed(flow.items)))
+
+    def end(self, flow: AgentSession) -> dict[str, Any]:
+        """Return how the work on a flow's last message ended; empty while it goes on."""
+        return next((i for i in self._last(flow) if i["kind"] == "turn_end"), {})
+
+    def answer(self, flow: AgentSession) -> tuple[str, list[str]]:
+        """Return what a flow said last to its last message, and what went wrong with it."""
+        last, end = self._last(flow), self.end(flow)
         said = next((i["text"] for i in last if i["kind"] == "assistant" and i["text"].strip()
                      and not i.get("within")), "")
+        wrong = []
         for item in last:
             if item["kind"] == "run":
                 said = "\n\n".join([item["text"], *(r["text"] for r in item.get("results", []))])
             elif item["kind"] == "notice" and (item.get("tone") == "error" or not end):
-                parts.append(item["text"])
-        if len(said) > ANSWER_TEXT:
-            said = said[:ANSWER_TEXT] + "\n[the rest is left out; read_flow shows it]"
-        if said.strip():
-            parts.append(f"<answer>\n{said.strip()}\n</answer>")
-        return "\n".join(parts)
+                wrong.append(item["text"])
+        return said.strip(), wrong
 
     def _space(self, child: AgentSession) -> str:
         parent = self.hub.agents.get(child.parent or "")

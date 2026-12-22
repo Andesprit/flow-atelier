@@ -226,6 +226,24 @@ same way. It can be stopped or answered only where it was started. When it is
 over, **Run again** and **Ask an agent about it** open a flow that begins with
 it. The sidebar shows the last three runs you have read, and all that are new.
 
+## From a terminal or a script
+
+While `atelier serve` runs, `atelier flow` starts flows and follows them. They
+are in the sidebar too, and on your phone:
+
+```sh
+id=$(atelier flow start "Find why the tests are slow" --agent codex --worktree)
+atelier flow send "$id" "Now fix it" --wait
+atelier flow list
+atelier flow show "$id"
+```
+
+`--wait` prints the answer. It ends with 1 when the flow fails, and with 2 when
+the agent needs you. A flow asks before edits and commands, as one from the page
+does, so give a script that nobody watches `--level edits` or `--level full`.
+`-` as the message reads it from the standard input, and `--json` prints the
+flow as JSON.
+
 ## Your other computers
 
 The list can also show the flows of another computer that runs Atelier, and tell

@@ -475,3 +475,27 @@ def test_only_files_of_the_folder_open_in_an_editor(serve, project, monkeypatch)
                        ).status_code == 204
     assert client.post("/work/editors", json={**body, "path": "../x"}).status_code == 422
     assert shown == [("code", project, project / "app.py", 2)]
+
+
+def test_the_agents_a_person_has_come_first(serve, monkeypatch, tmp_path):
+    client = serve(turns=[])
+    hub = client.app.state.workspace
+    found = {"claude": "/bin/claude", "npx": "/bin/npx"}
+    monkeypatch.setattr("shutil.which", lambda name, *_, **__: found.get(name))
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.setattr(hub.atelier.settings, "harnesses", {})
+
+    def usable():
+        return {a["id"]: a["installed"] for a in client.get("/work/agents").json()
+                if a["available"]}
+
+    # npx could fetch dozens of others.
+    agents = usable()
+    assert next(iter(agents)) == "claude-code" and list(agents.values()).count(True) == 1
+    assert len(agents) > 5
+    found["codex"] = "/bin/codex"
+    del found["claude"]
+    assert next(iter(usable())) == "codex"
+    # An agent can be there without its own command, such as with a desktop app.
+    (tmp_path / ".claude").mkdir()
+    assert list(usable())[:2] == ["claude-code", "codex"]

@@ -8,7 +8,7 @@ const calls = vi.hoisted(() => ({ list: [] as unknown[][] }));
 vi.mock("@/features/work/api", () => ({
   reason: (error: unknown) => (error as Error).message,
   api: {
-    agents: () => Promise.resolve(["codex", "claude-code", "gemini", "rare"].map((id) => ({ id, available: id !== "gemini", favourite: id !== "rare" }))),
+    agents: () => Promise.resolve(["codex", "claude-code", "gemini", "rare"].map((id) => ({ id, available: id !== "gemini", installed: id !== "rare" }))),
     past: (_: string, harness: string) => (harness === "codex" ? Promise.reject(new Error("not signed in"))
       : Promise.resolve([{ id: "one", title: "Fix the login", updatedAt: 10 }, { id: "two", title: "", updatedAt: 20 }])),
     openPast: (body: unknown) => { calls.list.push([body]); return Promise.resolve({ id: "new", kind: "agent", space: "/demo" }); },

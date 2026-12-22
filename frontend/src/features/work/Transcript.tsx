@@ -1,11 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CopyPlus, CornerDownRight, CornerLeftUp, FileText, History, ListTodo, PencilLine } from "lucide-react";
+import { CopyPlus, CornerDownRight, CornerLeftUp, FileText, History, ListTodo, PencilLine, Square, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import { act, addTo, copyChat, nameFlow, newChat, open, setDraft, showSession, workflowOf, type Draft } from "./actions";
+import { readAloud, useAloud } from "./aloud";
 import { api } from "./api";
 import { Answered } from "./Asks";
 import { filesChanged } from "./data";
@@ -142,19 +143,30 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
   );
 });
 
-/** Put what the agent said last in the message being written in the flow above. */
+/** What the agent said last in the turn that ended there. */
+function answerOf(id: string, end: string): string {
+  const items = useWork.getState().chats[id]?.items ?? [];
+  let at = items.findIndex((item) => item.id === end);
+  while (at > 0) {
+    const item = items[at -= 1];
+    if (item.kind === "assistant" && !item.within) return item.text.trim();
+    if (item.kind === "user") break;
+  }
+  return "";
+}
+
+/** Put the answer in the message being written in the flow above. */
 function addToParent(id: string, parent: string, end: string) {
-  const { chats, sessions } = useWork.getState();
-  const items = chats[id]?.items ?? [];
-  const said = items.slice(0, items.findIndex((item) => item.id === end)).filter((item) => item.kind === "assistant" && !item.within).pop();
-  const flow = sessions.find((s) => s.id === parent);
-  if (flow && said?.kind === "assistant") addTo(flow, said.text.trim().replace(/^/gm, "> ") + "\n\n");
+  const flow = useWork.getState().sessions.find((s) => s.id === parent);
+  const said = answerOf(id, end);
+  if (flow && said) addTo(flow, said.replace(/^/gm, "> ") + "\n\n");
 }
 
 const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy }: {
   item: TurnEndItem; space: string; session: string; parent?: string; busy: boolean;
 }) {
   const [all, setAll] = useState(false);
+  const reading = useAloud((s) => s.reading === item.id);
   const { files, before, after } = item;
   const ended = { cancelled: "Stopped after", refusal: "The agent declined after", max_tokens: "Ran out of room after", max_turn_requests: "Reached its step limit after" }[item.reason] ?? "Worked for";
   const message = item.id.replace(/-end$/, "");
@@ -169,9 +181,14 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy }: {
   return (
     <div className="group/end mb-2 mt-3">
       <p className="flex min-h-7 items-center gap-1 text-label text-muted-foreground">
-        {ended} {took(item.seconds)}
-        <IconButton label="Copy the flow up to here" onClick={() => void copyChat(space, session, item.id)}
-          className="opacity-0 focus-visible:opacity-100 group-hover/end:opacity-100 pointer-coarse:opacity-100"><CopyPlus /></IconButton>
+        <time dateTime={new Date(item.at * 1000).toISOString()} title={new Date(item.at * 1000).toLocaleString()}>{ended} {took(item.seconds)}</time>
+        <span className={cn("flex", !reading && "opacity-0 focus-within:opacity-100 group-hover/end:opacity-100 pointer-coarse:opacity-100")}>
+          <CopyIcon text={() => answerOf(session, item.id)} label="Copy the answer" />
+          {"speechSynthesis" in window && (
+            <IconButton label={reading ? "Stop reading" : "Read the answer aloud"} onClick={() => readAloud(item.id, answerOf(session, item.id))}>{reading ? <Square /> : <Volume2 />}</IconButton>
+          )}
+          <IconButton label="Go on from here in a copy" onClick={() => void copyChat(space, session, item.id)}><CopyPlus /></IconButton>
+        </span>
         {parent && (
           <IconButton label="Put the answer in the flow this belongs to" onClick={() => addToParent(session, parent, item.id)}><CornerLeftUp /></IconButton>
         )}

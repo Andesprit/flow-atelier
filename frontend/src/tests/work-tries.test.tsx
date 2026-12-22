@@ -17,7 +17,7 @@ vi.mock("@/features/work/api", () => ({
     calls.list.push([name, ...args]);
     const answers: Record<string, unknown> = {
       files: { files: [] }, workflows: [], spaces: { spaces: useData.getState().spaces, suggested: [] }, bring: { snapshot: "abc", paths: ["a.py"] },
-      agents: [{ id: "codex", available: true, favourite: true }, { id: "claude-code", available: true, favourite: true }, { id: "gemini", available: false, favourite: true }],
+      agents: [{ id: "codex", available: true, installed: true }, { id: "claude-code", available: true, installed: true }, { id: "gemini", available: false, installed: true }],
     };
     return Promise.resolve(answers[name] ?? {});
   } }),

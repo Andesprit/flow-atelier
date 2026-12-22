@@ -36,7 +36,7 @@ function Past({ space, onClose }: { space: string; onClose: () => void }) {
   useEffect(() => {
     let active = true;
     void loadAgents().then((agents) => {
-      const names = agents.filter((agent) => agent.available && agent.favourite).map((agent) => agent.id);
+      const names = agents.filter((agent) => agent.available && agent.installed).map((agent) => agent.id);
       if (!active) return;
       setAsking(names);
       for (const harness of names) {

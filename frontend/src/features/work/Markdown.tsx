@@ -20,13 +20,13 @@ export function Line({ pieces }: { pieces: CodeLine }) {
   );
 }
 
-export function CopyIcon({ text, label = "Copy" }: { text: string; label?: string }) {
+export function CopyIcon({ text, label = "Copy" }: { text: string | (() => string); label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <IconButton
       label={copied ? "Copied" : label}
       onClick={() => {
-        void copyText(text).then((done) => {
+        void copyText(typeof text === "string" ? text : text()).then((done) => {
           if (!done) return void toast.error("This browser did not let Atelier copy it.");
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);

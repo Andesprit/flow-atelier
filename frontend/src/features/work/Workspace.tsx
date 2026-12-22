@@ -126,7 +126,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         { id: "down", name: "Split down", shortcut: "Mod+Shift+\\", icon: <Rows2 />, run: here((s) => splitHere(s, "column")) },
         { id: "zoom", name: "Fill the tab with this pane", shortcut: "Alt+Z", run: here((s) => edit(s, toggleZoom)) },
         { id: "close", name: "Close this pane", shortcut: "Alt+W", run: here((s) => { const pane = focusedPane(s); if (pane) void shut(s, pane); }) },
-        { id: "reopen", name: "Open again what was closed last", shortcut: "Alt+T", icon: <Undo2 />, run: reopen },
+        { id: "reopen", name: "Open again what was closed last", shortcut: "Alt+R", icon: <Undo2 />, run: reopen },
         { id: "sidebar", name: "Show or hide the sidebar", shortcut: "Mod+B", icon: <PanelLeft />, run: toggleSidebar },
       ]),
       ...PANELS.map((p): Command => ({ id: p.id, name: p.name, shortcut: p.shortcut, icon: <p.icon />, run: () => showPanel(p.id) })),

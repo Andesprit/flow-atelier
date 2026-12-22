@@ -66,6 +66,11 @@ FILE_BYTES = 50_000_000
 UNUSED_SECONDS = 7 * 86_400
 # The names people know, before the rest of the registry.
 FAVOURITES = ("claude-code", "codex", "gemini", "opencode", "copilot", "cursor")
+# Their own programs, and the folders these keep in the person's home.
+PROGRAMS = {"claude-code": ("claude", ".claude"), "codex": ("codex", ".codex"),
+            "gemini": ("gemini", ".gemini"), "cursor": ("cursor-agent", None)}
+# These fetch an agent when it is first used, so they say nothing about who has it.
+FETCHERS = {"npx", "uvx", "bunx", "pnpm"}
 
 
 class Page:
@@ -332,8 +337,18 @@ class Workspace:
         executor = self.atelier.executors.get(f"harness:{harness}")
         return executor if isinstance(executor, AcpHarnessExecutor) else None
 
+    def _installed(self, name: str, command: str) -> bool:
+        """Tell whether the person has an agent, rather than only a way to fetch it."""
+        program, folder = PROGRAMS.get(name, (name, None))
+        return (
+            name in self.atelier.settings.harnesses
+            or Path(command).stem not in FETCHERS and shutil.which(command) is not None
+            or shutil.which(program) is not None
+            or folder is not None and (Path.home() / folder).is_dir()
+        )
+
     def harnesses(self) -> list[dict[str, Any]]:
-        """List the agents that can be started here, well-known names first."""
+        """List the agents that can be started here: those the person has, then well-known names."""
         seen: dict[tuple[str, ...], str] = {}
         names = [n.removeprefix("harness:") for n in self.atelier.executors
                  if n.startswith("harness:")]
@@ -351,9 +366,8 @@ class Workspace:
             seen[command] = name
             found.append({"id": name, "available": executor.is_available()[0],
                           "plan": self.quotas.of(name),
-                          "favourite": name in FAVOURITES
-                          or name in self.atelier.settings.harnesses})
-        return found
+                          "installed": self._installed(name, executor.launch_cmd[0])})
+        return sorted(found, key=lambda agent: not (agent["available"] and agent["installed"]))
 
     def _session(self, saved: dict[str, Any], executor: AcpHarnessExecutor | None) -> AgentSession:
         session = AgentSession(saved, executor, self._emit, self._changed, self.workflows)

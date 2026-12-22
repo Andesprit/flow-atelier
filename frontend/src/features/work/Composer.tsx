@@ -17,7 +17,7 @@ import { focusedPane } from "./layout";
 import { isPicture, readPicture } from "./pictures";
 import { useWork } from "./store";
 import { Others, type Other } from "./Tries";
-import type { ChatDetail, Harness, Level, Named, UserItem, WorkflowInfo } from "./types";
+import type { AgentOption, ChatDetail, Harness, Level, Named, UserItem, WorkflowInfo } from "./types";
 import { ago, fileName, folderOf, IconButton, isMac, isTouch, keys, Menu, type MenuItem } from "./ui";
 import { Meter, short } from "./Meter";
 import { Effects, EffectsMenu, Fields, missing, useReview } from "./WorkflowForm";
@@ -486,12 +486,13 @@ function Pickers({ chat, working, workflows, agents, onLook }: {
   };
   // Those the person works with come first. There are dozens of others.
   const used = new Set(useWork.getState().sessions.map((session) => session.harness));
-  const first = agents.filter((agent) => agent.available && (used.has(agent.id) || (agent.favourite && !used.size)));
+  const first = agents.filter((agent) => agent.available && (used.has(agent.id) || agent.installed))
+    .sort((a, b) => Number(used.has(b.id)) - Number(used.has(a.id)));
   const others = agents.filter((agent) => !first.includes(agent)).sort((a, b) => Number(b.available) - Number(a.available));
   const answers: (MenuItem | null)[] = [...first, ...others].map((agent) => ({
     label: agent.id,
     icon: <Bot />,
-    hint: agent.available ? agent.plan?.length ? agent.plan.map(short).join(" · ") : undefined : "Not installed",
+    hint: !agent.available ? "Not installed" : agent.plan?.length ? agent.plan.map(short).join(" · ") : agent.installed ? undefined : "Fetched when first used",
     disabled: !agent.available || working,
     checked: agent.id === chat.harness,
     onSelect: () => { usePrefs.setState({ harness: agent.id }); change(agent.id); },
@@ -516,24 +517,14 @@ function Pickers({ chat, working, workflows, agents, onLook }: {
       {chat.connecting && !chat.options.length && (
         <span className="px-1.5 text-label text-muted-foreground" role="status">Starting…</span>
       )}
-      {chat.options.map((option) => (
-        <Menu key={option.id} label={option.name} heading={option.name} items={option.choices.map((choice) => ({
-          label: choice.name,
-          hint: choice.description ?? undefined,
-          checked: choice.value === option.current,
-          onSelect: () => {
-            const { harness = "" } = chat;
-            usePrefs.setState((s) => ({
-              picked: { ...s.picked, [harness]: { ...s.picked[harness], [option.id]: choice.value } },
-            }));
-            void act(api.changeChat(chat.id, { option: option.id, value: choice.value }));
-          },
-        }))}>
+      {chat.options.filter(usual).map((option) => (
+        <Menu key={option.id} label={option.name} heading={option.name} items={choicesOf(chat, option)}>
           <button type="button" title={option.name} className={picker}>
-            <span className="truncate">{option.choices.find((c) => c.value === option.current)?.name ?? option.current}</span><ChevronDown />
+            <span className="truncate">{chosen(option)?.name ?? option.current}</span><ChevronDown />
           </button>
         </Menu>
       ))}
+      <MoreOptions chat={chat} options={chat.options.filter((option) => !usual(option))} />
       {!workflow && <Menu label="Permissions" heading="What the agent may do" items={(Object.keys(LEVEL_NAMES) as Level[]).map((name) => ({
         label: LEVEL_NAMES[name].name, hint: LEVEL_NAMES[name].hint, checked: name === level,
         onSelect: () => {
@@ -547,6 +538,45 @@ function Pickers({ chat, working, workflows, agents, onLook }: {
       </Menu>}
       {!workflow && <Meter chat={chat} className={picker} />}
     </>
+  );
+}
+
+/** What people choose often. The rest, such as "Off", says nothing without its name. */
+const usual = (option: AgentOption) => ["model", "thought_level"].includes(option.category ?? "") || /^(model|effort)$/i.test(option.id);
+const chosen = (option: AgentOption) => option.choices.find((choice) => choice.value === option.current);
+const plain = (option: AgentOption) => /^(off|default|standard|none)\b/i.test(chosen(option)?.name ?? option.current);
+
+function pick(chat: ChatDetail, option: AgentOption, value: string) {
+  const { harness = "" } = chat;
+  usePrefs.setState((s) => ({ picked: { ...s.picked, [harness]: { ...s.picked[harness], [option.id]: value } } }));
+  void act(api.changeChat(chat.id, { option: option.id, value }));
+}
+
+const choicesOf = (chat: ChatDetail, option: AgentOption): MenuItem[] => option.choices.map((choice) => ({
+  label: choice.name, hint: choice.description ?? undefined, checked: choice.value === option.current,
+  onSelect: () => pick(chat, option, choice.value),
+}));
+
+/** An agent's other options behind one button, which names those that are not as usual. */
+function MoreOptions({ chat, options }: { chat: ChatDetail; options: AgentOption[] }) {
+  const [inside, setInside] = useState<string | null>(null);
+  if (!options.length) return null;
+  const option = options.find((one) => one.id === inside);
+  const items = option ? choicesOf(chat, option) : options.map((one): MenuItem => {
+    const other = one.choices.find((choice) => choice.value !== one.current);
+    const simple = one.choices.length === 2 && !!other;
+    return {
+      label: one.name, hint: chosen(one)?.name ?? one.current, checked: !plain(one), stay: true,
+      onSelect: () => (simple ? pick(chat, one, other.value) : setInside(one.id)),
+    };
+  });
+  const names = options.filter((one) => !plain(one)).map((one) => (/^on$/i.test(chosen(one)?.name ?? "") ? one.name : chosen(one)?.name ?? one.current));
+  return (
+    <Menu label="More options" heading={option?.name ?? "More options"} items={items} onOpen={() => setInside(null)}>
+      <button type="button" aria-label={["More options", ...names].join(", ")} title="More options" className={cn(picker, names.length && "text-foreground")}>
+        <SlidersHorizontal />{names.length > 0 && <span className="truncate">{names.join(", ")}</span>}
+      </button>
+    </Menu>
   );
 }
 

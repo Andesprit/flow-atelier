@@ -387,5 +387,6 @@ export interface Harness {
   plan?: PlanLimit[];
   id: string;
   available: boolean;
-  favourite: boolean;
+  /** The person has it. Many others can be fetched when they are first used. */
+  installed: boolean;
 }

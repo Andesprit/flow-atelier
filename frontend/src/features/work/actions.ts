@@ -140,7 +140,7 @@ export async function agentToUse(): Promise<string> {
   const usable = known.filter((h) => h.available);
   const last = usePrefs.getState().harness;
   const chosen =
-    usable.find((h) => h.id === last) ?? usable.find((h) => h.favourite) ?? usable[0];
+    usable.find((h) => h.id === last) ?? usable[0];
   if (!chosen) throw new Error("No coding agent is installed. Install Claude Code, Codex or another one.");
   return chosen.id;
 }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { useDrafts, useStash } from "@/features/work/actions";
+import { useDrafts, usePrefs, useStash } from "@/features/work/actions";
 import { ChangesPanel } from "@/features/work/ChangesPanel";
 import { ChatPane } from "@/features/work/ChatPane";
 import { CommandMenu } from "@/features/work/Commands";
@@ -17,7 +17,7 @@ const calls = vi.hoisted(() => ({ list: [] as unknown[][] }));
 vi.mock("@/features/work/api", () => {
   const answers: Record<string, unknown> = {
     files: { files: ["src/app.py", "README.md"], truncated: false },
-    agents: [{ id: "codex", available: true, favourite: true }],
+    agents: [{ id: "codex", available: true, installed: true }],
     unqueue: { id: "q1", text: "Earlier words", images: [] },
     newChat: { id: "n", kind: "agent", space: "/demo", state: "idle", title: "New flow" },
     changes: {
@@ -71,6 +71,7 @@ beforeEach(() => {
   useWork.setState({ link: "open", listed: true, sessions: [], chats: {}, gone: [] });
   useDrafts.setState({ drafts: {} });
   useStash.setState({ stashed: [] });
+  usePrefs.setState({ picked: {} });
   useLayout.setState({ space: "/demo", desks: {} });
   useData.setState({ spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], files: {}, workflows: {} });
 });
@@ -102,6 +103,29 @@ describe("a chat", () => {
     // What is drawn stays drawn when more is said.
     act(() => useWork.setState((s) => ({ chats: { c: { ...s.chats.c, items: [...s.chats.c.items, { id: "a", at: 99, kind: "assistant", text: "Done" }] } } })));
     expect(said()).toHaveLength(80);
+  });
+
+  it("keeps an agent's rarer options behind one button that names the ones in use", async () => {
+    const choice = (value: string) => ({ value, name: value[0].toUpperCase() + value.slice(1), description: null });
+    const options = [
+      { id: "model", name: "Model", category: "model", current: "large", choices: [choice("large"), choice("small")] },
+      { id: "fast", name: "Fast mode", category: "speed", current: "off", choices: [choice("off"), choice("on")] },
+      { id: "agent", name: "Agent", category: null, current: "default", choices: [choice("default"), choice("reviewer"), choice("tester")] },
+    ];
+    open([], { options });
+    expect(screen.getByTitle("Model").textContent).toBe("Large");
+    expect(screen.queryByText("Off")).toBeNull();
+    fireEvent.click(screen.getByLabelText("More options"));
+    fireEvent.click(await screen.findByText("Fast mode"));
+    expect(called("changeChat")).toContainEqual(["changeChat", "c", { option: "fast", value: "on" }]);
+    // One with more choices shows them in the same place.
+    fireEvent.click(screen.getByRole("button", { name: /^Agent\s*Default/ }));
+    fireEvent.click(screen.getByText("Tester"));
+    expect(called("changeChat")).toContainEqual(["changeChat", "c", { option: "agent", value: "tester" }]);
+    act(() => useWork.setState((s) => ({ chats: { c: { ...s.chats.c, detail: { ...s.chats.c.detail, options: [
+      options[0], { ...options[1], current: "on" }, { ...options[2], current: "tester" },
+    ] } as ChatDetail } } })));
+    expect(screen.getByTitle("More options").textContent).toBe("Fast mode, Tester");
   });
 
   it("reads a step's long output when it is opened", async () => {

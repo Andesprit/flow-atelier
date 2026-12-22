@@ -32,8 +32,8 @@ vi.mock("@/features/work/api", () => ({
       : name === "checkOut" ? { path: "/trees/pr-9", branch: "round" }
       : name === "newChat" ? { id: "new", kind: "agent", state: "idle", title: "New flow", ...args[0] as object }
       : name === "spaces" ? { spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], suggested: [] }
-      : name === "agents" ? [{ id: "codex", available: true, favourite: true }]
-      : name === "files" ? { files: [] } : name === "agents" || name === "workflows" ? [] : {});
+      : name === "agents" ? [{ id: "codex", available: true, installed: true }]
+      : name === "files" ? { files: [] } : name === "limits" || name === "workflows" ? [] : {});
   } }),
 }));
 const called = (name: string) => calls.list.filter((c) => c[0] === name);

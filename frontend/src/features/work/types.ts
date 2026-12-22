@@ -115,6 +115,8 @@ export interface Changes {
   branch: { name: string | null; upstream: string | null; ahead: number; behind: number } | null;
   base: string | null;
   files: ChangedFile[];
+  /** The repository that this folder is only a part of. */
+  inside?: string | null;
 }
 
 export interface AskOption {

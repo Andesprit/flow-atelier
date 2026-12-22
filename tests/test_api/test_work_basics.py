@@ -538,6 +538,14 @@ def test_what_an_agent_offers_is_there_before_it_runs(serve, project):
                         None).options == []
 
 
+def test_a_part_of_a_repository_names_all_of_it(serve, project):
+    client = serve(turns=[])
+    (project / "web/src").mkdir(parents=True)
+    part = client.post("/work/spaces", json={"path": str(project / "web/src")}).json()["path"]
+    found = client.get("/work/changes", params={"space": part}).json()
+    assert found["repos"] == [] and found["inside"] == str(project.resolve())
+
+
 def test_a_new_project_is_a_repository_ready_for_worktrees(serve, tmp_path, monkeypatch):
     for name in ("GIT_AUTHOR", "GIT_COMMITTER"):
         monkeypatch.setenv(f"{name}_NAME", "Ana")

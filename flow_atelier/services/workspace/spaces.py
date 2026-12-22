@@ -224,6 +224,12 @@ def repositories(root: Path) -> list[str]:
     return found
 
 
+def around(root: Path) -> Path | None:
+    """Return the repository that a folder is a part of."""
+    # Some people keep the settings in their home folder in one.
+    return next((p for p in root.parents if (p / ".git").exists() and p != Path.home()), None)
+
+
 async def _tracked(root: Path) -> list[str]:
     text = await git.run(root, "ls-files", "-co", "--exclude-standard", "--deduplicate", "-z")
     return [p for p in text.split("\0") if p and not p.endswith("/")]

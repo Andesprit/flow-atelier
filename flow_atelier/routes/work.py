@@ -463,7 +463,9 @@ async def changes(space: str, work: Work, repo: str = "",
     if repo not in found:
         repo = found[0] if found else ""
     if not found:
-        return {"repos": [], "repo": "", "branch": None, "base": None, "files": []}
+        inside = await asyncio.to_thread(spaces.around, root)
+        return {"repos": [], "repo": "", "branch": None, "base": None, "files": [],
+                "inside": inside and str(inside)}
     described = await git.changes(await work.spaces.repo(space, repo), scope)
     return {"repos": found, "repo": repo, **described}
 

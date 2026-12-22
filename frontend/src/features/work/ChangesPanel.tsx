@@ -7,7 +7,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import { act, agentToUse, clearSent, discard, namesOf, open, setDraft, tellAgent, useDraft, usePrefs } from "./actions";
+import { act, addSpace, agentToUse, clearSent, discard, namesOf, open, setDraft, tellAgent, useDraft, usePrefs } from "./actions";
 import { api, reason } from "./api";
 import { BranchMenu, History } from "./Branches";
 import { SCOPES, useChanges } from "./ChangesPane";
@@ -31,6 +31,14 @@ export function ChangesPanel({ space }: { space: string }) {
   const changes = state?.changes;
   if (state?.error && !changes) return <p role="alert" className="p-3 text-body text-destructive">{state.error}</p>;
   if (!changes) return <p role="status" className="p-3 text-body text-muted-foreground">Reading changes…</p>;
+  if (changes.inside) {
+    return (
+      <div className="grid justify-items-start gap-3 p-3 text-body text-muted-foreground">
+        <p>This folder is a part of the repository {fileName(changes.inside)}. Open all of it to see changes, undo what an agent did and work in worktrees.</p>
+        <Button type="button" size="sm" variant="outline" onClick={() => void addSpace(changes.inside!)}><span className="normal-case">Open {fileName(changes.inside)}</span></Button>
+      </div>
+    );
+  }
   if (!changes.repos.length) {
     return <p className="p-3 text-body text-muted-foreground">This folder is not a git repository, so there are no changes to show.</p>;
   }

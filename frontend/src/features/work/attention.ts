@@ -3,19 +3,31 @@ import { notificationsOn } from "@/hooks/useRunNotifications";
 import { showSession } from "./actions";
 import { useLayout } from "./layout";
 import { useWork } from "./store";
-import type { SessionState } from "./types";
+import type { Session, SessionState } from "./types";
 import { isTouch } from "./ui";
 
 const SAY: Partial<Record<SessionState, string>> = {
   blocked: "needs you", done: "is done", failed: "failed",
 };
 
+/** The flows that are out of the list for now: those snoozed, with their subflows. */
+export function snoozedOnes(sessions: Session[]): Set<string> {
+  const found = new Set(sessions.filter((s) => s.snoozed).map((s) => s.id));
+  if (!found.size) return found;
+  for (let size = 0; size < found.size;) {
+    size = found.size;
+    for (const s of sessions) if (s.parent && found.has(s.parent)) found.add(s.id);
+  }
+  return found;
+}
+
 /** Go to the next chat or terminal that waits for the person, the most urgent first. */
 export function nextWaiting() {
   const { sessions } = useWork.getState();
+  const snoozed = snoozedOnes(sessions);
   const current = useLayout.getState().space;
   for (const state of ["blocked", "failed", "done"] as const) {
-    const waiting = sessions.filter((s) => s.state === state && !s.archived);
+    const waiting = sessions.filter((s) => s.state === state && !s.archived && !snoozed.has(s.id));
     const next = waiting.find((s) => s.space === current) ?? waiting[0];
     if (next) return showSession(next);
   }
@@ -39,7 +51,9 @@ export function useAttention() {
     before.current = new Map(sessions.map((s) => [s.id, s.state]));
     // On a phone the page is not alive in the background: the server sends the notice instead.
     if (!known || !document.hidden || !notificationsOn() || isTouch()) return;
+    const snoozed = snoozedOnes(sessions);
     for (const session of sessions) {
+      if (snoozed.has(session.id)) continue;
       const said = SAY[session.state];
       const old = known.get(session.id);
       if (!said || !old || old === session.state) continue;

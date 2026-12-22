@@ -1,0 +1,54 @@
+import { useEffect, useState } from "react";
+import {
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { HERE } from "@/config/env";
+import { act } from "./actions";
+import { api, type WorkSettings } from "./api";
+import { AtLogin } from "./AtLogin";
+
+const DAYS = [3, 7, 14, 30];
+
+/** What holds for the whole workspace, on every device. */
+export default function Settings({ onClose }: { onClose: () => void }) {
+  const [now, setNow] = useState<WorkSettings>();
+  useEffect(() => { void act(api.settings()).then(setNow); }, []);
+  const change = async (one: Partial<WorkSettings>) => {
+    const next = await act(api.changeSettings(one));
+    if (next) setNow(next);
+  };
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Settings</DialogTitle>
+          <DialogDescription>For this computer, and every device that opens it.</DialogDescription>
+        </DialogHeader>
+        {!now && <p role="status" className="text-body text-muted-foreground">Looking…</p>}
+        {now && (
+          <div className="grid gap-5">
+            {HERE && <AtLogin />}
+            {now.canStayAwake && (
+              <label className="flex items-start gap-2 text-body pointer-coarse:min-h-11">
+                <input type="checkbox" checked={now.keepAwake} onChange={(e) => void change({ keepAwake: e.target.checked })} className="mt-0.5 accent-primary" />
+                <span>Keep this computer awake while a flow works
+                  <span className="block text-label text-muted-foreground">The screen may still turn off. A laptop that is closed sleeps anyway.</span>
+                </span>
+              </label>
+            )}
+            <label className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-body">
+              <span className="min-w-0 flex-1 basis-60">Move quiet flows to the archive
+                <span className="block text-label text-muted-foreground">Not pinned ones, nor those you have not looked at yet.</span>
+              </span>
+              <select value={now.archiveAfter ?? ""} onChange={(e) => void change({ archiveAfter: Number(e.target.value) || null })}
+                className="h-9 rounded-sm border border-border-strong bg-background px-2 text-sm outline-none focus-visible:border-primary pointer-coarse:h-11">
+                {DAYS.map((days) => <option key={days} value={days}>After {days} days</option>)}
+                <option value="">Never</option>
+              </select>
+            </label>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

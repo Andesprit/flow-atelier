@@ -39,12 +39,21 @@ class Notices:
         if was and state in STATES and self.push.path.exists() and find_spec("pywebpush"):
             self._waiting[id] = self.hub._spawn(self._tell(id, state))
 
+    def known(self, id: str) -> str | None:
+        """Return the state of a flow before its last change."""
+        return self._states.get(id)
+
+    def again(self, id: str) -> None:
+        """Let the state that a flow is in be news once more."""
+        self._states[id] = "idle"
+
     async def _tell(self, id: str, state: str) -> None:
         await asyncio.sleep(WAIT_SECONDS)
         self._waiting.pop(id, None)
         views = self.hub.sessions()
         view = next((v for v in views if v["id"] == id), None)
-        if view is None or view["state"] != state or view.get("archived"):
+        if view is None or view["state"] != state or view.get("archived") \
+                or view.get("snoozed"):
             return
         # It goes on when its subflows end.
         if state == "done" and any(v.get("parent") == id and v["state"] in ("working", "blocked")

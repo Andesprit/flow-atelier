@@ -18,6 +18,8 @@ export interface Session {
   archived?: boolean;
   /** Kept at the top of the list. */
   pinned?: boolean;
+  /** Out of the list until this time. */
+  snoozed?: number | null;
   /** The agent a terminal reported, if any. */
   agent?: string | null;
   program?: string | null;

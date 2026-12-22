@@ -189,10 +189,17 @@ class Workspace:
 
     async def _keep(self) -> None:
         """Every few seconds, save changed chats, send planned messages and stop idle agents."""
+        tidy = 0.0
         while True:
             await asyncio.sleep(SAVE_SECONDS)
             self.save()
             await self.later.due()
+            for session in self.agents.values():
+                if session.snoozed and session.snoozed <= time.time():
+                    self.wake(session)
+            if time.monotonic() > tidy:
+                tidy = time.monotonic() + 3600
+                self.tidy()
             watched = {id for page in self.pages for id in page.watching}
             for session in list(self.agents.values()):
                 if time.monotonic() - session.last_used < REST_SECONDS:
@@ -261,6 +268,9 @@ class Workspace:
     def _changed(self, session: AgentSession | Terminal) -> None:
         if isinstance(session, AgentSession):
             self._dirty.add(session.id)
+            state = session.state
+            if state in ("blocked", "failed") and state != self.notices.known(session.id):
+                self._needed(session)
             if session.options:
                 self.offers[session.harness] = session.options
         view = session.view()
@@ -389,6 +399,53 @@ class Workspace:
             return self.agents[session_id]
         except KeyError:
             raise LookupError("This flow no longer exists") from None
+
+    def _needed(self, session: AgentSession) -> None:
+        """Bring back what the person put off when it, or a subflow of it, needs them."""
+        above: AgentSession | None = session
+        while above:
+            if above.snoozed:
+                self.wake(above)
+            above = self.agents.get(above.parent or "")
+
+    def snooze(self, session: AgentSession, until: float | None) -> None:
+        """Take a flow out of the list until a time, or bring it back now."""
+        session.snoozed = until if until and until > time.time() else None
+        session.unseen = session.unseen and session.snoozed is None
+        session._refresh()
+
+    def wake(self, session: AgentSession) -> None:
+        """Bring a flow back that the person put off, as news."""
+        session.snoozed, session.unseen = None, True
+        self.notices.again(session.id)
+        session._refresh()
+
+    def tidy(self) -> None:
+        """Move flows that nobody used for long into the archive."""
+        days = self.spaces.settings["archive_after"]
+        if not days:
+            return
+        old = time.time() - days * 86_400
+        planned = {plan["chat"] for plan in self.later.plans}
+        for session in list(self.agents.values()):
+            if (session.parent or session.archived or session.pinned or session.snoozed
+                    or session.minds or session.id in planned):
+                continue
+            if all(one.state in ("idle", "failed") and not one.unseen and one.updated_at < old
+                   for one in (session, *self.subflows.under(session))):
+                self.put_away(session, True)
+
+    def awake(self, phone: bool) -> str | None:
+        """Say how to keep this computer awake now, as ``caffeinate`` names it.
+
+        :param phone: phones may come in, so it stays awake for them on mains power.
+        """
+        states = ("working", "blocked") if phone else ("working",)
+        busy = self.open and any(s["state"] in states and s["kind"] != "terminal"
+                                 for s in self.sessions())
+        if busy and (phone or self.spaces.settings["keep_awake"]):
+            return "-i"
+        return "-s" if phone else None
 
     def put_away(self, session: AgentSession, archived: bool) -> None:
         """Move a chat and its subflows into the archive, or back to the list."""

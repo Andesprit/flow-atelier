@@ -2,12 +2,14 @@ import { useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeft, Bell, BellOff, ChevronDown, EllipsisVertical, Files, FolderPlus, GitCompare, History, Kanban, List,
-  MessageSquarePlus, Moon, PencilRuler, Search, SquareTerminal, Sun, X,
+  MessageSquarePlus, Moon, PencilRuler, Search, Settings, SquareTerminal, Sun, X,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 import { usePush } from "@/hooks/usePush";
 import { openChat, openTerminal, showSession, useOpened } from "./actions";
+import { snoozedOnes } from "./attention";
 import { placeOf, useData } from "./data";
+import { showSettings } from "./dialogs";
 import { focusedPane, focusPane, panes, useLayout, type Desk, type SidePanel } from "./layout";
 import { shut, viewName } from "./Panes";
 import { useSessionItems } from "./SessionMenu";
@@ -116,13 +118,14 @@ function useNoticeItem(): MenuItem {
 }
 
 /** The head of the list: where the rest of the app is, now that there is no bar for it. */
-export function ListHeader({ archived, onAdd }: { archived: boolean; onAdd: () => void }) {
+export function ListHeader({ title, onAdd, onFind }: { title: string; onAdd: () => void; onFind?: () => void }) {
   const navigate = useNavigate();
   const { theme, toggle } = useTheme();
   const notices = useNoticeItem();
   return (
     <div className="flex h-14 shrink-0 items-center gap-1 pl-4 pr-1">
-      <h1 className="flex-1 font-display text-head">{archived ? "Archived" : "Flows"}</h1>
+      <h1 className="flex-1 font-display text-head">{title}</h1>
+      {onFind && <IconButton label="Find anything" onClick={onFind}><Search /></IconButton>}
       <Menu label="More" align="end" items={[
         notices,
         { label: "Add a folder", icon: <FolderPlus />, onSelect: onAdd },
@@ -131,6 +134,7 @@ export function ListHeader({ archived, onAdd }: { archived: boolean; onAdd: () =
         { label: "Workflow designer", icon: <PencilRuler />, onSelect: () => navigate("/designer") },
         { label: "Task board", icon: <Kanban />, onSelect: () => navigate("/kanban") },
         null,
+        { label: "Settings", icon: <Settings />, onSelect: showSettings },
         { label: theme === "dark" ? "Light colours" : "Dark colours", icon: theme === "dark" ? <Sun /> : <Moon />, onSelect: toggle },
       ]}>
         <IconButton label="More"><EllipsisVertical /></IconButton>
@@ -144,6 +148,7 @@ const ORDER: SessionState[] = ["blocked", "failed", "done", "working"];
 /** What needs the person or goes on now, whichever folder it is in. */
 export function current(sessions: Session[]): Session[] {
   const known = new Map(sessions.map((s) => [s.id, s]));
+  const snoozed = snoozedOnes(sessions);
   // A flow whose subflows are at work is at work too.
   const busy = new Set<string>();
   for (const session of sessions) {
@@ -152,7 +157,7 @@ export function current(sessions: Session[]): Session[] {
   }
   return sessions
     .map((s) => (ORDER.includes(s.state) && s.state !== "done" || !busy.has(s.id) ? s : { ...s, state: "working" as const }))
-    .filter((s) => !s.archived && ORDER.includes(s.state)
+    .filter((s) => !s.archived && !snoozed.has(s.id) && ORDER.includes(s.state)
       // A subflow answers to its flow, so it is here only when it waits for the person.
       && (s.state === "blocked" || !s.parent || !known.has(s.parent)))
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0));

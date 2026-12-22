@@ -30,6 +30,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from flow_atelier import __version__
 from flow_atelier.core.atelier import Atelier
+from flow_atelier.services.api.awake import can_stay_awake, stay_awake
 from flow_atelier.services.api.base import (
     SESSION_COOKIE,
     ApiServerBase,
@@ -239,6 +240,9 @@ class FastApiServer(ApiServerBase):
                 async with cleanup, create_task_group() as background:
                     app.state.launch_lock = Lock()
                     app.state.launches = {}
+                    if can_stay_awake():
+                        background.start_soon(stay_awake, lambda: app.state.workspace.awake(
+                            app.state.phone.listening))
                     if find_spec("pywebpush") is not None:
                         push = WebPush(atelier.settings.global_atelier_dir)
                         push.told_elsewhere = app.state.workspace.runs.claimed
@@ -281,7 +285,6 @@ class FastApiServer(ApiServerBase):
         app.state.phone = phone = Phone(atelier.settings.global_atelier_dir / "phone.json")
         # Over the air, unlike on this computer, a smaller answer is a faster one.
         phone.app = GZipMiddleware(app, minimum_size=1000, compresslevel=5)
-        phone.busy = lambda: app.state.workspace.busy
         app.state.at_login = AtLogin(atelier.settings.global_atelier_dir, Path.cwd())
 
         @app.post("/session", dependencies=[Depends(require_token)])

@@ -187,6 +187,8 @@ class AgentSession(_ProbeClient):
         self.unseen: bool = saved.get("unseen", False)
         self.archived: bool = saved.get("archived", False)
         self.pinned: bool = saved.get("pinned", False)
+        # Out of the list until this time, or until it needs the person.
+        self.snoozed: float | None = saved.get("snoozed")
         # The flow this one belongs to. ``owes`` while that flow's agent waits for its end.
         self.parent: str | None = saved.get("parent")
         self.owes: bool = saved.get("owes", False)
@@ -304,7 +306,7 @@ class AgentSession(_ProbeClient):
             "title": self.title or "New flow", "harness": self.harness, "level": self.level,
             "created_at": self.created_at, "updated_at": self.updated_at,
             "unseen": self.unseen, "archived": self.archived, "parent": self.parent,
-            "pinned": self.pinned,
+            "pinned": self.pinned, "snoozed": self.snoozed,
             "line": self.line,
         }
 
@@ -349,7 +351,7 @@ class AgentSession(_ProbeClient):
             "named": self.named, "level": self.level, "created_at": self.created_at,
             "updated_at": self.updated_at, "agent_session": self.agent_session,
             "picked": self.picked, "unseen": self.unseen, "archived": self.archived,
-            "pinned": self.pinned,
+            "pinned": self.pinned, "snoozed": self.snoozed,
             "usage": self.usage, "queue": self.queue, "outcome": self.outcome,
             "working": self.turn is not None, "told": self.told, "parked": self.parked,
             "parent": self.parent, "owes": self.owes, "held": self.held, "minds": self.minds,
@@ -636,7 +638,7 @@ class AgentSession(_ProbeClient):
         if self.closed:
             raise WorkspaceError("This flow was closed")
         self._stopping = self._heard = self.held = False
-        self._resets = None
+        self._resets = self.snoozed = None
         self.outcome, self.unseen = "idle", False
         self.last_used = time.monotonic()
         self.updated_at = time.time()

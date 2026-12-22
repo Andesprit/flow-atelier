@@ -78,6 +78,8 @@ export const api = {
     send<{ path: string }>("POST", "/work/clone", { address, folder }),
   saveActions: (space: string, actions: FolderAction[]) =>
     send<void>("PUT", "/work/actions", { space, actions }),
+  settings: () => get<WorkSettings>("/work/settings"),
+  changeSettings: (change: Partial<WorkSettings>) => send<WorkSettings>("PATCH", "/work/settings", change),
   editors: () => get<Editor[]>("/work/editors"),
   openIn: (editor: string, space: string, path?: string, line?: number) =>
     send<void>("POST", "/work/editors", { editor, space, path, line }),
@@ -136,7 +138,7 @@ export const api = {
   openPast: (body: { space: string; harness: string; id: string; title: string; level: Level }) =>
     send<Session>("POST", "/work/past", body),
   newChat: (body: NewChat) => send<Session>("POST", "/work/chats", body),
-  changeChat: (id: string, body: { title?: string; level?: Level; harness?: string; option?: string; value?: string; archived?: boolean; pinned?: boolean; minds?: boolean }) =>
+  changeChat: (id: string, body: { title?: string; level?: Level; harness?: string; option?: string; value?: string; archived?: boolean; pinned?: boolean; snoozed?: number; minds?: boolean }) =>
     send<Session>("PATCH", `/work/chats/${id}`, body),
   deleteChat: (id: string, worktrees = false) => send<void>("DELETE", `/work/chats/${id}`, undefined, { worktrees }),
   /** Give the first message of a chat to several agents. */
@@ -205,6 +207,14 @@ export const api = {
   answerRun: (flowId: string, request: string, body: { answers?: Record<string, string>; answer?: string }) =>
     send<void>("POST", `/mobile/runs/${encodeURIComponent(flowId)}/inputs/${request}`, body),
 };
+
+export interface WorkSettings {
+  /** In days. Without it, flows stay in the list. */
+  archiveAfter: number | null;
+  keepAwake: boolean;
+  /** This computer can be kept awake. */
+  canStayAwake: boolean;
+}
 
 /** Whether Atelier starts when the person signs in to the computer. */
 export interface AtLoginState { supported: boolean; on: boolean }

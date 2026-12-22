@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { FileText, Folder, FolderGit2, MessageSquare, SquareTerminal, Workflow } from "lucide-react";
 import { DialogOverlay, DialogPortal } from "@/components/ui/dialog";
-import { openFile, openWorkflow, showSession } from "./actions";
+import { PHONE } from "@/hooks/useIsMobile";
+import { openChat, openFile, openWorkflow, showSession } from "./actions";
 import { api } from "./api";
 import { useData, useFiles, useWorkflows } from "./data";
 import { best } from "./fuzzy";
@@ -33,7 +34,7 @@ export function Palette({ mode, onClose, commands, space }: {
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onCloseAutoFocus={(e) => e.preventDefault()}
-          className="fixed left-1/2 top-[12vh] z-modal flex max-h-[70vh] w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-md border border-border-strong bg-card shadow-2xl outline-none"
+          className="fixed left-1/2 top-[12vh] z-modal flex max-h-[70vh] max-lg:top-[calc(env(safe-area-inset-top)+0.5rem)] max-lg:max-h-[calc(var(--visible-height,100dvh)-env(safe-area-inset-top)-1rem)] w-[calc(100vw-1rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-md border border-border-strong bg-card shadow-2xl outline-none"
         >
           <DialogPrimitive.Title className="sr-only">{mode === "files" ? "Open a file" : "Find anything"}</DialogPrimitive.Title>
           {mode && <Search mode={mode} commands={commands} space={space} onClose={onClose} />}
@@ -55,7 +56,10 @@ function Search({ mode, commands, space, onClose }: {
 
   const others = useMemo((): Command[] => {
     if (mode === "files") return [];
-    const { setSpace } = useLayout.getState();
+    // On a phone a folder shows nothing by itself.
+    const phone = window.matchMedia(PHONE).matches;
+    const go = (path: string) => (phone ? void openChat(path) : useLayout.getState().setSpace(path));
+    const named = (name: string) => (phone ? `New flow in ${name}` : name);
     return [
       ...[...sessions].filter((s) => !s.archived).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).map((session): Command => ({
         id: session.id, name: session.title, hint: fileName(session.space),
@@ -67,8 +71,8 @@ function Search({ mode, commands, space, onClose }: {
         run: () => void openWorkflow(space!, name),
       })),
       ...(spaces ?? []).flatMap((s): Command[] => [
-        { id: s.path, name: s.name, hint: "Folder", icon: <Folder />, run: () => setSpace(s.path) },
-        ...s.worktrees.map((w): Command => ({ id: w.path, name: w.branch ?? w.name, hint: `Worktree of ${s.name}`, icon: <FolderGit2 />, run: () => setSpace(w.path) })),
+        { id: s.path, name: named(s.name), hint: "Folder", icon: <Folder />, run: () => go(s.path) },
+        ...s.worktrees.map((w): Command => ({ id: w.path, name: named(w.branch ?? w.name), hint: `Worktree of ${s.name}`, icon: <FolderGit2 />, run: () => go(w.path) })),
       ]),
     ];
   }, [mode, sessions, commands, workflows, spaces, space]);
@@ -125,7 +129,7 @@ function Search({ mode, commands, space, onClose }: {
           if (e.key === "Enter") { e.preventDefault(); run(found[picked]); }
         }}
         placeholder={mode === "files" ? "Open a file" : "Find a flow, a file, a workflow or a command"}
-        className="h-12 shrink-0 border-b border-border bg-transparent px-4 text-sm outline-none"
+        className="h-12 shrink-0 border-b border-border bg-transparent px-4 text-sm outline-none pointer-coarse:text-base"
       />
       <div id="palette-list" role="listbox" aria-label="Results" className="min-h-0 overflow-y-auto p-1.5">
         {found.map((command, index) => (

@@ -329,6 +329,16 @@ export async function archive(session: Session, archived: boolean) {
   toast(`“${session.title}” is in the archive`, { action: { label: "Undo", onClick: () => void put(session, { archived: false }) } });
 }
 
+/** Take a flow out of the list until a time. `said` tells the person when. */
+export async function snooze(session: Session, until: number, said: string) {
+  if (!(await act(api.changeChat(session.id, { snoozed: until })))) return;
+  forget(session);
+  toast(`“${session.title}” is snoozed ${said}`, { action: { label: "Undo", onClick: () => void wake(session) } });
+}
+
+/** Bring a flow back that was snoozed. */
+export const wake = (session: Session) => act(api.changeChat(session.id, { snoozed: 0 }));
+
 /** Keep a flow at the top of the list. */
 export const pin = (session: Session, pinned: boolean) => put(session, { pinned });
 

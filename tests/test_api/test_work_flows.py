@@ -326,8 +326,8 @@ def test_a_message_can_name_another_flow(serve, project, tmp_path):
     view = wait(client, id)
     user = view["items"][0]
     assert user["about"] == [{"id": other, "title": "Look at the login"}]
-    prompt = [json.loads(line) for path in record.glob("*.jsonl")
-              for line in path.read_text().splitlines()][-1]
+    [prompt] = [blocks for path in record.glob("*.jsonl") for line in path.read_text().splitlines()
+                if text in json.dumps(blocks := json.loads(line), ensure_ascii=False)]
     # This agent takes no tools, so it gets what was said there.
     assert "User: Look at the login" in prompt[1]["text"]
     assert "Assistant: the answer" in prompt[1]["text"]

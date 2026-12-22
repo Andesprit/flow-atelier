@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import {
-  Archive, CalendarClock, ChevronDown, ChevronRight, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, History, MessageSquarePlus, Pin, Plus, Smartphone,
+  AlarmClock, Archive, ArrowLeft, CalendarClock, ChevronDown, ChevronRight, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, History, MessageSquarePlus, Pin, Plus, Settings, Smartphone,
   SquareTerminal, Trash2, Workflow,
 } from "lucide-react";
 import { HERE } from "@/config/env";
@@ -8,7 +8,8 @@ import { PHONE } from "@/hooks/useIsMobile";
 import { cn } from "@/lib/cn";
 import { act, bring, open, openChat, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
 import { api } from "./api";
-import { AddFolder, NewWorktree } from "./dialogs";
+import { snoozedOnes } from "./attention";
+import { AddFolder, NewWorktree, showSettings } from "./dialogs";
 import { showPlans } from "./Later";
 import { loadSpaces, placeOf, useData } from "./data";
 import { panes, sameView, useLayout } from "./layout";
@@ -50,58 +51,71 @@ export function family(sessions: Session[]): { tops: Session[]; under: Map<strin
 const statesOf = (session: Session, under: Map<string, Session[]>): SessionState[] =>
   [session.state, ...(under.get(session.id) ?? []).flatMap((child) => statesOf(child, under))];
 
-export function Sidebar({ phone, onPhone }: {
+const below = "flex min-h-8 shrink-0 items-center gap-2 border-t border-border px-3 text-label text-muted-foreground hover:text-foreground pointer-coarse:min-h-11";
+
+/** Which flows the list shows. */
+type Shelf = "open" | "snoozed" | "archived";
+const TITLES: Record<Shelf, string> = { open: "Flows", snoozed: "Snoozed", archived: "Archived" };
+
+export function Sidebar({ phone, onPhone, onFind }: {
   /** It fills the screen of a phone, where it is the way to everything. */
   phone?: boolean;
   /** Show how to use the workspace on a phone. */
   onPhone?: () => void;
+  onFind?: () => void;
 }) {
   const spaces = useData((s) => s.spaces);
   const sessions = useWork((s) => s.sessions);
   const plans = useWork((s) => s.plans.length);
   const [adding, setAdding] = useState(false);
-  const [archived, setArchived] = useState(false);
+  const [chosen, setShelf] = useState<Shelf>("open");
   const [branching, setBranching] = useState<Space | null>(null);
-  const hidden = sessions.some((s) => s.archived);
+  const away = useMemo(() => snoozedOnes(sessions), [sessions]);
+  const counts = { archived: sessions.some((s) => s.archived), snoozed: sessions.filter((s) => s.snoozed && !s.archived).length };
+  // The last one that was snoozed has come back.
+  const shelf = chosen === "snoozed" && !counts.snoozed ? "open" : chosen;
+  const main = shelf === "open";
 
   const { bySpace, under, pinned } = useMemo(() => {
     const groups = new Map<string, Session[]>();
-    const { tops, under } = family(sessions.filter((session) => !!session.archived === archived));
-    const pinned = archived ? [] : tops.filter((session) => session.pinned);
+    const { tops, under } = family(sessions.filter((session) =>
+      shelf === (session.archived ? "archived" : away.has(session.id) ? "snoozed" : "open")));
+    const pinned = !main ? [] : tops.filter((session) => session.pinned);
     for (const session of tops) {
       if (pinned.includes(session)) continue;
       if (!groups.has(session.space)) groups.set(session.space, []);
       groups.get(session.space)!.push(session);
     }
     return { bySpace: groups, under, pinned };
-  }, [sessions, archived]);
+  }, [sessions, away, shelf, main]);
   // Worktrees that only subflows work in. Those show under the flow they belong to.
   const borrowed = useMemo(() => new Set([...under.values()].flat().map((session) => session.space)), [under]);
   const states = (path: string) => (bySpace.get(path) ?? []).flatMap((session) => statesOf(session, under));
 
   return (
     <nav aria-label="Folders and flows" className={cn("flex h-full flex-col", !phone && "bg-card/50")}>
-      {phone ? <ListHeader archived={archived} onAdd={() => setAdding(true)} /> : (
+      {phone ? <ListHeader title={TITLES[shelf]} onAdd={() => setAdding(true)} onFind={onFind} /> : (
         <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border pl-3 pr-1 text-body pointer-coarse:h-12">
-          <span className="min-w-0 flex-1 text-muted-foreground">{archived ? "Archived" : <NowMenu />}</span>
+          <span className="min-w-0 flex-1 text-muted-foreground">{main ? <NowMenu /> : TITLES[shelf]}</span>
           {HERE && onPhone && <IconButton label="Use on your phone" onClick={onPhone}><Smartphone /></IconButton>}
           <IconButton label="Add a folder" onClick={() => setAdding(true)}><FolderPlus /></IconButton>
+          <IconButton label="Settings" shortcut="Mod+," onClick={showSettings}><Settings /></IconButton>
         </div>
       )}
       <div className={cn("min-h-0 flex-1 overflow-y-auto p-1.5", phone && "pb-24")}>
-        {phone && !archived && <Now />}
+        {phone && main && <Now />}
         {pinned.length > 0 && (
           <section aria-label="Pinned" className="mb-2">
             <h2 className="flex min-h-7 items-center gap-2 px-1.5 font-sans text-label font-normal normal-case tracking-normal text-muted-foreground"><Pin className="size-3" /> Pinned</h2>
             <ul>{pinned.map((session) => <Family key={session.id} session={session} under={under} />)}</ul>
           </section>
         )}
-        {spaces?.map((space) => (
+        {spaces?.filter((space) => main || [space, ...space.worktrees].some((place) => bySpace.has(place.path))).map((space) => (
           <div key={space.path} className="mb-1.5">
             <Group path={space.path} space={space} title={space.name} branch={space.branch} group={bySpace.get(space.path)} under={under}
               states={[space.path, ...space.worktrees.map((w) => w.path)].flatMap(states)}
               onWorktree={() => setBranching(space)} />
-            {space.worktrees.filter((tree) => bySpace.has(tree.path) || !borrowed.has(tree.path)).map((tree) => (
+            {space.worktrees.filter((tree) => bySpace.has(tree.path) || (main && !borrowed.has(tree.path))).map((tree) => (
               <Group key={tree.path} path={tree.path} space={space} title={(tree.branch ?? tree.name).replace(/^atelier\//, "")} branch={null} worktree={tree.managed ? "managed" : "own"}
                 group={bySpace.get(tree.path)} under={under} states={states(tree.path)} />
             ))}
@@ -113,17 +127,21 @@ export function Sidebar({ phone, onPhone }: {
           </button>
         )}
       </div>
-      {plans > 0 && !archived && (
-        <button type="button" onClick={showPlans}
-          className="flex min-h-8 shrink-0 items-center gap-2 border-t border-border px-3 text-label text-muted-foreground hover:text-foreground pointer-coarse:min-h-11">
-          <CalendarClock className="size-3.5" />Planned<span className="tabular-nums">{plans}</span>
+      {plans > 0 && main && (
+        <button type="button" onClick={showPlans} className={below}>
+          <CalendarClock className="size-3.5" />Planned{" "}<span className="tabular-nums">{plans}</span>
         </button>
       )}
-      {(hidden || archived) && (
-        <button type="button" onClick={() => setArchived(!archived)}
-          className="flex min-h-8 shrink-0 items-center gap-2 border-t border-border px-3 text-label text-muted-foreground hover:text-foreground pointer-coarse:min-h-11">
-          <Archive className="size-3.5" />{archived ? "Back to the open ones" : "Archived"}
+      {main && counts.snoozed > 0 && (
+        <button type="button" onClick={() => setShelf("snoozed")} className={below}>
+          <AlarmClock className="size-3.5" />Snoozed{" "}<span className="tabular-nums">{counts.snoozed}</span>
         </button>
+      )}
+      {main && counts.archived && (
+        <button type="button" onClick={() => setShelf("archived")} className={below}><Archive className="size-3.5" />Archived</button>
+      )}
+      {!main && (
+        <button type="button" onClick={() => setShelf("open")} className={below}><ArrowLeft className="size-3.5" />Back to the open ones</button>
       )}
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
       <NewWorktree space={branching} onClose={() => setBranching(null)} />

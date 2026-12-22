@@ -12,7 +12,6 @@ import contextlib
 import hashlib
 import json
 import logging
-import os
 import re
 import secrets
 import shutil
@@ -20,7 +19,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -53,7 +52,6 @@ CODE_TRIES = 5
 # Without letters and digits that look alike.
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 SEEN_SECONDS = 60
-AWAKE_SECONDS = 15
 BODY_BYTES = 4096
 _STATIC = Path(__file__).resolve().parents[2] / "dist"
 # What a browser fetches for the icon and the installed app, often without cookies.
@@ -81,8 +79,6 @@ class Phone:
     def __init__(self, path: Path) -> None:
         self.path = path
         self.app: ASGIApp | None = None
-        # Whether something works now, so the computer must not fall asleep.
-        self.busy: Callable[[], bool] = lambda: False
         self.on = False
         self.port: int | None = None
         self.devices: dict[str, dict[str, Any]] = {}
@@ -90,7 +86,6 @@ class Phone:
         self._live: dict[str, set[asyncio.Task[Any]]] = {}
         self._server: uvicorn.Server | None = None
         self._serving: asyncio.Task[Any] | None = None
-        self._waking: asyncio.Task[Any] | None = None
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
             self.on, self.port = bool(saved["on"]), saved["port"]
@@ -140,8 +135,6 @@ class Phone:
                                 timeout_graceful_shutdown=1)
         self._server = _Server(config)
         self._serving = asyncio.create_task(self._server.serve(sockets=[door]))
-        if sys.platform == "darwin" and shutil.which("caffeinate"):
-            self._waking = asyncio.create_task(self._stay_awake())
 
     def _bind(self) -> socket.socket:
         # A device remembers the address it was paired at, so the port stays the same.
@@ -156,9 +149,6 @@ class Phone:
 
     async def stop(self) -> None:
         """Close the door for as long as this server runs."""
-        if self._waking:
-            self._waking.cancel()
-            self._waking = None
         for id in list(self._live):
             self._drop(id)
         if self._server and self._serving:
@@ -166,23 +156,6 @@ class Phone:
             await asyncio.wait([self._serving], timeout=5)
             self._serving.cancel()
         self._server = self._serving = None
-
-    async def _stay_awake(self) -> None:
-        """Keep a Mac awake while phones may come in: on mains power always, on battery only
-        while something works."""
-        have, holder = "", None
-        try:
-            while True:
-                if have != (want := "-i" if self.busy() else "-s"):
-                    now = await asyncio.create_subprocess_exec(
-                        "caffeinate", want, "-w", str(os.getpid()))
-                    if holder:
-                        holder.terminate()
-                    have, holder = want, now
-                await asyncio.sleep(AWAKE_SECONDS)
-        finally:
-            if holder:
-                holder.terminate()
 
     # --- Pairing ---------------------------------------------------------------------
 

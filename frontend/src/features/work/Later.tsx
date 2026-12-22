@@ -19,11 +19,23 @@ const HOUR = 3600_000;
 const EVERY: Record<Every, string> = { hour: "every hour", day: "every day", weekday: "Monday to Friday", week: "every week" };
 
 /** The day `days` from now, at an hour of the clock. */
-function dayAt(days: number, hour: number): Date {
+export function dayAt(days: number, hour: number): Date {
   const at = new Date();
   at.setDate(at.getDate() + days);
   at.setHours(hour, 0, 0, 0);
   return at;
+}
+
+/** Times a person often means, from now on. */
+export function soon(): { label: string; at: number }[] {
+  const now = new Date();
+  const day = (label: string, days: number, hour: number) => ({ label, at: dayAt(days, hour).getTime() / 1000 });
+  return [
+    { label: "In an hour", at: (now.getTime() + HOUR) / 1000 },
+    ...(now.getHours() < 8 ? [day("This morning", 0, 9)] : []),
+    ...(now.getHours() < 18 ? [day("This evening", 0, 19)] : []),
+    day("Tomorrow morning", 1, 9),
+  ];
 }
 
 /** A time the way a person says it: "today at 15:05". */
@@ -38,7 +50,7 @@ export function sayWhen(seconds: number): string {
 }
 
 /** What a date box holds: the clock here, to the minute. */
-const boxed = (at: Date) => new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+export const boxed = (at: Date) => new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
 export async function planIt(plan: NewPlan): Promise<boolean> {
   const done = await act(api.plan(plan).then(() => true));
@@ -66,13 +78,9 @@ export function LaterMenu({ disabled, body, chat, git, onDone, more }: {
   /** What else can be done with the message. */
   more: MenuItem[];
 }) {
-  const at = (time: Date) => async () => {
-    if (await planIt({ ...body(), at: time.getTime() / 1000 })) onDone();
-  };
+  const send = async (at: number) => { if (await planIt({ ...body(), at })) onDone(); };
   const items = [
-    { label: "In an hour", icon: <Clock3 />, onSelect: () => void at(new Date(Date.now() + HOUR))() },
-    ...(new Date().getHours() < 18 ? [{ label: "This evening", hint: sayWhen(dayAt(0, 19).getTime() / 1000), icon: <Clock3 />, onSelect: () => void at(dayAt(0, 19))() }] : []),
-    { label: "Tomorrow morning", hint: sayWhen(dayAt(1, 9).getTime() / 1000), icon: <Clock3 />, onSelect: () => void at(dayAt(1, 9))() },
+    ...soon().map(({ label, at }) => ({ label, hint: sayWhen(at), icon: <Clock3 />, onSelect: () => void send(at) })),
     null,
     { label: "Choose a time or repeat it", icon: <CalendarClock />, onSelect: () => askWhen({ body: body(), chat, git, onDone }) },
     null,

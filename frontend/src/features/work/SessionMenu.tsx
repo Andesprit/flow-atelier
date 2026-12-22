@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { create } from "zustand";
-import { Archive, ArchiveRestore, CopyPlus, PencilLine, Pin, PinOff, Split, Trash2 } from "lucide-react";
+import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, CopyPlus, PencilLine, Pin, PinOff, Split, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { archive, closeSession, copyChat, deleteFlow, pin, rename, sideFlow, workflowOf } from "./actions";
+import { archive, closeSession, copyChat, deleteFlow, pin, rename, sideFlow, wake, workflowOf } from "./actions";
 import { useData } from "./data";
+import { askSnooze } from "./Snooze";
 import { useWork } from "./store";
 import type { Session, Worktree } from "./types";
 import { RenameBox, type MenuItem } from "./ui";
@@ -80,6 +81,11 @@ export function useSessionItems(session: Session | undefined, flows = 0): {
       label: session.pinned ? "Unpin" : "Pin to the top", icon: session.pinned ? <PinOff /> : <Pin />,
       onSelect: () => void pin(session, !session.pinned),
     });
+  }
+  if (session.kind === "agent" && !session.archived && !session.parent) {
+    items.push(session.snoozed
+      ? { label: "Bring it back now", icon: <AlarmClockOff />, onSelect: () => void wake(session) }
+      : { label: "Snooze", icon: <AlarmClock />, onSelect: () => askSnooze(session) });
   }
   if (lasts) {
     items.push({

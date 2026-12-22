@@ -15,6 +15,7 @@ import { FIX } from "./RunPane";
 import { Requests } from "./RunThread";
 import { Plan } from "./Steps";
 import { useWork, watch, type Transcript as Conversation } from "./store";
+import { Snoozed } from "./Snooze";
 import { AtWork, Parent } from "./Subflows";
 import { Transcript } from "./Transcript";
 import type { ChatDetail, PlanItem, RunItem } from "./types";
@@ -116,7 +117,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
   }
 
   return (
-    <Follow footer={composer} reset={said} header={detail.parent && <Parent id={detail.parent} space={space} />}>
+    <Follow footer={composer} reset={said} header={detail.parent ? <Parent id={detail.parent} space={space} /> : <Snoozed session={detail} />}>
       <div ref={talk}><Transcript items={items} earlier={earlier} before={before} session={detail.id} parent={detail.parent ?? undefined} space={space} working={working} pinned={plan?.id} /></div>
       <Quote area={talk} session={detail.id} />
       {detail.state === "working" && (

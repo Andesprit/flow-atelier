@@ -26,6 +26,14 @@ SEARCH_LIMIT = 300
 SKIPPED = {"node_modules", ".git", ".venv", "venv", "__pycache__", "dist", "build", "target"}
 
 
+SETTINGS = {
+    # Days until a flow that nobody uses goes to the archive, or ``None`` for never.
+    "archive_after": 14,
+    # The computer does not fall asleep while a flow works.
+    "keep_awake": True,
+}
+
+
 class Conflict(WorkspaceError):
     """The file changed on disk after the page read it."""
 
@@ -69,6 +77,15 @@ class Spaces:
         somebody else must not bring commands that run here.
         """
         self._save(actions={**self._read().get("actions", {}), project: actions})
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        """What the person chose for the workspace on this computer."""
+        return {**SETTINGS, **self._read().get("settings", {})}
+
+    def set(self, **changed: Any) -> None:
+        """Change some of the settings."""
+        self._save(settings={**self.settings, **changed})
 
     def projects(self) -> list[Path]:
         """Return the listed folders that still exist, this server's own first."""

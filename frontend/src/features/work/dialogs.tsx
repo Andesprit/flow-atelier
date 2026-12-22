@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
+import { create } from "zustand";
 import { Folder, FolderGit2, FolderUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,6 +12,16 @@ import { loadSpaces, useData } from "./data";
 import { useLayout } from "./layout";
 import type { Space } from "./types";
 import { fileName } from "./ui";
+
+const Settings = lazy(() => import("./Settings"));
+const useSettings = create<{ shown: boolean }>(() => ({ shown: false }));
+export const showSettings = () => useSettings.setState({ shown: true });
+
+/** The settings of the workspace, read when they are first asked for. */
+export function SettingsDialog() {
+  const shown = useSettings((s) => s.shown);
+  return shown && <Suspense fallback={null}><Settings onClose={() => useSettings.setState({ shown: false })} /></Suspense>;
+}
 
 /** Choose a folder of the computer Atelier runs on. */
 export function AddFolder({ opened, onClose }: { opened: boolean; onClose: () => void }) {

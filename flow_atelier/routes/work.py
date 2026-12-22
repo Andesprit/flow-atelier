@@ -20,6 +20,7 @@ from fastapi import (
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import HTTPConnection
 
+from flow_atelier.services.api.awake import can_stay_awake
 from flow_atelier.services.api.base import origin_allowed, websocket_authenticated
 from flow_atelier.services.workspace import editors, git, spaces
 from flow_atelier.services.workspace.agents import LEVELS, WORKFLOW, check_image
@@ -94,6 +95,25 @@ async def add_space(body: Folder, work: Work) -> dict[str, str]:
 async def remove_space(path: str, work: Work) -> Response:
     work.spaces.remove(path)
     return Response(status_code=204)
+
+
+class Settings(Body):
+    archive_after: int | None = Field(None, ge=1, le=365)
+    keep_awake: bool | None = None
+
+
+@router.get("/settings")
+async def read_settings(work: Work) -> dict[str, Any]:
+    """Return what the person chose for the workspace, and what this computer can do."""
+    return {**work.spaces.settings, "can_stay_awake": can_stay_awake()}
+
+
+@router.patch("/settings")
+async def change_settings(body: Settings, work: Work) -> dict[str, Any]:
+    """Change the settings that are named."""
+    work.spaces.set(**body.model_dump(exclude_unset=True))
+    work.tidy()
+    return await read_settings(work)
 
 
 class Clone(Body):
@@ -586,6 +606,8 @@ class ChatChange(Body):
     value: str | None = None
     archived: bool | None = None
     pinned: bool | None = None
+    # Out of the list until this time. 0 brings it back.
+    snoozed: float | None = None
     # Look after the pull request of its folder.
     minds: bool | None = None
 
@@ -602,6 +624,8 @@ async def change_chat(chat_id: str, body: ChatChange, work: Work) -> dict[str, A
         work.put_away(chat, body.archived)
     if body.pinned is not None:
         chat.pinned = body.pinned
+    if body.snoozed is not None:
+        work.snooze(chat, body.snoozed)
     if body.minds is not None:
         await work.requests.watch(chat, body.minds)
     if body.harness and body.harness != chat.harness:

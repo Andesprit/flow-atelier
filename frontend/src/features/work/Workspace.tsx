@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useNavigate } from "react-router-dom";
 import {
   AppWindow, BellRing, CalendarClock, Columns2, Files, GitCompare, History, MessageSquarePlus, PanelLeft, Play, Plus, Power, Rows2, Search,
-  Smartphone, SquareArrowOutUpRight, SquareTerminal, Workflow, X,
+  Settings, Smartphone, SquareArrowOutUpRight, SquareTerminal, Workflow, X,
 } from "lucide-react";
 import { HERE } from "@/config/env";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -14,7 +14,7 @@ import { nextWaiting, useAttention } from "./attention";
 import { ChangesPanel } from "./ChangesPanel";
 import { CommandMenu, OpenIn, useEditors, useFolder } from "./Commands";
 import { filesChanged, loadSpaces, placeOf, useData, usePoll } from "./data";
-import { AddFolder } from "./dialogs";
+import { AddFolder, SettingsDialog, showSettings } from "./dialogs";
 import { FilesPanel, SearchPanel } from "./FilesPanel";
 import {
   EMPTY, focusedPane, focusPane, moveTab, openTab, panes, stepPane, toggleZoom, useLayout, type SidePanel, type Tab,
@@ -27,6 +27,7 @@ import { shut, splitHere, Start, TabPanes, useViewName } from "./Panes";
 import { OpenHeader, useFlowLink, usePhoneRoute, useVisibleHeight } from "./Phone";
 import { DeleteDialog } from "./SessionMenu";
 import { Sidebar } from "./Sidebar";
+import { SnoozeDialog } from "./Snooze";
 import { connect, useWork } from "./store";
 import { IconButton, isMac, Menu, type MenuItem } from "./ui";
 
@@ -111,11 +112,13 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       { id: "workflow", name: "Run a workflow", icon: <Workflow />, run: here((s) => open(s, { kind: "workflow", ref: "" })) },
       ...(HERE ? [{ id: "browser", name: "View a local site", icon: <AppWindow />, run: here((s) => open(s, { kind: "browser", ref: "" }, "row")) }] : []),
       { id: "next", name: "Go to the next that needs you", shortcut: "Alt+U", icon: <BellRing />, run: nextWaiting },
-      { id: "right", name: "Split to the right", shortcut: "Mod+\\", icon: <Columns2 />, run: here((s) => splitHere(s, "row")) },
-      { id: "down", name: "Split down", shortcut: "Mod+Shift+\\", icon: <Rows2 />, run: here((s) => splitHere(s, "column")) },
-      { id: "zoom", name: "Fill the tab with this pane", shortcut: "Alt+Z", run: here((s) => edit(s, toggleZoom)) },
-      { id: "close", name: "Close this pane", shortcut: "Alt+W", run: here((s) => { const pane = focusedPane(s); if (pane) void shut(s, pane); }) },
-      { id: "sidebar", name: "Show or hide the sidebar", shortcut: "Mod+B", icon: <PanelLeft />, run: toggleSidebar },
+      ...(phone ? [] : [
+        { id: "right", name: "Split to the right", shortcut: "Mod+\\", icon: <Columns2 />, run: here((s) => splitHere(s, "row")) },
+        { id: "down", name: "Split down", shortcut: "Mod+Shift+\\", icon: <Rows2 />, run: here((s) => splitHere(s, "column")) },
+        { id: "zoom", name: "Fill the tab with this pane", shortcut: "Alt+Z", run: here((s) => edit(s, toggleZoom)) },
+        { id: "close", name: "Close this pane", shortcut: "Alt+W", run: here((s) => { const pane = focusedPane(s); if (pane) void shut(s, pane); }) },
+        { id: "sidebar", name: "Show or hide the sidebar", shortcut: "Mod+B", icon: <PanelLeft />, run: toggleSidebar },
+      ]),
       ...PANELS.map((p): Command => ({ id: p.id, name: p.name, shortcut: p.shortcut, icon: <p.icon />, run: () => showPanel(p.id) })),
       ...(actions ?? []).map((action): Command => ({
         id: `action ${action.name}`, name: action.name, hint: action.command, icon: <Play />, run: here((s) => void runAction(s, action)),
@@ -128,10 +131,11 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       { id: "folder", name: "Add a folder", run: () => setAdding(true) },
       ...(HERE ? [{ id: "phone", name: "Use on your phone", icon: <Smartphone />, run: () => setPairing(true) },
         { id: "login", name: "Start Atelier when I sign in", icon: <Power />, run: () => setPairing(true) }] : []),
+      { id: "settings", name: "Settings", shortcut: "Mod+,", icon: <Settings />, run: showSettings },
       { id: "designer", name: "Open the workflow designer", run: () => navigate("/designer") },
       { id: "dashboard", name: "Open the run history", run: () => navigate("/dashboard") },
     ];
-  }, [space, edit, showPanel, toggleSidebar, navigate, editors, actions]);
+  }, [space, edit, showPanel, toggleSidebar, navigate, editors, actions, phone]);
   useShortcuts(space, commands, setPalette);
 
   const panelBody = (name: SidePanel | null) =>
@@ -150,6 +154,14 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
     </p>
   );
 
+  const dialogs = (
+    <>
+      <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} />
+      <AddFolder opened={adding} onClose={() => setAdding(false)} />
+      <LaterDialogs /><DeleteDialog /><PastDialog /><SnoozeDialog /><SettingsDialog />
+    </>
+  );
+
   if (phone) {
     const saved = (actions ?? []).map((action): MenuItem => ({
       label: action.name, hint: action.command, icon: <Play />, onSelect: () => { if (space) void runAction(space, action); },
@@ -159,7 +171,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         {!listed && space && <OpenHeader space={space} desk={desk} onPanel={showPanel} commands={saved} />}
         {trouble}
         <div hidden={!listed} className="relative min-h-0 flex-1">
-          <Sidebar phone />
+          <Sidebar phone onFind={() => setPalette("all")} />
           {space && <NewFlow space={space} />}
         </div>
         <div hidden={listed} className="flex min-h-0 flex-1 flex-col">
@@ -171,8 +183,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
             {panelBody(drawer)}
           </SheetContent>
         </Sheet>
-        <AddFolder opened={adding} onClose={() => setAdding(false)} />
-        <LaterDialogs /><DeleteDialog /><PastDialog />
+        {dialogs}
       </div>
     );
   }
@@ -213,9 +224,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
           {panelBody(panel)}
         </aside>
       )}
-      <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} />
-      <AddFolder opened={adding} onClose={() => setAdding(false)} />
-      <LaterDialogs /><DeleteDialog /><PastDialog />
+      {dialogs}
       {pairing && <Suspense fallback={null}><PhoneDialog onClose={() => setPairing(false)} /></Suspense>}
     </div>
   );
@@ -349,7 +358,7 @@ function useShortcuts(space: string | null, commands: Command[], setPalette: (mo
       if (document.querySelector("[role=dialog][data-state=open]")) return;
       const inTerminal = !!(event.target as HTMLElement).closest?.(".xterm");
       const mod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-      const key = event.code.replace(/^(Key|Digit)/, "").replace("Backslash", "\\");
+      const key = event.code.replace(/^(Key|Digit)/, "").replace("Backslash", "\\").replace("Comma", ",");
       const run = (work: () => void) => {
         event.preventDefault();
         event.stopPropagation();

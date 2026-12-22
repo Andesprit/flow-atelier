@@ -8,6 +8,9 @@ import { ChatPane } from "@/features/work/ChatPane";
 import { useData } from "@/features/work/data";
 import { useLayout } from "@/features/work/layout";
 import { Sidebar } from "@/features/work/Sidebar";
+import { SettingsDialog } from "@/features/work/dialogs";
+import { SnoozeDialog } from "@/features/work/Snooze";
+import { nextWaiting } from "@/features/work/attention";
 import { useWork } from "@/features/work/store";
 import type { ChatDetail, Session } from "@/features/work/types";
 
@@ -17,6 +20,9 @@ vi.mock("@/features/work/api", () => ({
   api: new Proxy({}, { get: (_, name: string) => (...args: unknown[]) => {
     calls.list.push([name, ...args]);
     return Promise.resolve(name === "copyChat" ? { id: "side", kind: "agent", space: "/demo", state: "idle", title: "New flow" }
+      : name === "atLogin" ? { supported: false, on: false }
+      : name === "settings" ? { archiveAfter: 14, keepAwake: true, canStayAwake: true }
+      : name === "changeSettings" ? { archiveAfter: null, keepAwake: true, canStayAwake: true, ...args[0] as object }
       : name === "files" ? { files: [] } : name === "agents" || name === "workflows" ? [] : {});
   } }),
 }));
@@ -26,7 +32,7 @@ const flow = (id: string, over: Partial<Session> = {}): Session =>
   ({ id, kind: "agent", space: "/demo", state: "idle", title: `Flow ${id}`, harness: "codex", createdAt: 1, updatedAt: 1, ...over });
 const show = (sessions: Session[]) => {
   useWork.setState({ link: "open", listed: true, sessions, chats: {}, gone: [] });
-  render(<ThemeProvider><MemoryRouter><Sidebar /><Toaster /></MemoryRouter></ThemeProvider>);
+  render(<ThemeProvider><MemoryRouter><Sidebar /><SnoozeDialog /><SettingsDialog /><Toaster /></MemoryRouter></ThemeProvider>);
 };
 const choose = (title: string, item: string | RegExp) => {
   fireEvent.click(screen.getByRole("button", { name: `More for ${title}` }));
@@ -63,6 +69,45 @@ describe("the list of flows", () => {
     await waitFor(() => expect(called("changeChat")).toEqual([
       ["changeChat", "a", { archived: true }], ["changeChat", "a", { archived: false }],
     ]));
+  });
+
+  it("snoozes a flow, and keeps it and its subflows apart until then", async () => {
+    show([flow("a"), flow("b", { snoozed: 4102444800, state: "done" }), flow("b1", { parent: "b", state: "failed" })]);
+    expect(screen.queryByText("Flow b")).toBeNull();
+    expect(screen.queryByText("Flow b1")).toBeNull();
+    // Nothing of it asks for a look.
+    expect(screen.queryByRole("button", { name: /to look at/ })).toBeNull();
+    nextWaiting();
+    expect(useLayout.getState().desks["/demo"]).toBeUndefined();
+
+    choose("Flow a", "Snooze");
+    fireEvent.click(await screen.findByRole("button", { name: /Tomorrow morning/ }));
+    await screen.findByText(/is snoozed until tomorrow at/);
+    const [, id, { snoozed }] = called("changeChat")[0] as [string, string, { snoozed: number }];
+    expect([id, new Date(snoozed * 1000).getHours()]).toEqual(["a", 9]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Snoozed 1" }));
+    screen.getByText("Flow b");
+    expect(screen.queryByText("Flow a")).toBeNull();
+    choose("Flow b", "Bring it back now");
+    expect(called("changeChat")[1]).toEqual(["changeChat", "b", { snoozed: 0 }]);
+    // The last one is back, so the list is too.
+    act(() => useWork.setState({ sessions: [flow("a"), flow("b")] }));
+    screen.getByText("Flow a");
+  });
+
+  it("changes the settings of the workspace", async () => {
+    show([flow("a")]);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const box = await screen.findByRole("combobox", { name: /Move quiet flows/ });
+    expect((box as HTMLSelectElement).value).toBe("14");
+    fireEvent.change(box, { target: { value: "" } });
+    await waitFor(() => expect((box as HTMLSelectElement).value).toBe(""));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Keep this computer awake/ }));
+    await waitFor(() => expect(called("changeSettings")).toEqual([
+      ["changeSettings", { archiveAfter: null }], ["changeSettings", { keepAwake: false }],
+    ]));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
   });
 
   it("says what goes on now, and leads to it", () => {

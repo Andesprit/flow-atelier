@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { create } from "zustand";
-import { MessageCircleQuestion } from "lucide-react";
+import { MessageCircleQuestion, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
@@ -9,7 +9,7 @@ import { api } from "./api";
 import { Markdown } from "./Markdown";
 import { Output, StepBody } from "./Steps";
 import type { AskItem, ChatDetail, FormField, FormItem, FormValue, Item, ToolItem } from "./types";
-import { isTouch, isWriting, useStray } from "./ui";
+import { IconButton, isTouch, isWriting, useStray } from "./ui";
 import { Effects, useReview } from "./WorkflowForm";
 
 /** What an agent waits for, the first asked first. */
@@ -249,8 +249,8 @@ function Form({ form, more, session, focused, from }: {
               </legend>
               <Answers field={field} value={values[field.id]} onValue={(value) => set(field, value)} numbered={quick} />
               {note && (
-                <Input className="mt-1.5" value={String(values[note.id] ?? "")} onChange={(e) => set(note, e.target.value)}
-                  aria-label={`Your own answer: ${asked(field).main}`} placeholder={field.options.length ? "Something else" : "Add a note"} />
+                <Words className="mt-1.5" value={String(values[note.id] ?? "")} onValue={(value) => set(note, value)}
+                  label={`Your own answer: ${asked(field).main}`} placeholder={field.options.length ? "Something else" : "Add a note"} />
               )}
             </fieldset>
           );
@@ -271,6 +271,35 @@ function Form({ form, more, session, focused, from }: {
   );
 }
 
+/** The person's own words. A file they add becomes its path, for the agent to read it. */
+function Words({ value, onValue, label, placeholder, className }: {
+  value: string; onValue: (value: string) => void; label: string; placeholder?: string; className?: string;
+}) {
+  const chooser = useRef<HTMLInputElement>(null);
+  const [adding, setAdding] = useState(false);
+  const latest = useRef(value);
+  latest.current = value;
+  const add = async (files: File[]) => {
+    setAdding(true);
+    const kept = await Promise.all(files.map((file) => act(api.attach(file))));
+    setAdding(false);
+    const paths = kept.flatMap((file) => (file ? [file.path] : []));
+    if (paths.length) onValue([latest.current.trim(), ...paths].filter(Boolean).join(" "));
+  };
+  return (
+    <div className={cn("flex items-center gap-1", className)}>
+      <Input value={value} onChange={(e) => onValue(e.target.value)} aria-label={label} placeholder={adding ? "Adding the file…" : placeholder} autoComplete="off"
+        onPaste={(e) => {
+          if (!e.clipboardData.files.length || e.clipboardData.getData("text/plain")) return;
+          e.preventDefault();
+          void add([...e.clipboardData.files]);
+        }} />
+      <input ref={chooser} type="file" multiple hidden onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+      <IconButton label="Add a file to this answer" disabled={adding} onClick={() => chooser.current?.click()}><Paperclip /></IconButton>
+    </div>
+  );
+}
+
 function Answers({ field, value, onValue, numbered }: {
   field: FormField; value: FormValue | undefined; onValue: (value: FormValue) => void; numbered: boolean;
 }): ReactNode {
@@ -280,6 +309,9 @@ function Answers({ field, value, onValue, numbered }: {
         <input type="checkbox" checked={value === true} onChange={(e) => onValue(e.target.checked)} className="accent-primary" /> Yes
       </label>
     );
+  }
+  if (field.type === "string" && !field.secret) {
+    return <Words label={asked(field).main} value={String(value ?? "")} onValue={onValue} />;
   }
   if (field.type !== "choice" && field.type !== "choices") {
     return (

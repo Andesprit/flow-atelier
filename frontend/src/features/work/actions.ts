@@ -508,7 +508,7 @@ export async function attach(flow: string, file: File, sees: boolean) {
   const kept = read ? undefined : await act(api.attach(file));
   const now = useDrafts.getState().drafts[flow];
   if (read) setDraft(flow, { images: [...(now?.images ?? []), read] });
-  if (kept) setDraft(flow, { attached: [...(now?.attached ?? []), kept] });
+  if (kept) setDraft(flow, { attached: [...(now?.attached ?? []), { id: kept.id, name: kept.name }] });
   count(-1);
 }
 

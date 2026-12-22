@@ -222,7 +222,7 @@ export const api = {
   item: (chat: string, id: string) => get<Item>(`/work/chats/${chat}/item`, { id }),
   /** What was said in a flow, as plain text. */
   chatText: (chat: string) => get<{ text: string }>(`/work/chats/${chat}/text`),
-  attach: (file: File) => send<Attached>("POST", "/work/attachments", file, { name: file.name }),
+  attach: (file: File) => send<Attached & { path: string }>("POST", "/work/attachments", file, { name: file.name }),
   continueRun: (id: string) => send<void>("POST", `/work/chats/${id}/continue`),
 
   plan: (body: NewPlan) => send<void>("POST", "/work/later", body),

@@ -712,7 +712,9 @@ class Image(Body):
     data: str
 
 
-class Attached(Body):
+class Attached(BaseModel):
+    """What a file became when it was attached. Where it is, the server knows itself."""
+
     id: str = Field(pattern=r"^[0-9a-f]{32}$")
     name: str = Field(max_length=300)
 
@@ -764,8 +766,12 @@ async def _message(work: Workspace, space: str, harness: str,
 
 @router.post("/attachments")
 async def attach(name: str, request: Request, work: Work) -> dict[str, str]:
-    """Keep a file for the next message. The body is the file itself."""
-    return await work.attach(name, request.stream())
+    """Keep a file for the next message. The body is the file itself.
+
+    Its ``path`` is for an answer to an agent, which is only text.
+    """
+    file = await work.attach(name, request.stream())
+    return {**file, "path": str(work.attached / file["id"] / file["name"])}
 
 
 @router.get("/chats/search")

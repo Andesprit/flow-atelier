@@ -55,6 +55,9 @@ its model, and what it may do:
 Not every agent can be held to a level. A `*` beside the level means this one
 cannot; hover over it for the reason.
 
+When an agent asks something, choose an answer or write your own. A picture or
+a file can go with it.
+
 A message sent while the agent works waits for the turn to end. The lightning
 button stops the turn and sends it now. More ways to send:
 

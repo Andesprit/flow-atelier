@@ -33,7 +33,7 @@ vi.mock("@/features/work/api", () => {
     item: { id: "t", at: 1, kind: "tool", title: "Edit app.py", tool: "edit", status: "completed", text: "the whole output" },
     cutChat: { text: "go", images: [], attached: [] },
     copyChat: { id: "n", kind: "agent", space: "/demo", state: "idle", title: "New flow (copy)" },
-    attach: { id: "f1", name: "brief.pdf" },
+    attach: { id: "f1", name: "brief.pdf", path: "/files/f1/brief.pdf" },
     issues: [{ number: 12, title: "Count is wrong", kind: "issue" }],
     editors: [{ id: "code", name: "VS Code" }],
     newTerminal: { id: "t", kind: "terminal", space: "/demo", state: "idle", title: "Terminal" },
@@ -571,6 +571,16 @@ describe("questions from the agent", () => {
     fireEvent.change(own, { target: { value: "2 of them" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(called("fillForm")).toEqual([["fillForm", "c", "f", [["q_custom", "2 of them"]]]]));
+  });
+
+  it("take a file as its path", async () => {
+    ask([field("q", { type: "choice", text: "Which layout?", options: options("Wide", "Narrow") }), field("q_custom", { of: "q" })]);
+    const own = screen.getByLabelText<HTMLInputElement>("Your own answer: Which layout?");
+    fireEvent.change(own, { target: { value: "Like this:" } });
+    fireEvent.paste(own, { clipboardData: { files: [new File(["x"], "layout.png")], getData: () => "" } });
+    await waitFor(() => expect(own.value).toBe("Like this: /files/f1/brief.pdf"));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(called("fillForm")).toHaveLength(1));
   });
 
   it("wait until every needed answer is there, and can be skipped", async () => {

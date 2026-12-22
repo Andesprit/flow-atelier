@@ -32,9 +32,11 @@ def heard(tmp_path):
     """What the agent was sent, in its own words."""
     log = tmp_path / "log"
     log.mkdir()
+    known = []  # Each agent has a file, named by its process: that says nothing of its age.
 
     def read():
-        return "".join(p.read_text() for p in sorted(log.glob("*.jsonl")))
+        known.extend(sorted(p for p in log.glob("*.jsonl") if p not in known))
+        return "".join(p.read_text() for p in known)
 
     read.path = str(log)
     return read

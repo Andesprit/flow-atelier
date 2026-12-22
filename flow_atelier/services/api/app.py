@@ -50,6 +50,9 @@ from flow_atelier.services.web_push import WebPush
 from flow_atelier.services.workspace.hub import Workspace
 from flow_atelier.services.workspace.shown import PAGE
 
+# Windows reads the type from its registry, where another program may have changed it.
+mimetypes.add_type("text/javascript", ".js")
+
 # Bundled SPA assets. Lives inside the package (flow_atelier/dist/) so it ships
 # in the wheel and is found both from a source checkout and an installed wheel.
 _STATIC_DIR = Path(__file__).resolve().parents[2] / "dist"

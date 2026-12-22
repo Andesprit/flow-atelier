@@ -9,7 +9,9 @@ import asyncio
 import os
 import re
 import shutil
+import sys
 import tempfile
+from collections.abc import Callable
 from contextlib import suppress
 from itertools import batched
 from pathlib import Path
@@ -406,7 +408,8 @@ async def snapshot(root: Path, ref: str | None = None) -> str:
     with tempfile.TemporaryDirectory(prefix="atelier-index-") as scratch:
         copy = Path(scratch) / "index"
         if index.is_file():  # Keeps git from reading every unchanged file again.
-            shutil.copyfile(index, copy)
+            # By its time, git knows which files may have changed within the same second.
+            shutil.copy2(index, copy)
         env = {"GIT_INDEX_FILE": str(copy), **AUTHOR}
         await run(root, "-c", "advice.addEmbeddedRepo=false", "add", "-A", "--ignore-errors",
                   env=env, ok=(0, 1))
@@ -568,7 +571,7 @@ async def worktrees(root: Path) -> list[dict[str, Any]]:
         for field in fields:
             key, _, value = field.partition(" ")
             if key == "worktree":
-                entry["path"] = value
+                entry["path"] = str(Path(value))  # Git writes C:/ on Windows.
             elif key == "branch":
                 entry["branch"] = value.removeprefix("refs/heads/")
         if entry["path"] and not any(f.startswith(("prunable", "bare")) for f in fields):
@@ -684,6 +687,15 @@ async def start(folder: Path, name: str) -> Path:
     return path.resolve()
 
 
+def delete_folder(path: Path) -> None:
+    """Delete a folder with all in it, also what Git made read-only, which Windows keeps."""
+    def again(remove: Callable[[str], Any], name: str, _: BaseException) -> None:
+        os.chmod(name, 0o600)
+        remove(name)
+
+    shutil.rmtree(path, onexc=again if sys.platform == "win32" else None)
+
+
 async def clone(address: str, folder: Path) -> Path:
     """Copy a repository into a new folder inside ``folder``.
 
@@ -702,6 +714,7 @@ async def clone(address: str, folder: Path) -> Path:
     try:
         await run(folder, "clone", "--", address, str(path), timeout=1800)
     except BaseException:  # A stopped copy would be in the way of the next try.
-        shutil.rmtree(path, ignore_errors=True)
+        with suppress(OSError):
+            delete_folder(path)
         raise
     return path.resolve()

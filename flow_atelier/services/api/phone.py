@@ -381,7 +381,9 @@ def computer_name() -> str:
 
 def _run(*command: str) -> str:
     try:
-        return subprocess.run(command, capture_output=True, text=True, timeout=3).stdout
+        # Tailscale writes UTF-8, also where the console of Windows has another code page.
+        return subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=3).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 

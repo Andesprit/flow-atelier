@@ -228,6 +228,7 @@ def test_an_agent_signs_in_with_a_code(serve, project, tmp_path):
     last(client, id, "notice", text="You are signed in to fake.")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no terminals yet")
 def test_an_agent_signs_in_with_a_program(serve, project, tmp_path):
     client, id = signed_out(serve, project, tmp_path)
     terminal = client.post(f"/work/chats/{id}/sign-in", json={"way": "program"}).json()["terminal"]

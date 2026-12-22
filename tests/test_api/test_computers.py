@@ -1,5 +1,7 @@
 """One computer shows the flows of another, and leads the browser there."""
 import json
+import socket
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -78,7 +80,8 @@ def test_the_flows_of_another_computer_show_up_and_change(door, desk, project): 
         door.delete(f"/phone/devices/{device['id']}")
         news(page, lambda one: one["state"] == "refused")
     key = desk.app.state.computers.known[made["id"]]["key"]
-    assert desk.app.state.computers.path.stat().st_mode & 0o77 == 0
+    if sys.platform != "win32":
+        assert desk.app.state.computers.path.stat().st_mode & 0o77 == 0
     assert key not in str(there)
 
 
@@ -225,7 +228,7 @@ def test_a_computer_that_was_there_is_looked_for_at_once(desk, monkeypatch):  # 
 
         time.sleep(0.05)
         if len(times) < 4:
-            page.socket.close()  # As when it falls asleep.
+            page.socket.shutdown(socket.SHUT_RDWR)  # As when it falls asleep.
         else:
             page.recv()
 

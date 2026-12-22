@@ -1,6 +1,7 @@
 """Phones pair with a one-time code, and get nothing without it."""
 import asyncio
 import json
+import sys
 import time
 
 import httpx
@@ -88,7 +89,7 @@ def test_a_paired_device_does_all_but_pair_others(door, project):
     wait(door, chat)
     assert said(chat_view(door, chat)) == ["hello phone"]
     made = device.post("/work/terminals", json={"space": str(project)})
-    assert made.status_code == 200
+    assert made.status_code == (422 if sys.platform == "win32" else 200)  # It has none yet.
     for method, path, body in (("GET", "/phone", None), ("PUT", "/phone", {"on": False}),
                                ("POST", "/phone/code", None)):
         assert device.request(method, path, json=body).status_code == 403, path

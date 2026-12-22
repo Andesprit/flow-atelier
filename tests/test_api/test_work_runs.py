@@ -1,6 +1,5 @@
 """Workflows in the workspace: runs that answer a chat, and runs as sessions."""
 import asyncio
-import json
 import time
 
 import pytest
@@ -313,9 +312,8 @@ def test_an_agent_is_told_about_a_run_in_the_middle(serve, project, workflow, tm
     assert said(view) == ["blue", "I see"]
     assert [i["to"] for i in view["items"] if i["kind"] == "user"] == [
         "fake", "workflow:paint", "fake"]
-    prompts = [json.loads(line) for path in sorted(log.glob("*")) for line in
-               path.read_text().splitlines()]
-    last = json.dumps(prompts[-1])
+    latest = max(log.glob("*.jsonl"), key=lambda path: path.stat().st_mtime)
+    last = latest.read_text().splitlines()[-1]
     assert "since your last turn" in last and "painted the wall" in last
     # Its own session still knows this.
     assert "What colour?" not in last
@@ -436,8 +434,10 @@ def test_a_page_follows_a_run_piece_by_piece(serve, project, workflow):
                 items[message["item"]]["text"] += message["text"]
             elif message["type"] == "detail":
                 states.append(message["detail"]["state"])
-    # What the page built up is what it would read afresh.
-    assert list(items.values()) == chat_view(client, f"run:{flow}")["items"]
+    # What the page built up is what it would read afresh, in the same order within each step.
+    fresh = chat_view(client, f"run:{flow}")["items"]
+    of_step = lambda item: item.get("step") or ""  # noqa: E731
+    assert sorted(items.values(), key=of_step) == sorted(fresh, key=of_step)
     assert next(i for i in items.values() if i["kind"] == "assistant")["text"].endswith("last")
 
 

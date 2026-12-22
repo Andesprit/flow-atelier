@@ -28,7 +28,7 @@ def take(client, project, id="old-1", **body):
 def test_an_old_conversation_goes_on_as_a_flow(serve, project, tmp_path):
     record = tmp_path / "record"
     record.mkdir()
-    TALK[1]["user"] = f"[@app.py](file://{project}/app.py)"
+    TALK[1]["user"] = f"[@app.py]({project.as_uri()}/app.py)"
     client = serve(reload="load", past=OLD, replay=TALK, turns=[{"chunks": ["and tested"]}],
                    record_path=str(record))
     listed = past(client, project).json()

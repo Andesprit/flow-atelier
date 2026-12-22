@@ -332,7 +332,8 @@ def test_nothing_of_a_strangers_pull_request_runs_by_itself(serve, project, monk
                              json={"space": str(project), "number": 7}).json()
         assert opened["stranger"] == theirs
         assert opened["runs"] == ([".claude/settings.json", "web/.mcp.json"] if theirs else [])
-    assert len(client.app.state.workspace.terminals) == (0 if theirs else 1)
+    alone = not theirs and sys.platform != "win32"  # Windows has no terminals yet.
+    assert len(client.app.state.workspace.terminals) == int(alone)
 
 
 def test_an_agent_cannot_pass_another_tool_off_as_a_flow_tool(serve, project):

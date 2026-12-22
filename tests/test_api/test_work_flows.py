@@ -1,6 +1,7 @@
 """Flows that start other flows, and agents that ask questions."""
 import json
 import os
+import sys
 import time
 
 from flow_atelier.services.workspace import subflows
@@ -120,8 +121,9 @@ def test_a_subflow_can_work_in_its_own_copy(serve, project):
     assert client.get("/work/files", params={"space": child["space"]}).json()["files"] == [
         ".gitignore", "app.py", "new.py"]
     assert "brief" not in view["items"][0]
-    terminals = client.app.state.workspace.terminals.values()
-    assert [(t.name, t.space) for t in terminals] == [("Install", child["space"])]
+    if sys.platform != "win32":  # It has no terminals yet.
+        terminals = client.app.state.workspace.terminals.values()
+        assert [(t.name, t.space) for t in terminals] == [("Install", child["space"])]
     assert child["space"] in use(client, parent, "wait_for_flows", flows=[child["id"]])
 
 
@@ -389,7 +391,9 @@ def test_a_secret_reaches_the_agent_as_a_file_only(serve, project, monkeypatch):
     said = use(client, id, "ask_for_secret", **asked)
     assert "s3cret" not in said
     file = next((client.app.state.workspace.folder / "secrets" / id).iterdir())
-    assert str(file) in said and file.read_text() == "s3cret" and file.stat().st_mode & 0o77 == 0
+    assert str(file) in said and file.read_text() == "s3cret"
+    if sys.platform != "win32":
+        assert file.stat().st_mode & 0o77 == 0
     # Nor is it in what is saved or shown.
     wait(client, id)
     assert "s3cret" not in json.dumps(chat_view(client, id)["items"])

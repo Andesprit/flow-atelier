@@ -48,9 +48,10 @@ tasks:
 """
     )
     (bundle / "report.sh").write_text(
-        'date -u "+Built on this computer at %Y-%m-%d %H:%M:%S UTC" >> report.txt\n'
+        'date -u "+Built on this computer at %Y-%m-%d %H:%M:%S UTC" >> report.txt\n',
+        newline="\n",  # A shell takes the end of a line on Windows for a part of the name.
     )
-    (bundle / "verify.sh").write_text("test -s report.txt\n")
+    (bundle / "verify.sh").write_text("test -s report.txt\n", newline="\n")
 
 
 def review(lines):

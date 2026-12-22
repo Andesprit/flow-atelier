@@ -44,7 +44,7 @@ def test_remote_shell_cannot_consume_the_runner_terminal(tmp_path, monkeypatch):
     local, fid = prepared(tmp_path, Plane(), "user")
     project = tmp_path / "project"
     helper = project / ".atelier/conduits/run/helper"
-    helper.write_text("if read -r answer; then echo inherited; else echo closed; fi > input-state\n")
+    helper.write_text("if read -r answer; then echo inherited; else echo closed; fi > input-state\n", newline="\n")
     local.approve(fid, "run")
     peer = ManagedPeer(fid)
     spawn = asyncio.create_subprocess_exec
@@ -69,7 +69,7 @@ async def test_stop_active_process_confirmed_after_cleanup_and_safe_replay(tmp_p
     local, fid = prepared(tmp_path, Plane(), "user")
     project = tmp_path / "project"
     helper = project / ".atelier/conduits/run/helper"
-    helper.write_text("echo launched >> count\nsleep 30\necho finished >> count\n")
+    helper.write_text("echo launched >> count\nsleep 30\necho finished >> count\n", newline="\n")
     local.approve(fid,"run")
     peer = ManagedPeer(fid)
     worker = Worker(local, peer)

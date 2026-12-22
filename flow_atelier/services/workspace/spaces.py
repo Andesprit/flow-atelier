@@ -10,7 +10,6 @@ import asyncio
 import hashlib
 import json
 import os
-import shutil
 from contextlib import suppress
 from itertools import batched
 from pathlib import Path
@@ -314,7 +313,7 @@ def move_file(path: Path, target: Path) -> None:
 def delete_file(path: Path) -> None:
     """Delete a file or folder."""
     if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
+        git.delete_folder(path)
     elif path.exists() or path.is_symlink():
         path.unlink()
     else:

@@ -23,6 +23,7 @@ from collections import deque
 from collections.abc import Callable
 from contextlib import AsyncExitStack, suppress
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
@@ -530,7 +531,9 @@ class AgentSession(_ProbeClient):
         """Start the agent's process, without a session, and return what it can do."""
         assert self.executor is not None
         cmd, *args = without_npx(self.executor.launch_cmd)
-        spawn = acp.spawn_agent_process if sys.platform == "win32" else _spawn_agent
+        # Agents write longer lines than asyncio reads unless told.
+        spawn = (partial(acp.spawn_agent_process, transport_kwargs={"limit": 8 * 1024 * 1024})
+                 if sys.platform == "win32" else _spawn_agent)
         self._received = self._handled = 0
         self._stderr.clear()
         self._conn, self._proc = await self._stack.enter_async_context(
@@ -1421,7 +1424,10 @@ class AgentSession(_ProbeClient):
             return ""
 
         def name(link: re.Match[str]) -> str:
-            path = self._short(unquote(link[1]))
+            path = unquote(link[1])
+            if sys.platform == "win32":  # There is a slash before the drive.
+                path = path.lstrip("/")
+            path = self._short(path)
             return "@" + (Path(path).name if Path(path).is_absolute() else path)
 
         # A link is a part of its own, with no space before it.

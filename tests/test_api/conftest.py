@@ -28,8 +28,9 @@ def project(tmp_path):
     git(folder, "init", "-b", "main")
     git(folder, "config", "user.name", "T")
     git(folder, "config", "user.email", "t@example.com")
-    (folder / ".gitignore").write_text("ignored/\n.atelier/\n")
-    (folder / "app.py").write_text("one\ntwo\n")
+    # The same bytes on Windows, where a new line would become two characters.
+    (folder / ".gitignore").write_text("ignored/\n.atelier/\n", newline="\n")
+    (folder / "app.py").write_text("one\ntwo\n", newline="\n")
     git(folder, "add", "-A")
     git(folder, "commit", "-m", "first")
     return folder

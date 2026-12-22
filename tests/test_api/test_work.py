@@ -359,6 +359,17 @@ def test_a_turn_names_the_flows_that_worked_beside_it(serve, project):
     assert [end["beside"] for end in ends] == [["Test it"], ["Fix it"]]
 
 
+def test_a_change_of_the_same_size_in_the_same_second_is_saved(project):
+    time.sleep(1 - time.time() % 1)
+    (project / "app.py").write_text("one\ntwo\n", newline="\n")
+    git(project, "add", "app.py")
+    (project / "app.py").write_text("two\none\n", newline="\n")
+    time.sleep(1 - time.time() % 1)
+    saved = asyncio.run(git_service.snapshot(project))
+    text = asyncio.run(git_service.run(project, "show", f"{saved}:app.py"))
+    assert text.split() == ["two", "one"]
+
+
 def test_an_ignored_file_survives_going_back(serve, project):
     (project / ".gitignore").write_text(".atelier/\nsecret.env\n")
     (project / "secret.env").write_text("key\n")

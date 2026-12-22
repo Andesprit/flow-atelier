@@ -20,8 +20,8 @@ def heard(tmp_path):
     folder.mkdir()
 
     def read():
-        return [json.loads(line) for file in sorted(folder.glob("*.jsonl"))
-                for line in file.read_text().splitlines()]
+        files = sorted(folder.glob("*.jsonl"), key=lambda file: file.stat().st_mtime)
+        return [json.loads(line) for file in files for line in file.read_text().splitlines()]
 
     read.path = str(folder)
     return read
@@ -52,7 +52,8 @@ def test_a_flow_goes_on_in_a_worktree_with_its_changes(serve, project, heard, re
     view = write(client, chat, "Go on")
     assert view["items"][3]["text"] == "This flow goes on in atelier/fix-the-login."
     asked = json.dumps(heard()[-1])
-    assert "moved this conversation to another folder" in asked and str(there) in asked
+    assert "moved this conversation to another folder" in asked
+    assert json.dumps(str(there))[1:-1] in asked
     # One that remembers hears only what is new.
     assert ("Fix the login" in asked.split("next message")[0]) is (reload is None)
     # What an earlier turn changed can still be read and undone.
@@ -126,7 +127,7 @@ def test_a_message_written_during_a_move_waits_for_it(serve, project, heard, slo
     there = going.result().json()["space"]
     view = wait(client, chat, state=("done",))
     assert [i["kind"] for i in view["items"]][-4:] == ["notice", "user", "assistant", "turn_end"]
-    assert there in json.dumps(heard()[-1])
+    assert json.dumps(there)[1:-1] in json.dumps(heard()[-1])
 
 
 def test_an_agent_in_the_other_folder_begins_after_the_work_arrived(serve, project, slowly):

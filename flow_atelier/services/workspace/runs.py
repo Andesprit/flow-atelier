@@ -8,6 +8,7 @@ name as the place they belong to, and a ``run_end`` with the result.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections import defaultdict
 from datetime import datetime
@@ -326,7 +327,7 @@ class RunThread:
 def _talk(id: str, steps: list[IntermediateStep], root: str) -> list[Item]:
     """Turn an agent's saved steps into messages, thoughts and tool calls."""
     def short(path: str) -> str:
-        return path.removeprefix(f"{root}/")
+        return path.removeprefix(root + os.sep)
 
     items: list[Item] = []
     calls: dict[str, Item] = {}

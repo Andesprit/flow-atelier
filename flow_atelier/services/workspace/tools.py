@@ -132,6 +132,8 @@ def parsed(text: str) -> dict[str, dict[str, Any]]:
 
 def _of_command(line: str) -> str:
     """Name a server after its command: the package it runs, or else its program."""
+    if sys.platform == "win32":  # As above, but only the name counts here.
+        line = line.replace("\\", "/")
     words = [word for word in shlex.split(line) if not re.match(r"\w+=", word)]
     plain = [word for word in words[1:] if not word.startswith("-") and "://" not in word]
     if Path(words[0]).name in ("npx", "uvx", "bunx", "pipx", "node", "python", "python3", "bun"):
@@ -333,7 +335,7 @@ class ToolServers:
             except TimeoutError:
                 why = f"It did not answer within {TRY_SECONDS} seconds"
             except (Exception, BaseExceptionGroup) as exc:  # noqa: BLE001 - told to the person.
-                why = _why(exc)
+                why = _why(exc, server.get("command"))
             said.seek(0)
             last = [line.strip() for line in said.read()[-4000:].splitlines() if line.strip()]
         raise WorkspaceError("\n".join([why, *last[-3:]]))
@@ -365,7 +367,7 @@ async def _connected(server: dict[str, Any], said: TextIO) -> AsyncIterator[Clie
             yield session
 
 
-def _why(error: BaseException) -> str:
+def _why(error: BaseException, program: str | None) -> str:
     """Say in a line why a server could not be reached."""
     from httpx import HTTPStatusError
 
@@ -378,5 +380,6 @@ def _why(error: BaseException) -> str:
                     "it as a header, as its docs say")
         return f"It answered with error {code}"
     if isinstance(error, FileNotFoundError):
-        return f"{error.filename or 'Its program'} is not on this computer"
+        # Windows does not say which file.
+        return f"{error.filename or program or 'Its program'} is not on this computer"
     return str(error) or type(error).__name__

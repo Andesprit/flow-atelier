@@ -1,5 +1,6 @@
 """Flows that are put off or archived by themselves, and what keeps the computer awake."""
 import asyncio
+import sys
 import time
 
 import pytest
@@ -84,6 +85,7 @@ def test_what_keeps_the_computer_awake(serve, project):
     assert (work.awake(False), work.awake(True)) == (None, "-i")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for caffeinate is a script")
 async def test_caffeinate_is_held_only_while_wanted(tmp_path, monkeypatch):
     log = tmp_path / "log"
     fake = tmp_path / "caffeinate"

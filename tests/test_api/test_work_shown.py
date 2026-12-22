@@ -57,7 +57,8 @@ def preview(client, project, path="site/index.html"):
 def site(project):
     (project / "site").mkdir()
     (project / "site" / "index.html").write_text(
-        "<!DOCTYPE html>\n<meta charset=utf-8><link rel=stylesheet href=../look.css>")
+        "<!DOCTYPE html>\n<meta charset=utf-8><link rel=stylesheet href=../look.css>",
+        newline="\n")
     (project / "look.css").write_text("p {}")
     (project / ".env").write_text("KEY=secret")
     (project / "data.json").write_text("{}")

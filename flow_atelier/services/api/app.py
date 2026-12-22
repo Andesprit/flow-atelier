@@ -398,7 +398,7 @@ class FastApiServer(ApiServerBase):
                     # The only inline script applies the saved theme before first paint.
                     "Content-Security-Policy": (
                         "default-src 'self'; "
-                        "script-src 'self' 'sha256-1G9wfX3SAFuNp6c2D3ARazNfC3dmtFF+vHXOqfWilLc='; "
+                        "script-src 'self' 'sha256-JNTlmzrbyyW4v/QwdsSEArMpuUjLsuKlZbAHaDnWnHU='; "
                         "style-src 'self' 'unsafe-inline'; "
                         f"connect-src 'self' ws://127.0.0.1:* ws://localhost:* {own}"
                         # Pictures added to a chat, and the person's own local site in a pane.

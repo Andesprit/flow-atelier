@@ -9,6 +9,7 @@ import { Composer, LEVEL_NAMES, Queue } from "./Composer";
 import { placeOf, useData } from "./data";
 import { FindBar } from "./Find";
 import { Follow, useSeen } from "./follow";
+import { Row } from "./Line";
 import { PlannedHere } from "./Later";
 import { Quote } from "./Quote";
 import { RequestStrip, useRequest } from "./Request";
@@ -17,7 +18,7 @@ import { Requests } from "./RunThread";
 import { Plan } from "./Steps";
 import { useWork, watch, type Transcript as Conversation } from "./store";
 import { Snoozed } from "./Snooze";
-import { AtWork, Parent } from "./Subflows";
+import { AtWork, Parent, useSubflows } from "./Subflows";
 import { Transcript } from "./Transcript";
 import type { ChatDetail, Level, PlanItem, RunItem } from "./types";
 import { Clock, Menu, STATES, type MenuItem } from "./ui";
@@ -67,6 +68,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
   const place = placeOf(useData((s) => s.spaces), space);
   const working = detail.state === "working" || detail.state === "blocked";
   const fresh = items.length === 0;
+  const helped = useSubflows(detail.id).some((flow) => flow.state === "working" || flow.state === "blocked");
   const workflow = workflowOf(detail.harness);
 
   const turn = useMemo(() => {
@@ -111,7 +113,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
         {detail.parent && <Parent id={detail.parent} space={space} />}
         <div className="mx-auto my-auto w-full max-w-2xl p-4 pb-[8vh]">
           {workflow ? <About name={workflow} space={space} /> : (
-            <h2 className="mb-4 text-center font-display text-head">
+            <h2 className="mb-5 text-center font-display text-head">
               {place?.name === "No project" ? <>What do you need? <FolderMenu chat={detail} name={place.name} /></> : (
                 <>What should change in <span className="whitespace-nowrap"><FolderMenu chat={detail} name={place?.name ?? "this folder"} />?</span></>
               )}
@@ -128,16 +130,16 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
       {detail.parent ? <Parent id={detail.parent} space={space} /> : <Snoozed session={detail} />}
       <FindBar flow={detail.id} visible={visible} />
     </>}>
-      <div ref={talk} data-flow={detail.id}><Transcript items={items} earlier={earlier} before={before} session={detail.id} parent={detail.parent ?? undefined} space={space} working={working} pinned={plan?.id} /></div>
+      <div ref={talk} data-flow={detail.id}><Transcript items={items} earlier={earlier} before={before} session={detail.id} parent={detail.parent ?? undefined} space={space} working={working} over={!working && !helped} pinned={plan?.id} /></div>
       <Quote area={talk} session={detail.id} />
       {/* Not the clock, or a screen reader would read out every second. */}
       <p role="status" className="sr-only">{STATES[detail.state === "idle" ? "done" : detail.state].label}</p>
-      {detail.state === "working" && (
-        <p className="mt-3 flex items-center gap-2 text-body text-muted-foreground">
-          <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />
-          {detail.stopping ? "Stopping…" : detail.connecting ? `Starting ${detail.harness}…` : <Clock since={turn[0]?.at} label="Working" />}
-        </p>
-      )}
+      {detail.state === "working" ? (
+        <Row mark="work" line="half" className="flex-1 pb-8 pt-2 [--at:22px]">
+          <p className="text-read font-medium leading-7">{detail.stopping ? "Stopping…" : detail.connecting ? `Starting ${detail.harness}…` : <Clock since={turn[0]?.at} label="Working" />}</p>
+        </Row>
+      // The line goes on down to what is asked, below.
+      ) : detail.state === "blocked" || helped ? <Row line={run?.status === "running" ? "wait" : "full"} className="min-h-6 flex-1" /> : <div className="min-h-8" />}
     </Follow>
   );
 }

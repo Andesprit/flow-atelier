@@ -21,7 +21,7 @@ function startSooner(): Plugin {
         const screen = files.find((f) => f.type === "chunk" && f.facadeModuleId?.endsWith("/work/Workspace.tsx"));
         if (screen?.type !== "chunk") return;
         const scripts = [screen.fileName, ...screen.imports].filter((name) => name !== chunk?.fileName);
-        const font = files.find((f) => /geist-sans-latin-400-normal.*\.woff2$/.test(f.fileName));
+        const font = files.find((f) => /barlow-latin-400-normal.*\.woff2$/.test(f.fileName));
         return [
           ...scripts.map((name) => ({ tag: "link", attrs: { rel: "modulepreload", crossorigin: true, href: `/${name}` }, injectTo: "head" as const })),
           ...(font ? [{ tag: "link", attrs: { rel: "preload", as: "font", type: "font/woff2", crossorigin: true, href: `/${font.fileName}` }, injectTo: "head" as const }] : []),

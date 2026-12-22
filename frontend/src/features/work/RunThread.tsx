@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
 import { act, open, openFile, openWorkflow, recipeOf } from "./actions";
 import { api } from "./api";
+import { Row, type Line, type Mark } from "./Line";
 import { CopyIcon, Markdown } from "./Markdown";
 import type { InputRequest } from "./runs";
 import { blocks, Fold, Output, plural, StepBody, Steps } from "./Steps";
@@ -15,14 +16,14 @@ import { RUN, useWork, watch, type Transcript } from "./store";
 import type { Item, RequestItem, RunDetail, RunEndItem, RunItem, RunStatus, StepItem, WorkflowItem } from "./types";
 import { Clock, IconButton, isTouch, isWriting, took, useStray } from "./ui";
 
-const STATES: Record<StepItem["state"], { label: string; icon: typeof Circle; tone: string }> = {
-  pending: { label: "Not started", icon: Circle, tone: "text-muted-foreground/40" },
-  running: { label: "Running", icon: LoaderCircle, tone: "text-primary animate-spin [animation-duration:1.6s]" },
-  completed: { label: "Done", icon: CircleCheck, tone: "text-ok" },
-  failed: { label: "Failed", icon: CircleX, tone: "text-destructive" },
-  stopped: { label: "Stopped", icon: CircleSlash, tone: "text-muted-foreground" },
-  skipped: { label: "Skipped", icon: CircleSlash, tone: "text-muted-foreground/60" },
-  cancelled: { label: "Did not run", icon: CircleSlash, tone: "text-muted-foreground/60" },
+const STATES: Record<StepItem["state"], { label: string; icon: typeof Circle; tone: string; mark: Mark }> = {
+  pending: { label: "Not started", icon: Circle, tone: "text-muted-foreground/40", mark: "wait" },
+  running: { label: "Running", icon: LoaderCircle, tone: "text-flow animate-spin [animation-duration:1.6s]", mark: "work" },
+  completed: { label: "Done", icon: CircleCheck, tone: "text-ok", mark: "done" },
+  failed: { label: "Failed", icon: CircleX, tone: "text-destructive", mark: "fail" },
+  stopped: { label: "Stopped", icon: CircleSlash, tone: "text-muted-foreground", mark: "stop" },
+  skipped: { label: "Skipped", icon: CircleSlash, tone: "text-muted-foreground/60", mark: "wait" },
+  cancelled: { label: "Did not run", icon: CircleSlash, tone: "text-muted-foreground/60", mark: "wait" },
 };
 
 /** Who or what does a step, in the words of the page. */
@@ -49,8 +50,10 @@ export function useRun(flow: string): Transcript<RunDetail> | undefined {
   return useWork((s) => s.chats[id]) as Transcript<RunDetail> | undefined;
 }
 
-/** What a run did, step by step. */
-export const Thread = memo(function Thread({ items, going, space }: { items: Item[]; going: boolean; space: string }) {
+const waits = (step: StepItem) => step.state === "pending" || step.state === "skipped" || step.state === "cancelled";
+
+/** What a run did, step by step. `whole` when nothing else comes before and after it on the line. */
+export const Thread = memo(function Thread({ items, going, space, whole }: { items: Item[]; going: boolean; space: string; whole?: boolean }) {
   const groups = useMemo(() => {
     const found = new Map<string | null, Item[]>();
     for (const item of items) {
@@ -65,34 +68,39 @@ export const Thread = memo(function Thread({ items, going, space }: { items: Ite
   const latest = going && !steps.some((step) => step.state === "running") ? steps.filter((step) => step.at).pop()?.id : undefined;
   return (
     <ol aria-label="Steps">
-      {steps.map((step) => <StepRow key={step.id} step={step} groups={groups} latest={step.id === latest} space={space} />)}
+      {steps.map((step, index) => (
+        <StepRow key={step.id} step={step} groups={groups} latest={step.id === latest} space={space}
+          // The colour goes as far as the work has come. After a run that is over the talk goes on.
+          line={waits(step) && (going || whole) ? "wait" : (going || whole) && steps.slice(index + 1).every(waits) && index < steps.length - 1 ? "half" : "full"} />
+      ))}
     </ol>
   );
 });
 
-function StepRow({ step, groups, latest, space }: {
+function StepRow({ step, groups, latest, space, line }: {
   step: StepItem; groups: Map<string | null, Item[]>; latest: boolean; space: string;
+  /** Its piece of the flow. A step inside another has none. */
+  line?: Line;
 }) {
   const all = groups.get(step.id) ?? [];
   const inside = all.filter((item) => item.kind !== "request");
   const [chosen, setChosen] = useState<boolean>();
-  const { label, icon: Icon, tone } = inside.length < all.length
-    ? { label: "Needs you", icon: CircleAlert, tone: "text-warning" } : STATES[step.state];
+  const { label, icon: Icon, tone, mark } = inside.length < all.length
+    ? { label: "Needs you", icon: CircleAlert, tone: "text-warning", mark: "ask" as const } : STATES[step.state];
   const more = inside.length > 0 || !!step.prompt;
   const opened = more && (chosen ?? (latest || step.state === "running" || step.state === "failed"));
   const agent = step.tool.startsWith("harness:");
-  const waits = step.state === "pending" || step.state === "skipped" || step.state === "cancelled";
-  return (
-    <li>
+  const body = (
+    <>
       <button type="button" aria-expanded={more ? opened : undefined} disabled={!more} onClick={() => setChosen(!opened)}
-        className={cn("flex min-h-8 w-full min-w-0 items-center gap-2 rounded-sm px-1.5 text-left text-body enabled:hover:bg-muted pointer-coarse:min-h-11",
-          waits && "text-muted-foreground")}>
-        <Icon role="img" aria-label={label} className={cn("size-3.5 shrink-0", tone)} />
-        <span className="max-w-[45%] shrink-0 truncate">{step.name}</span>
+        className={cn("flex min-w-0 items-center gap-2 rounded-sm text-left enabled:hover:bg-muted pointer-coarse:min-h-11",
+          line ? "-mx-2 min-h-11 w-[calc(100%+1rem)] px-2 text-item" : "min-h-8 w-full px-1.5 text-body", waits(step) && "text-muted-foreground")}>
+        {!line && <Icon role="img" aria-label={label} className={cn("size-3.5 shrink-0", tone)} />}
+        <span className={cn("max-w-[45%] shrink-0 truncate", line && "font-semibold")}>{step.name}</span>
         {(step.of > 1 || step.round > 1) && (
           <span className="shrink-0 text-label tabular-nums text-muted-foreground">{step.round}{step.of > 1 && ` of ${step.of}`}</span>
         )}
-        <span className="min-w-0 flex-1 truncate text-label text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate text-body text-muted-foreground">
           {opened ? "" : gist(step, inside)}
         </span>
         <span className="shrink-0 text-label text-muted-foreground max-sm:hidden">{doneBy(step.tool)}</span>
@@ -102,7 +110,7 @@ function StepRow({ step, groups, latest, space }: {
         <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", opened && "rotate-90", !more && "invisible")} />
       </button>
       {opened && (
-        <div className="mb-2 ml-3 border-l border-border pl-3.5">
+        <div className={line ? "pb-3" : "mb-2 ml-3 border-l border-border pl-3.5"}>
           {step.prompt && (
             <Fold icon={<MessageSquareQuote />} title="What it was asked">
               <div className="text-body text-muted-foreground"><Markdown text={step.prompt} space={space} /></div>
@@ -112,8 +120,9 @@ function StepRow({ step, groups, latest, space }: {
           <Inside items={inside} groups={groups} agent={agent} live={step.state === "running"} space={space} />
         </div>
       )}
-    </li>
+    </>
   );
+  return line ? <Row as="li" mark={mark} label={label} line={line} className="[--at:22px]">{body}</Row> : <li>{body}</li>;
 }
 
 function Inside({ items, groups, agent, live, space }: {
@@ -185,11 +194,11 @@ export const RunCard = memo(function RunCard({ item, space, last }: {
   const [opened, setOpened] = useState(false);
   const live = last || item.status === "running";
   if (item.continued) {
-    return <p className="my-2 text-body text-muted-foreground">{item.name} {ENDED[item.status] ?? "stopped"}, and went on below.</p>;
+    return <Row mark="stop" className="py-2 [--at:19px]"><p className="text-body text-muted-foreground">{item.name} {ENDED[item.status] ?? "stopped"}, and went on below.</p></Row>;
   }
   return (
-    <div className="my-2">
-      <div className="flex min-h-7 items-center gap-2 px-1.5 text-label text-muted-foreground">
+    <>
+      <Row className="pt-2"><div className="flex min-h-8 items-center gap-2 text-body text-muted-foreground">
         <Workflow className="size-3.5 shrink-0" />
         <span className="min-w-0 truncate">{item.name}{item.status === "stopped" && item.text ? `: ${item.text}` : ` ${ENDED[item.status] ?? ""}`}</span>
         {!live && (
@@ -198,13 +207,13 @@ export const RunCard = memo(function RunCard({ item, space, last }: {
         )}
         <span className="flex-1" />
         <IconButton label="Show this run beside" onClick={() => open(space, { kind: "run", ref: item.flow }, "row")}><PanelRightOpen /></IconButton>
-      </div>
+      </div></Row>
       {(live || opened) && <Followed flow={item.flow} space={space} />}
       {!live && !opened && item.text && item.status !== "stopped" && (
-        <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words px-1.5 text-body text-destructive">{item.text}</pre>
+        <Row mark="fail" className="py-1 [--at:16px]"><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words text-body text-destructive">{item.text}</pre></Row>
       )}
-      <Results results={item.results ?? []} space={space} />
-    </div>
+      {!!item.results?.length && <Row className="pb-2"><Results results={item.results} space={space} /></Row>}
+    </>
   );
 });
 
@@ -229,8 +238,8 @@ export function Saved({ item }: { item: WorkflowItem }) {
 function Followed({ flow, space }: { flow: string; space: string }) {
   const run = useRun(flow);
   const gone = useWork((s) => s.gone.includes(RUN + flow));
-  if (gone) return <p className="px-1.5 text-body text-muted-foreground">The record of this run was deleted.</p>;
-  if (!run) return <p role="status" className="px-1.5 text-body text-muted-foreground">Reading the steps…</p>;
+  if (gone) return <Row><p className="text-body text-muted-foreground">The record of this run was deleted.</p></Row>;
+  if (!run) return <Row><p role="status" className="text-body text-muted-foreground">Reading the steps…</p></Row>;
   return <Thread items={run.items} going={run.detail.status === "running"} space={space} />;
 }
 
@@ -242,7 +251,7 @@ export function Requests({ flow, focused, from }: { flow: string; focused: boole
   return (
     <>
       <Request key={asked[0].id} request={asked[0].request} focused={focused} from={from} />
-      {asked.length > 1 && <p className="-mt-1 mb-2 text-label text-muted-foreground">{plural(asked.length - 1, "more question")} after this one.</p>}
+      {asked.length > 1 && <p className="mb-2 text-label text-muted-foreground">{plural(asked.length - 1, "more question")} after this one.</p>}
     </>
   );
 }
@@ -251,7 +260,7 @@ export function Requests({ flow, focused, from }: { flow: string; focused: boole
 const given = new Map<string, Record<string, string>>();
 
 /** What answers a question stays in view when the question is long. */
-const under = "sticky -bottom-4 -mx-4 -mb-4 bg-card px-4 pb-4 pt-1";
+const under = "sticky -bottom-4 -mx-4 -mb-4 bg-ask px-4 pb-4 pt-1";
 
 function Request({ request, focused, from }: { request: InputRequest; focused: boolean; from?: string }) {
   const card = useRef<HTMLFormElement>(null);
@@ -278,14 +287,15 @@ function Request({ request, focused, from }: { request: InputRequest; focused: b
     void send(kind === "question" ? { answer: values.answer } : { answers: values });
   };
   return (
-    <form ref={card} tabIndex={-1} onSubmit={submit} aria-label={`${request.task} needs you`} onChange={(e) => given.set(request.requestId, read(e.currentTarget))}
+    // Its step, above, is where the colour stops. What a subflow asks has none there.
+    <Row mark="ask" line={from ? "half" : "wait"} className="flex min-h-0 pb-2 [--at:26px]"><form ref={card} tabIndex={-1} onSubmit={submit} aria-label={`${request.task} needs you`} onChange={(e) => given.set(request.requestId, read(e.currentTarget))}
       onKeyDown={(e) => {
         const answer = ({ 1: "yes", 2: "no" } as const)[e.key as "1" | "2"];
         if (yesNo && answer && !busy && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); decide(answer); }
       }}
-      className="mb-2 grid max-h-[50vh] gap-3 overflow-y-auto rounded-lg border border-warning/50 bg-card p-4 shadow-md outline-none">
-      <p className="truncate text-label text-warning">{from && `${from}: `}{request.task} needs you</p>
-      <div className="text-sm"><Markdown text={request.prompt} /></div>
+      className="grid max-h-[50vh] min-w-0 flex-1 gap-3 overflow-y-auto rounded-md bg-ask p-4 outline-none">
+      <p className="truncate text-body font-semibold">{from && `${from}: `}{request.task} needs you</p>
+      <div className="text-item"><Markdown text={request.prompt} /></div>
       {yesNo ? (
         <div className={under}>
           {fields[0].description && <p className="mb-2 max-h-40 overflow-y-auto text-body">{fields[0].description.replace(/ \[y or yes.*\]$/, "")}</p>}
@@ -312,6 +322,6 @@ function Request({ request, focused, from }: { request: InputRequest; focused: b
           <div className={under}><Button type="submit" size="sm" disabled={busy}>{busy ? "Sending…" : "Send"}</Button></div>
         </>
       )}
-    </form>
+    </form></Row>
   );
 }

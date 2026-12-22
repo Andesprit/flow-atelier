@@ -63,7 +63,7 @@ export function ChangesPanel({ space }: { space: string }) {
       <div role="tablist" aria-label="Which changes" className="flex shrink-0 gap-1 border-b border-border p-1.5">
         {([...Object.keys(SCOPES), "history"] as const).map((name) => (
           <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name as typeof tab)}
-            className="min-h-7 flex-1 rounded-sm px-2 text-label text-muted-foreground hover:text-foreground aria-selected:bg-muted aria-selected:text-foreground pointer-coarse:min-h-10">
+            className="min-h-7 flex-auto whitespace-nowrap rounded-sm px-1.5 text-label text-muted-foreground hover:text-foreground aria-selected:bg-muted aria-selected:text-foreground pointer-coarse:min-h-10">
             {name === "history" ? "History" : SCOPES[name as Scope]}
           </button>
         ))}

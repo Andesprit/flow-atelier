@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { LiveRunsProvider } from "@/context/LiveRunsContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { openFile, showSession } from "@/features/work/actions";
 import { useData } from "@/features/work/data";
@@ -43,7 +44,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const start = async (at = "/work") => {
-  const router = createMemoryRouter([{ path: "/work/*", element: <Workspace /> }], { initialEntries: [at] });
+  const router = createMemoryRouter([{ path: "/work/*", element: <LiveRunsProvider><Workspace /></LiveRunsProvider> }], { initialEntries: [at] });
   render(<ThemeProvider><RouterProvider router={router} /></ThemeProvider>);
   await screen.findByRole("navigation", { name: "Folders and flows" });
   await waitFor(() => expect(useData.getState().read).toBe(true));

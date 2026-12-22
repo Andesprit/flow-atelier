@@ -5,12 +5,13 @@ import { act, open, showSession, viewOf, workflowOf } from "./actions";
 import { api } from "./api";
 import { Asks } from "./Asks";
 import { panes, useLayout } from "./layout";
+import { Row, type Mark } from "./Line";
 import { Markdown } from "./Markdown";
 import { Requests, useRun } from "./RunThread";
 import { Fold, plural } from "./Steps";
 import { useWork, watch, type Transcript } from "./store";
 import type { ChatDetail, FlowItem, RunItem, Session, UserItem } from "./types";
-import { IconButton, StateIcon } from "./ui";
+import { ago, IconButton, labelOf, StateIcon } from "./ui";
 
 const GOING = ["working", "blocked"];
 
@@ -26,26 +27,37 @@ export function useSubflows(id: string): Session[] {
 const beside = (space: string, session: Session) =>
   void showSession(session, session.space === space ? "row" : "tab");
 
-/** A subflow where the agent started it, and how it is doing now. */
-export const FlowCard = memo(function FlowCard({ item, space }: { item: FlowItem; space: string }) {
+const MARKS: Record<Session["state"], Mark> = { working: "work", blocked: "ask", failed: "fail", done: "done", idle: "done", ended: "done" };
+
+/** A subflow where the agent started it, and how it is doing now. It has a stream of its own beside the flow. */
+export const FlowCard = memo(function FlowCard({ item, space, out, last }: {
+  item: FlowItem; space: string;
+  /** The first and the last of those that were started together. */
+  out: boolean; last: boolean;
+}) {
   const session = useWork((s) => s.sessions.find((x) => x.id === item.flow));
   const who = workflowOf(item.harness) ?? item.harness;
   if (!session) {
-    return <p className="my-1.5 truncate px-1.5 text-body text-muted-foreground">The subflow “{item.title}” was deleted.</p>;
+    return <Row side={{ out, back: last, ends: false }} mark="stop"><p className="truncate py-1 text-body text-muted-foreground">The subflow “{item.title}” was deleted.</p></Row>;
   }
+  const going = GOING.includes(session.state);
+  const mark = session.state === "idle" && session.ended === "failed" ? "fail" : session.state === "idle" && session.ended === "cancelled" ? "stop" : MARKS[session.state];
   return (
-    <button type="button" onClick={() => beside(space, session)} title="Show this subflow beside"
-      className="my-1.5 flex min-h-11 w-full items-center gap-2.5 rounded-md border border-border bg-card px-3 py-1.5 text-left text-body transition-colors hover:border-border-strong hover:bg-muted">
-      <StateIcon state={session.state === "idle" && (session.ended ?? "end_turn") === "end_turn" ? "done" : session.state} ended={session.ended} />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline gap-2">
-          <span className="truncate">{session.title}</span>
-          <span className="shrink-0 text-label text-muted-foreground">{who}</span>
+    <Row side={{ out, back: last && !going, ends: last && going }} mark={mark} label={labelOf(session.state === "idle" ? "done" : session.state, session.ended)}
+      className={out ? "[--at:52px]" : "[--at:24px]"}>
+      <button type="button" onClick={() => beside(space, session)} title="Show this subflow beside"
+        className="group/sub -ml-2 flex min-h-12 w-[calc(100%+0.5rem)] items-center gap-3 rounded-md px-2 py-1 text-left transition-colors hover:bg-muted">
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline gap-2">
+            <span className="truncate text-item font-semibold">{session.title}</span>
+            <span className="shrink-0 text-label text-muted-foreground">{who}</span>
+          </span>
+          {session.line && <span className="block truncate text-body text-muted-foreground">{session.line}</span>}
         </span>
-        {session.line && <span className="block truncate text-label text-muted-foreground">{session.line}</span>}
-      </span>
-      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-    </button>
+        <span className="shrink-0 text-label tabular-nums text-muted-foreground">{!going && session.updatedAt && ago(session.updatedAt)}</span>
+        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+      </button>
+    </Row>
   );
 });
 
@@ -54,11 +66,11 @@ export const Reported = memo(function Reported({ item }: { item: UserItem }) {
   const flows = item.flows ?? [];
   const text = item.text.replace(/<\/?(?:answer|comment)>/g, "").trim();
   return (
-    <div className="mt-4">
-      <Fold icon={flows.some((flow) => flow.url) ? <GitPullRequest /> : <Waypoints />} title={<>{flows.map((flow) => flow.title).join(", ")} {flows.some((flow) => !flow.url) && <span className="text-label">reported back</span>}</>}>
+    <Row mark="dot" className="pt-3 [--at:26px] pointer-coarse:[--at:32px]">
+      <div className="-mx-1.5"><Fold icon={flows.some((flow) => flow.url) ? <GitPullRequest /> : <Waypoints />} title={<>{flows.map((flow) => flow.title).join(", ")} {flows.some((flow) => !flow.url) && <span className="text-label">reported back</span>}</>}>
         <div className="text-body text-muted-foreground"><Markdown text={text} /></div>
-      </Fold>
-    </div>
+      </Fold></div>
+    </Row>
   );
 });
 
@@ -79,10 +91,11 @@ export function AtWork({ id, space, focused, shown }: {
   if (!going.length) return null;
   const blocked = going.find((s) => s.state === "blocked");
   const [only] = going;
+  const asks = blocked && !near.includes(blocked.id);
   return (
     <>
-      {blocked && !near.includes(blocked.id) && <Blocked key={blocked.id} session={blocked} focused={focused} />}
-      {!shown && <div className="mb-2 rounded-md border border-border bg-card">
+      {asks && <Blocked key={blocked.id} session={blocked} focused={focused} />}
+      {!shown && !(asks && going.length === 1) && <div className="mb-2 rounded-md bg-field">
         <button type="button" aria-expanded={opened} onClick={() => setOpened(!opened)}
           className="flex min-h-9 w-full items-center gap-2 px-3 text-left text-body pointer-coarse:min-h-11">
           <StateIcon state={blocked ? "blocked" : "working"} />

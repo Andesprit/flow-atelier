@@ -13,10 +13,11 @@ import { filesChanged } from "./data";
 import { useGoal } from "./Find";
 import { scrollerOf } from "./follow";
 import { GoOn } from "./Later";
+import { Row } from "./Line";
 import { CopyIcon, Markdown } from "./Markdown";
 import { again, Retry, unheard } from "./Retry";
 import { RunCard, Saved } from "./RunThread";
-import { blocks, Fold, foldWays, Plan, plural, Steps, WayRow, type Block } from "./Steps";
+import { blocks, Fold, foldWays, markOf, Plan, plural, Steps, WayRow, type Block, type Way } from "./Steps";
 import { AttachedFile, Picture, shownAs, Showing } from "./Shown";
 import { more, useWork, whole } from "./store";
 import { FlowCard, Reported } from "./Subflows";
@@ -102,8 +103,10 @@ function Said({ text, about = [] }: { text: string; about?: Named[] }) {
   });
 }
 
-const User = memo(function User({ item, session, space, previous, busy, named }: {
+const User = memo(function User({ item, session, space, previous, busy, named, start }: {
   item: UserItem; session: string; space: string; previous?: string; busy: boolean;
+  /** The flow begins with it. */
+  start: boolean;
   /** Someone else answers from here on, so say who. */
   named: boolean;
 }) {
@@ -113,11 +116,11 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
   const [all, setAll] = useState(false);
   useEffect(() => { whole(session, item).catch(() => {}); }, [session, item]);
   return (
-    <div data-item={item.id} data-mine className="group/user mt-6 flex flex-col items-end first:mt-0">
+    <Row mark="you" line={start ? "from" : "full"} data-item={item.id} data-mine className={cn("group/user pb-2.5", start ? "[--at:13px]" : "pt-8 [--at:45px]")}>
       {named && item.to && (
-        <p className="mb-1 flex items-center gap-1.5 text-label text-muted-foreground"><CornerDownRight className="size-3" /> To {workflowOf(item.to) ?? item.to}</p>
+        <p className="mb-0.5 flex min-h-6 items-center gap-1.5 text-body text-muted-foreground"><CornerDownRight className="size-3" /> To {workflowOf(item.to) ?? item.to}</p>
       )}
-      <div className="max-w-[85%] rounded-lg bg-muted px-4 py-2.5">
+      <div>
         {item.images.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
             {item.images.map((image, index) => (item.held ? <span key={index} className="h-32 w-44 animate-pulse rounded-sm bg-border" />
@@ -132,7 +135,7 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
         )}
         {(item.text || !(inputs.length || item.attached?.length || item.images.length)) && (
           <>
-            <p className={cn("whitespace-pre-wrap break-words text-read leading-relaxed", long && !all && "max-h-60 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]")}><Said text={item.text || "Run it"} about={item.about} /></p>
+            <p className={cn("whitespace-pre-wrap break-words text-pretty", item.text.length > 280 ? "text-read font-medium leading-relaxed" : "max-w-[60ch] font-display text-panel font-semibold leading-[1.45]", long && !all && "max-h-60 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]")}><Said text={item.text || "Run it"} about={item.about} /></p>
             {long && <button type="button" data-unfold={all ? undefined : ""} onClick={() => setAll(!all)} className="mt-1 text-label text-primary hover:underline pointer-coarse:min-h-11">{all ? "Show less" : "Show all of it"}</button>}
           </>
         )}
@@ -140,7 +143,8 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
           <p key={name} className="whitespace-pre-wrap break-words text-body leading-relaxed"><span className="text-muted-foreground">{name}</span> {value}</p>
         ))}
       </div>
-      <div className="flex opacity-0 transition-opacity focus-within:opacity-100 group-hover/user:opacity-100 pointer-coarse:opacity-100">
+      {/* Over the end of the first line, so that it takes no room. A finger cannot hover, so there it is below. */}
+      <div className={cn("absolute right-0 flex rounded-sm bg-background opacity-0 transition-opacity focus-within:opacity-100 group-hover/user:opacity-100 pointer-coarse:static pointer-coarse:-ml-2.5 pointer-coarse:opacity-100", start ? "top-0" : "top-7")}>
         {item.snapshot && (
           <IconButton label="Restore files to before this message" disabled={busy}
             onClick={() => void restoreFiles(session, item.id)}>
@@ -151,7 +155,7 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
         <CopyIcon text={item.text} label="Copy message" />
       </div>
       <GoBack item={item} session={session} space={space} previous={previous} opened={back} onClose={() => setBack(false)} />
-    </div>
+    </Row>
   );
 });
 
@@ -174,8 +178,10 @@ function addToParent(id: string, parent: string, end: string) {
   if (flow && said) addTo(flow, said.replace(/^/gm, "> ") + "\n\n");
 }
 
-const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy }: {
+const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy, last }: {
   item: TurnEndItem; space: string; session: string; parent?: string; busy: boolean;
+  /** Nothing comes after it, so the flow ends here. */
+  last: boolean;
 }) {
   const [all, setAll] = useState(false);
   const reading = useAloud((s) => s.reading === item.id);
@@ -191,8 +197,8 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy }: {
     });
   };
   return (
-    <div className="group/end mb-2 mt-3">
-      <p className="flex min-h-7 items-center gap-1 text-label text-muted-foreground">
+    <Row line={last ? "end" : "full"} className="group/end pb-2 pt-3">
+      <p className="flex min-h-7 items-center gap-1 text-body text-muted-foreground">
         <time dateTime={new Date(item.at * 1000).toISOString()} title={new Date(item.at * 1000).toLocaleString()}>{ended} {took(item.seconds)}</time>
         <span className={cn("flex", !reading && "opacity-0 focus-within:opacity-100 group-hover/end:opacity-100 pointer-coarse:opacity-100")}>
           <CopyIcon text={() => answerOf(session, item.id)} label="Copy the answer" />
@@ -233,13 +239,17 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy }: {
           </ul>
         </div>
       )}
-    </div>
+    </Row>
   );
 });
 
+const isFlow = (block?: Block | Way) => block?.kind === "item" && block.item.kind === "flow" && !block.item.group;
+/** Every kind of step row is as high, so its mark is always in the same place. */
+const BESIDE_STEPS = "[--at:18px] pointer-coarse:[--at:24px]";
+
 const PAGE = 30;
 
-export const Transcript = memo(function Transcript({ items, earlier = 0, before, session, parent, space, working, pinned }: {
+export const Transcript = memo(function Transcript({ items, earlier = 0, before, session, parent, space, working, over = !working, pinned }: {
   items: Item[];
   /** How many items come before these, and the last of them. */
   earlier?: number;
@@ -249,6 +259,8 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
   parent?: string;
   space: string;
   working: boolean;
+  /** Nothing of it goes on, so its line ends here. */
+  over?: boolean;
   /** The plan shown above the message box, so not here too. */
   pinned?: string;
 }) {
@@ -313,52 +325,56 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
     <>
       {rest && (
         <button ref={top} type="button" onClick={back}
-          className="mx-auto mb-4 block rounded-sm px-3 py-1.5 text-body text-muted-foreground hover:bg-muted">
+          className="mb-4 block self-start rounded-sm px-2 py-1.5 text-body text-muted-foreground hover:bg-muted">
           Show earlier messages
         </button>
       )}
       {shown.map((block, index) => {
         if (block.kind === "steps") {
-          return <Steps key={block.id} steps={block.steps} session={session} live={working && index === shown.length - 1} />;
+          const live = working && index === shown.length - 1;
+          return <Row key={block.id} mark={live ? undefined : markOf(block.steps)} className={BESIDE_STEPS}><Steps steps={block.steps} session={session} live={live} /></Row>;
         }
-        if (block.kind === "way") return <WayRow key={block.id} way={block} onToggle={() => toggle(block.id)} />;
+        if (block.kind === "way") return <Row key={block.id} mark="done" className={BESIDE_STEPS}><WayRow way={block} onToggle={() => toggle(block.id)} /></Row>;
         const { item } = block;
         switch (item.kind) {
           case "user":
             if (item.flows) return <Reported key={item.id} item={item} />;
             return <User key={item.id} item={item} session={session} space={space} previous={items[items.indexOf(item) - 1]?.id ?? before ?? undefined}
-              busy={working} named={turns.has(item.id)} />;
+              busy={working} named={turns.has(item.id)} start={!index && !rest} />;
           case "run":
             return <RunCard key={item.id} item={item} space={space} last={item.id === lastRun} />;
           case "flow":
             if (item.group) {
               const tries = items.filter((one): one is FlowItem => one.kind === "flow" && one.group === item.group);
-              return tries[0].id === item.id && <Tries key={item.id} items={tries} chat={session} space={space} busy={working} />;
+              return tries[0].id === item.id && <Row key={item.id}><Tries items={tries} chat={session} space={space} busy={working} /></Row>;
             }
-            return <FlowCard key={item.id} item={item} space={space} />;
+            return <FlowCard key={item.id} item={item} space={space} out={!isFlow(shown[index - 1])} last={!isFlow(shown[index + 1])} />;
           case "shown":
-            return <Showing key={item.id} item={item} />;
+            return <Row key={item.id}><Showing item={item} /></Row>;
           case "workflow":
-            return <Saved key={item.id} item={item} />;
+            return <Row key={item.id}><Saved item={item} /></Row>;
           case "form":
-            return <Answered key={item.id} form={item} />;
+            return <Row key={item.id} mark="dot" className="[--at:30px]"><Answered form={item} /></Row>;
           case "assistant":
             return (
-              <div key={item.id} data-item={item.id} className="my-2.5 text-read leading-relaxed">
-                <Markdown text={item.text} space={space} />
-              </div>
+              <Row key={item.id} data-item={item.id} className="py-2 text-read leading-relaxed"><Markdown text={item.text} space={space} /></Row>
             );
           case "plan":
             return item.id === pinned ? null : (
-              <Fold key={item.id} icon={<ListTodo />} title={`Plan: ${item.entries.filter((e) => e.status === "completed").length} of ${item.entries.length} done`}>
-                <Plan item={item} />
-              </Fold>
+              <Row key={item.id} className="py-1">
+                <div className="-mx-1.5">
+                  <Fold icon={<ListTodo />} title={`Plan: ${item.entries.filter((e) => e.status === "completed").length} of ${item.entries.length} done`}>
+                    <Plan item={item} />
+                  </Fold>
+                </div>
+              </Row>
             );
           case "notice":
             return (
-              <p key={item.id} role={item.tone === "error" ? "alert" : undefined}
-                className={cn("my-3 whitespace-pre-wrap break-words rounded-md px-3.5 py-2.5 text-body",
-                  item.tone === "error" ? "bg-destructive/10 text-destructive" : "bg-card text-muted-foreground")}>
+              <Row key={item.id} mark={item.tone === "error" ? "fail" : undefined} line={over && index === shown.length - 1 ? "end" : "full"} className="py-3 [--at:32px]">
+              <p role={item.tone === "error" ? "alert" : undefined}
+                className={cn("whitespace-pre-wrap break-words rounded-md px-3.5 py-2.5 text-body",
+                  item.tone === "error" ? "bg-destructive/10 text-destructive" : "bg-field text-muted-foreground")}>
                 {item.text}
                 {/* Only as the last thing said: later it would undo newer work too. */}
                 {item.snapshot && index === shown.length - 1 && (
@@ -369,9 +385,10 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
                 {!working && item.id === lastNotice && <Retry notice={item} message={failed} chat={session} space={space} workflow={!!workflowOf(failed?.to)}
                   stopped={item.tone === "error" && !workflowOf(asked?.to) && !shown.slice(index).some((later) => later.kind === "item" && later.item.kind === "user")} />}
               </p>
+              </Row>
             );
           case "turn_end":
-            return <TurnEnd key={item.id} item={item} space={space} session={session} parent={parent} busy={working} />;
+            return <TurnEnd key={item.id} item={item} space={space} session={session} parent={parent} busy={working} last={over && index === shown.length - 1} />;
           default:
             return null;
         }

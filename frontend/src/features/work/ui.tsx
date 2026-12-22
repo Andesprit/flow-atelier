@@ -82,7 +82,7 @@ export const IconButton = forwardRef<
 IconButton.displayName = "IconButton";
 
 export const STATES: Record<SessionState, { label: string; icon: typeof Circle; tone: string }> = {
-  working: { label: "Working", icon: LoaderCircle, tone: "text-primary animate-spin [animation-duration:1.6s]" },
+  working: { label: "Working", icon: LoaderCircle, tone: "text-flow animate-spin [animation-duration:1.6s]" },
   blocked: { label: "Needs you", icon: CircleAlert, tone: "text-warning [&>circle]:fill-current/20" },
   failed: { label: "Failed", icon: CircleX, tone: "text-destructive [&>circle]:fill-current/20" },
   done: { label: "Done", icon: CircleCheck, tone: "text-ok [&>circle]:fill-current/20" },
@@ -95,9 +95,13 @@ const SEEN: Record<string, { label: string; icon: typeof Circle }> = {
   failed: { label: "Failed", icon: CircleX }, cancelled: { label: "Stopped", icon: CircleStop }, end_turn: { label: "Done", icon: CircleCheck },
 };
 
-/** A state shown by shape as well as colour. `ended` says how the last turn ended. */
+const looks = (state: SessionState, ended?: string | null) => ({ ...STATES[state], ...(state === "idle" && SEEN[ended ?? ""]) });
+/** The state of a flow in words. `ended` says how the last turn ended. */
+export const labelOf = (state: SessionState, ended?: string | null) => looks(state, ended).label;
+
+/** A state shown by shape as well as colour. */
 export function StateIcon({ state, terminal, ended }: { state: SessionState; terminal?: boolean; ended?: string | null }) {
-  const { label, icon, tone } = { ...STATES[state], ...(state === "idle" && SEEN[ended ?? ""]) };
+  const { label, icon, tone } = looks(state, ended);
   const Icon = terminal && (state === "idle" || state === "ended") ? SquareTerminal : icon;
   return <Icon role="img" aria-label={label} className={cn("size-3.5 shrink-0", tone)} />;
 }

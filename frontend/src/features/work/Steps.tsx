@@ -6,6 +6,7 @@ import {
 import { cn } from "@/lib/cn";
 import { api } from "./api";
 import { DiffView } from "./DiffView";
+import type { Mark } from "./Line";
 import { parseDiff } from "./diff";
 import { Markdown } from "./Markdown";
 import { Picture } from "./Shown";
@@ -85,15 +86,21 @@ export function foldWays(all: Block[], opened: Set<string>, kept: (end: string) 
   return drawn;
 }
 
+/** What stands beside a group of steps that is over. */
+export function markOf(steps: Step[]): Mark {
+  const last = steps.filter((step): step is ToolItem => step.kind === "tool").pop();
+  return last && (last.status === "failed" || !!last.exitCode) ? "dot" : "done";
+}
+
 /** The line that stands for the way to an answer. */
 export const WayRow = memo(function WayRow({ way, onToggle }: { way: Way; onToggle: () => void }) {
   const { steps } = way;
   return (
-    <div className="my-1">
+    <div className="-mx-1.5 my-1">
       <button type="button" aria-expanded={way.opened} onClick={onToggle}
-        className="flex min-h-7 w-full items-center gap-2 rounded-sm px-1.5 text-left text-body text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-10">
-        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", way.opened && "rotate-90")} />
+        className={summary}>
         <span className="truncate">{summarise(steps)}</span>
+        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", way.opened && "rotate-90")} />
       </button>
       {!way.opened && <Pictures of={steps.filter((step): step is ToolItem => step.kind === "tool")} />}
     </div>
@@ -223,7 +230,7 @@ const StepRow = memo(function StepRow({ step, session }: { step: Step; session?:
     <Fold
       icon={<Icon className={cn(
         failed && "text-destructive",
-        running && "animate-pulse text-primary",
+        running && "animate-pulse text-flow",
       )} />}
       title={<span className={tool.command ? "font-mono text-label" : undefined}>{tool.command ?? tool.title}{now && ` · ${now.title}`}</span>}
       end={
@@ -253,6 +260,8 @@ function Subagent({ items, live, session }: { items: Item[]; live: boolean; sess
 }
 
 const LIVE_STEPS = 4;
+/** One line for many steps. Its words begin where those of an answer do. */
+const summary = "flex min-h-7 max-w-full items-center gap-1.5 rounded-sm px-1.5 text-left text-body text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-10";
 
 export const Steps = memo(function Steps({ steps, live, session }: {
   steps: Step[]; live: boolean;
@@ -264,15 +273,14 @@ export const Steps = memo(function Steps({ steps, live, session }: {
   const folded = live ? steps.slice(0, -LIVE_STEPS) : steps.length > 2 ? steps : [];
   const shown = opened ? steps : steps.slice(folded.length);
   return (
-    <div className="my-1">
+    <div className="-mx-1.5 my-1">
       {folded.length > 0 && (
-        <button type="button" aria-expanded={opened} onClick={() => setOpened(!opened)}
-          className="flex min-h-7 w-full items-center gap-2 rounded-sm px-1.5 text-left text-body text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-10">
-          <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", opened && "rotate-90")} />
+        <button type="button" aria-expanded={opened} onClick={() => setOpened(!opened)} className={summary}>
           <span className="truncate">{summarise(opened ? steps : folded)}</span>
+          <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", opened && "rotate-90")} />
         </button>
       )}
-      <div className={cn(folded.length > 0 && opened && "ml-3 border-l border-border pl-2")}>
+      <div className={cn(folded.length > 0 && opened && "ml-1.5")}>
         {shown.map((step) => <StepRow key={step.id} step={step} session={session} />)}
       </div>
       {!opened && <Pictures of={steps.filter((step): step is ToolItem => step.kind === "tool")} />}
@@ -290,7 +298,7 @@ export function Plan({ item }: { item: PlanItem }) {
           entry.status === "completed" && "text-muted-foreground line-through decoration-border-strong",
           entry.status === "pending" && "text-muted-foreground",
         )}>
-          <span aria-hidden className={cn("w-3 shrink-0 text-center", entry.status === "in_progress" ? "text-primary" : entry.status === "completed" && "text-ok")}>
+          <span aria-hidden className={cn("w-3 shrink-0 text-center", entry.status === "in_progress" ? "text-flow" : entry.status === "completed" && "text-ok")}>
             {mark[entry.status]}
           </span>
           {entry.text}

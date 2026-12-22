@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
 import { act, workflowOf } from "./actions";
 import { api } from "./api";
+import { Row } from "./Line";
 import { Markdown } from "./Markdown";
 import { Output, StepBody } from "./Steps";
 import type { AskItem, ChatDetail, FormField, FormItem, FormValue, Item, ToolItem } from "./types";
@@ -22,25 +23,28 @@ export function Asks({ chat, items, focused, from }: {
   /** The name of the subflow that asks, when it shows in another flow. */
   from?: string;
 }) {
-  if (chat.held) return <Held chat={chat} focused={focused} from={from} />;
   const [first, ...rest] = waiting(items);
-  if (!first) return null;
+  if (chat.held ? !chat.queue.length : !first) return null;
   const props = { more: rest.length, session: chat.id, focused, from };
-  if (first.kind === "ask") return <Ask key={first.id} ask={first} items={items} {...props} />;
-  return first.url
-    ? <Page key={first.id} form={first} url={first.url} {...props} />
-    : <Form key={first.id} form={first} {...props} />;
+  return (
+    <Row mark="ask" line="half" className="flex min-h-0 pb-2 [--at:26px]">
+      {chat.held ? <Held chat={chat} focused={focused} from={from} />
+        : first.kind === "ask" ? <Ask key={first.id} ask={first} items={items} {...props} />
+        : first.url ? <Page key={first.id} form={first} url={first.url} {...props} />
+        : <Form key={first.id} form={first} {...props} />}
+    </Row>
+  );
 }
 
 /** Go to the box of a flow, to write what comes next. */
 const toComposer = (flow: string) => document.querySelector<HTMLElement>(`[data-composer="${flow}"] textarea`)?.focus();
 
 // It gives way when a phone's keyboard leaves little room.
-const card = "mb-2 overflow-y-auto rounded-lg border border-warning/50 bg-card p-4 shadow-md outline-none";
+const card = "min-w-0 flex-1 overflow-y-auto rounded-md bg-ask p-4 outline-none";
 /** The answers stay in view below a long question. */
-export const answers = "sticky -bottom-4 -mx-4 -mb-4 mt-2 flex flex-wrap items-center gap-2 bg-card px-4 pb-4 pt-3";
+export const answers = "sticky -bottom-4 -mx-4 -mb-4 mt-2 flex flex-wrap items-center gap-2 bg-ask px-4 pb-4 pt-3";
 const answerButton = "h-auto min-h-9 whitespace-normal py-1.5 text-left text-body pointer-coarse:min-h-11";
-const From = ({ name }: { name?: string }) => (name ? <p className="mb-1.5 truncate text-label text-warning">{name}</p> : null);
+const From = ({ name }: { name?: string }) => (name ? <p className="mb-1 truncate text-label font-medium text-muted-foreground">{name}</p> : null);
 const More = ({ count }: { count: number }) => (
   count > 0 ? <p className="mt-2 text-label text-muted-foreground">{count} more after this one.</p> : null
 );
@@ -95,7 +99,7 @@ function Ask({ ask, more, items, session, focused, from }: {
       className={card}
     >
       <From name={from} />
-      <p className="mb-2 break-words text-sm font-medium">
+      <p className="mb-2 break-words font-display text-base font-semibold leading-5">
         {command ? "Run this command?" : tool?.patch ? "Make this edit?" : ask.title}
       </p>
       {(command || tool?.patch || tool?.text) && (
@@ -138,7 +142,7 @@ function Held({ chat, focused, from }: { chat: ChatDetail; focused: boolean; fro
         if (!sent && (key === 1 || (key === 0 && read?.review))) { e.preventDefault(); void decide(key === 0); }
       }}>
       <From name={from} />
-      <p className="text-sm font-medium">Run the workflow {workflowOf(chat.harness)}?</p>
+      <p className="font-display text-base font-semibold leading-5">Run the workflow {workflowOf(chat.harness)}?</p>
       <p className="mt-0.5 text-body text-muted-foreground">An agent wants to start it. Its steps run without asking you.</p>
       {(message.text || Object.keys(message.inputs ?? {}).length > 0) && (
         <div className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-sm bg-muted px-3 py-2 text-body">
@@ -177,7 +181,7 @@ function Page({ form, url, more, session, focused, from }: {
   return (
     <div ref={box} tabIndex={-1} role="group" aria-label="The agent asks you to open a page" className={card}>
       <From name={from} />
-      <p className="select-text whitespace-pre-wrap break-words text-sm font-medium">{form.text || "Open this page?"}</p>
+      <p className="select-text whitespace-pre-wrap break-words text-base font-semibold leading-5">{form.text || "Open this page?"}</p>
       <p className="mt-0.5 break-all text-body text-muted-foreground">{url}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button asChild size="sm" className={answerButton}>
@@ -248,7 +252,7 @@ function Form({ form, more, session, focused, from }: {
           const note = noteOf(field);
           return (
             <fieldset key={field.id} disabled={sent} className="min-w-0">
-              <legend className="mb-1.5 break-words text-sm font-medium">
+              <legend className="mb-2 break-words text-base font-semibold leading-snug">
                 {asked(field).small && <span className="mr-2 text-label font-normal text-muted-foreground">{asked(field).small}</span>}
                 {asked(field).main}
               </legend>
@@ -337,7 +341,7 @@ function Answers({ field, value, onValue, onAdding, numbered }: {
           return (
             <button key={option.value} type="button" role={many ? "checkbox" : "radio"} aria-checked={on}
               onClick={() => onValue(many ? (on ? chosen.filter((v) => v !== option.value) as string[] : [...chosen as string[], option.value]) : option.value)}
-              className="flex min-h-9 w-full items-start gap-2.5 rounded-sm border border-border px-3 py-1.5 text-left text-body transition-colors hover:border-border-strong hover:bg-muted disabled:opacity-60 aria-checked:border-primary aria-checked:bg-primary/10 pointer-coarse:min-h-11 pointer-coarse:py-2.5">
+              className="flex min-h-9 w-full items-start gap-2.5 rounded-sm border border-border-strong/60 bg-background px-3 py-1.5 text-left text-body transition-colors hover:border-border-strong hover:bg-muted disabled:opacity-60 aria-checked:border-primary aria-checked:bg-accent pointer-coarse:min-h-11 pointer-coarse:py-2.5">
               {numbered
                 ? <kbd aria-hidden className="mt-0.5 text-micro text-muted-foreground">{index + 1}</kbd>
                 : <span aria-hidden className={cn("mt-1 size-3 shrink-0 border border-border-strong", many ? "rounded-[2px]" : "rounded-full", on && "border-primary bg-primary")} />}
@@ -359,7 +363,7 @@ export function Answered({ form }: { form: FormItem }) {
   if (form.url) {
     // What it says may hold a code that the page asks for next.
     return (
-      <p className="my-3 whitespace-pre-wrap break-words rounded-md border border-border bg-card px-3.5 py-2.5 text-body">
+      <p className="my-3 whitespace-pre-wrap break-words rounded-md bg-field px-3.5 py-2.5 text-body">
         {form.text} {form.answer?.length
           ? <a href={form.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">Open the page again</a>
           : <span className="text-muted-foreground">You did not open the page.</span>}
@@ -373,7 +377,7 @@ export function Answered({ form }: { form: FormItem }) {
     return value === undefined ? "" : value === true ? "Yes" : value === false ? "No" : Array.isArray(value) ? value.map(name).join(", ") : name(value);
   };
   return (
-    <div className="my-3 flex gap-2.5 rounded-md border border-border bg-card px-3.5 py-2.5 text-body">
+    <div className="my-3 flex gap-2.5 rounded-md bg-field px-3.5 py-2.5 text-body">
       <MessageCircleQuestion className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
       {!answers.size ? <p className="text-muted-foreground">You skipped the agent's questions.</p> : (
         <dl className="grid min-w-0 gap-1.5">

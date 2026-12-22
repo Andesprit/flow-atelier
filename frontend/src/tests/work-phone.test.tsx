@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { LiveRunsProvider } from "@/context/LiveRunsContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { openFile, useDrafts } from "@/features/work/actions";
 import { useData } from "@/features/work/data";
@@ -64,7 +65,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("on a phone", () => {
   const start = async (at = "/work") => {
-    const router = createMemoryRouter([{ path: "/work/*", element: <Workspace /> }], { initialEntries: [at] });
+    const router = createMemoryRouter([{ path: "/work/*", element: <LiveRunsProvider><Workspace /></LiveRunsProvider> }], { initialEntries: [at] });
     render(<ThemeProvider><RouterProvider router={router} /></ThemeProvider>);
     await screen.findByRole("heading", { name: "Flows" });
     return router;
@@ -179,7 +180,7 @@ describe("with a keyboard", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
     const detail = { ...flow("b"), level: "ask", options: [], commands: [], images: false, usage: null, queue: [], paused: false, connecting: false, note: null };
     useWork.setState({ chats: { b: { detail, items: [{ id: "u", at: 1, kind: "user", text: "Hi", files: [], images: [] }], earlier: 0 } } as never });
-    const router = createMemoryRouter([{ path: "/work/*", element: <Workspace /> }], { initialEntries: ["/work"] });
+    const router = createMemoryRouter([{ path: "/work/*", element: <LiveRunsProvider><Workspace /></LiveRunsProvider> }], { initialEntries: ["/work"] });
     render(<ThemeProvider><RouterProvider router={router} /></ThemeProvider>);
     await screen.findByRole("navigation", { name: "Folders and flows" });
     const shown = () => screen.queryAllByRole("tab", { selected: true }).map((tab) => tab.textContent);

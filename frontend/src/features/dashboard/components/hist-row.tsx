@@ -41,7 +41,7 @@ export const HistRow = React.forwardRef<
         className={cn(
           "h-1.5 w-1.5 rounded-full",
           row.state === "running" &&
-            "bg-primary shadow-[0_0_0_3px_oklch(0.78_0.155_70/0.18)] motion-safe:animate-pulse",
+            "bg-flow ring-3 ring-flow/20 motion-safe:animate-pulse",
           row.state === "done" && "bg-[color:var(--color-ok)]",
           (row.state === "failed" || row.state === "crashed") && "bg-destructive",
           row.state === "waiting" && "bg-warning",

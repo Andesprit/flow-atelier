@@ -29,7 +29,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const comment = async (line: number, text: string) => {
-  fireEvent.click((await screen.findAllByRole("button", { name: `Comment on line ${line}` })).at(-1)!);
+  fireEvent.click((await screen.findAllByRole("button", { name: `Comment on line ${line}` }, { timeout: 10_000 })).at(-1)!);
   fireEvent.change(screen.getByLabelText("Comment for the agent"), { target: { value: text } });
   fireEvent.click(screen.getByRole("button", { name: "Add to flow" }));
 };

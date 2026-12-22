@@ -8,7 +8,7 @@ import { ChatPane } from "@/features/work/ChatPane";
 import { useData } from "@/features/work/data";
 import { useLayout } from "@/features/work/layout";
 import { Sidebar } from "@/features/work/Sidebar";
-import { LostDialog, SettingsDialog } from "@/features/work/dialogs";
+import { LostDialog, SettingsDialog, showSettings } from "@/features/work/dialogs";
 import { IssuesDialog } from "@/features/work/Issues";
 import { SnoozeDialog } from "@/features/work/Snooze";
 import { nextWaiting } from "@/features/work/attention";
@@ -270,7 +270,7 @@ describe("the list of flows", () => {
 
   it("changes the settings of the workspace", async () => {
     show([flow("a")]);
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    act(showSettings);
     const box = await screen.findByRole("combobox", { name: /Move quiet flows/ });
     expect((box as HTMLSelectElement).value).toBe("14");
     fireEvent.change(box, { target: { value: "" } });

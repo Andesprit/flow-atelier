@@ -6,6 +6,7 @@ import { act, chatAboutRun, open } from "./actions";
 import { api } from "./api";
 import { useWorkflows } from "./data";
 import { Follow, useSeen } from "./follow";
+import { Row } from "./Line";
 import { Requests, Results, Thread, useRun } from "./RunThread";
 import { RUN, useWork } from "./store";
 import type { RunDetail, RunEndItem } from "./types";
@@ -27,7 +28,7 @@ export function RunPane({ flowId, space, focused, visible }: {
   const end = items.find((item): item is RunEndItem => item.kind === "run_end");
   return (
     <div className="flex h-full flex-col">
-      <header className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border px-3 text-body">
+      <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-border px-4 text-body">
         <StateIcon state={going ? detail.state : detail.status === "completed" ? "done" : detail.status === "stopped" ? "idle" : "failed"} />
         <h2 className="min-w-0 truncate font-sans font-medium normal-case tracking-normal">{detail.title}</h2>
         <span className="min-w-0 flex-1 truncate text-label text-muted-foreground">
@@ -53,8 +54,8 @@ export function RunPane({ flowId, space, focused, visible }: {
             </>
           }>
             <Given detail={detail} />
-            <Thread items={items} going={going} space={space} />
-            {end && <Results results={end.results} space={space} />}
+            <Thread items={items} going={going} space={space} whole />
+            {end && detail.status === "completed" ? <Row line="end" className="min-h-8 pb-2"><Results results={end.results} space={space} /></Row> : detail.state === "blocked" && going ? <Row line="wait" className="min-h-6 flex-1" /> : <div className="min-h-8" />}
           </Follow>
         )}
       </div>
@@ -67,14 +68,14 @@ function Given({ detail }: { detail: RunDetail }) {
   const inputs = Object.entries(detail.inputs).filter(([, value]) => value.trim());
   if (!inputs.length) return null;
   return (
-    <dl className="mb-6 ml-auto grid w-fit max-w-[85%] gap-1.5 rounded-md bg-muted px-3.5 py-2.5">
+    <Row mark="you" line="from" className="pb-5 [--at:32px]"><dl className="grid gap-1.5">
       {inputs.map(([name, value]) => (
         <div key={name}>
           <dt className="text-label text-muted-foreground">{name}</dt>
-          <dd className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed">{value}</dd>
+          <dd className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-read font-medium leading-relaxed">{value}</dd>
         </div>
       ))}
-    </dl>
+    </dl></Row>
   );
 }
 

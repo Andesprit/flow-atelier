@@ -14,10 +14,10 @@ import { socketUrl, useWork } from "./store";
 import { IconButton, isMac, isTouch } from "./ui";
 
 const ANSI = {
-  dark: ["#3b3530", "#e5705a", "#8fbf7f", "#e0a850", "#7fa8d8", "#c493cf", "#74bdb5", "#d8d0c6",
-    "#7d746a", "#f08d78", "#a8d597", "#f2c274", "#9dc0ea", "#d8aee2", "#92d5cd", "#f5efe7"],
-  light: ["#2f2a26", "#a83a24", "#3f7034", "#8a5a00", "#2f5f9c", "#7f3f90", "#1f6f68", "#6d655d",
-    "#5d554d", "#b84a33", "#4c8040", "#996800", "#3d6fae", "#8f4fa0", "#2c7f77", "#1d1916"],
+  dark: ["#333b38", "#e5705a", "#8fbf7f", "#e0a850", "#7fa8d8", "#c493cf", "#74bdb5", "#cbd2ce",
+    "#737d78", "#f08d78", "#a8d597", "#f2c274", "#9dc0ea", "#d8aee2", "#92d5cd", "#eef3f0"],
+  light: ["#262e2a", "#a83a24", "#3f7034", "#8a5a00", "#2f5f9c", "#7f3f90", "#1f6f68", "#656c69",
+    "#555d59", "#b84a33", "#4c8040", "#996800", "#3d6fae", "#8f4fa0", "#2c7f77", "#16211c"],
 };
 const NAMES = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const;
 
@@ -28,7 +28,7 @@ function themeOf(theme: "dark" | "light"): ITheme {
   return {
     background: value("background"), foreground: value("foreground"),
     cursor: value("primary"), cursorAccent: value("background"),
-    selectionBackground: theme === "dark" ? "#6b553c" : "#e6d3b8",
+    selectionBackground: value("track"),
     ...Object.fromEntries(NAMES.flatMap((name, index) => [
       [name, colours[index]],
       [`bright${name[0].toUpperCase()}${name.slice(1)}`, colours[index + 8]],
@@ -53,7 +53,7 @@ export default function TerminalPane({ id, space, pane, focused }: {
   const [held, setHeld] = useState(false);
   const [marked, setMarked] = useState(false);
   const hold = (on: boolean) => { control.current = on; setHeld(on); };
-  const { theme } = useTheme();
+  const { theme, worn, dark } = useTheme();
   const title = useWork((s) => s.sessions.find((x) => x.id === id)?.title);
 
   useEffect(() => {
@@ -198,7 +198,7 @@ export default function TerminalPane({ id, space, pane, focused }: {
       if (terminal.current) terminal.current.options.theme = themeOf(theme);
     });
     return () => cancelAnimationFrame(frame);
-  }, [theme]);
+  }, [theme, worn, dark]);
   useEffect(() => { if (focused && query === null) terminal.current?.focus(); }, [focused, query]);
 
   const again = () => void openTerminal(space, { pane });

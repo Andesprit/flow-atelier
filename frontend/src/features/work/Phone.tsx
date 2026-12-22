@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   AppWindow, ArrowLeft, Bell, BellOff, CheckCheck, ChevronDown, EllipsisVertical, Files, FolderPlus, GitCompare, History, Kanban, List,
-  MessageSquarePlus, Moon, PencilRuler, Search, Settings, SquareTerminal, Sun, X,
+  MessageSquarePlus, Moon, Palette, PencilRuler, Search, Settings, SquareTerminal, Sun, X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Logo } from "@/components/Logo";
 import { useTheme } from "@/context/ThemeContext";
 import { afterLayers, goBack } from "@/hooks/useLayer";
 import { usePush } from "@/hooks/usePush";
+import { showThemes } from "@/theme/ThemesButton";
 import { addDraft, open, openChat, openTerminal, showSession, useOpened } from "./actions";
 import { snoozedOnes } from "./attention";
 import { placeOf, useData } from "./data";
@@ -203,8 +205,9 @@ export function ListHeader({ title, onAdd, onFind }: { title: string; onAdd: () 
   const notices = useNoticeItem();
   const sessions = useWork((s) => s.sessions);
   return (
-    <div className="flex h-14 shrink-0 items-center gap-1 pl-4 pr-1">
-      <h1 className="flex-1 font-display text-head">{title}</h1>
+    <div className="flex h-15 shrink-0 items-center gap-1 pl-4.5 pr-1.5">
+      <Logo className="mr-2 size-8 shrink-0" />
+      <h1 className="flex-1 truncate font-display text-head">{title}</h1>
       {onFind && <IconButton label="Find anything" onClick={onFind}><Search /></IconButton>}
       <Menu label="More" align="end" items={[
         notices,
@@ -216,6 +219,7 @@ export function ListHeader({ title, onAdd, onFind }: { title: string; onAdd: () 
         { label: "Task board", icon: <Kanban />, onSelect: () => navigate("/kanban") },
         null,
         { label: "Settings", icon: <Settings />, onSelect: showSettings },
+        { label: "Themes", icon: <Palette />, onSelect: showThemes },
         { label: theme === "dark" ? "Light colours" : "Dark colours", icon: theme === "dark" ? <Sun /> : <Moon />, onSelect: toggle },
       ]}>
         <IconButton label="More"><EllipsisVertical /></IconButton>
@@ -261,15 +265,15 @@ export function Now() {
   if (!now.length) return null;
   return (
     <section aria-label="Now" className="mb-4">
-      <h2 className="px-2 pb-1.5 font-sans text-label font-medium text-muted-foreground">Now</h2>
-      <ul className="rounded-lg border border-border bg-card p-1">
+      <h2 className="px-2 pb-1.5 font-sans text-label font-semibold text-muted-foreground">Now</h2>
+      <ul className="on-page rounded-lg bg-card p-1 shadow-sm">
         {now.map((session) => (
           <li key={session.id}>
             <button type="button" onClick={() => showSession(session)} className="flex min-h-15 w-full items-start gap-3 rounded-md px-2.5 py-2 text-left active:bg-muted">
               <span className="pt-1"><StateIcon state={session.state} ended={session.ended} terminal={session.kind === "terminal"} /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{session.title}</span>
+                  <span className="min-w-0 flex-1 truncate text-item font-semibold">{session.title}</span>
                   {session.updatedAt && <span className="shrink-0 text-label text-muted-foreground">{ago(session.updatedAt)}</span>}
                 </span>
                 <span className="block truncate text-body text-muted-foreground">
@@ -297,7 +301,7 @@ export function OpenHeader({ space, desk, onPanel, commands }: {
   const { items, box } = useSessionItems(session);
   const back = () => goBack(() => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(LIST, { replace: true })));
   return (
-    <header className="flex h-13 shrink-0 items-center gap-0.5 border-b border-border px-1">
+    <header className="flow-sky relative flex shrink-0 items-center gap-0.5 border-b px-1">
       <IconButton label="Back" onClick={back}><ArrowLeft /></IconButton>
       {box || (
         <Menu label="Open in this folder" heading={place?.name} className="w-72" items={[
@@ -314,7 +318,7 @@ export function OpenHeader({ space, desk, onPanel, commands }: {
           <button type="button" className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-sm px-1.5 text-left active:bg-muted [&>svg]:size-3.5 [&>svg]:shrink-0">
             {icon}
             <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-1 text-sm font-medium"><span className="truncate">{name}</span><ChevronDown className="size-3 shrink-0 text-muted-foreground" /></span>
+              <span className="flex items-center gap-1 text-base font-semibold leading-5"><span className="truncate">{name}</span><ChevronDown className="size-3 shrink-0 text-muted-foreground" /></span>
               <span className="block truncate text-label text-muted-foreground">{[place?.space.name, place?.branch].filter(Boolean).join(" · ")}</span>
             </span>
           </button>

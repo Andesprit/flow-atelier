@@ -41,7 +41,7 @@ export function Follow({ children, header, footer, reset }: {
   const letGo = useCallback(() => { stick.current = false; }, []);
   useLayoutEffect(() => { stick.current = true; setAway(false); toEnd(); }, [reset]);
   return (
-    <div className="flex h-full flex-col">
+    <div className="flow-talk flex h-full flex-col">
       {header}
       <div
         ref={scroller}
@@ -53,16 +53,16 @@ export function Follow({ children, header, footer, reset }: {
           before.current = scrollTop;
           measure(e.currentTarget);
         }}
-        className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+        className="flow-land min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
       >
-        <div ref={content} className="mx-auto w-full max-w-3xl px-4 py-6 phone:py-4"
+        <div ref={content} className="flow-room flex min-h-full w-full max-w-[53.5rem] flex-col pr-6 pt-6 phone:pr-3.5 phone:pt-4"
           // What someone opens stays where they clicked, and grows down.
           onClickCapture={(e) => { if ((e.target as Element).closest("[aria-expanded=false]:not([aria-haspopup]), [data-unfold]")) letGo(); }}><Hold.Provider value={letGo}>{children}</Hold.Provider></div>
       </div>
-      <div className="relative mx-auto flex min-h-0 w-full max-w-3xl flex-col px-4 pb-4 phone:px-2 phone:pb-[calc(0.5rem+var(--safe-bottom))]">
+      <div className="flow-land flow-foot relative flex min-h-0 w-full max-w-[53.5rem] flex-col pb-4 pr-6 phone:pb-[calc(0.5rem+var(--safe-bottom))] phone:pr-2">
         {away && (
           <button type="button" onClick={() => { stick.current = true; toEnd(); }}
-            className="absolute -top-10 left-1/2 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-label shadow-lg hover:bg-muted">
+            className="absolute -top-10 left-1/2 z-[3] inline-flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-label shadow-lg hover:bg-muted">
             <ArrowDown className="size-3.5" /> Latest
           </button>
         )}

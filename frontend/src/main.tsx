@@ -5,13 +5,17 @@ import App from "./App";
 // served by `atelier serve` on a developer's own machine, so it has to render
 // offline and behind an air-gapped or egress-filtered network, and a CDN <link>
 // would also report every page load to a third party. Only the latin subset and
-// the weights actually used are imported.
-import "@fontsource/young-serif/latin-400.css";
-import "@fontsource/geist-sans/latin-300.css";
-import "@fontsource/geist-sans/latin-400.css";
-import "@fontsource/geist-sans/latin-500.css";
-import "@fontsource/geist-sans/latin-600.css";
-import "@fontsource/geist-sans/latin-700.css";
+// the weights actually used are imported. The browser reads only the files of the
+// theme that is on.
+import "@fontsource/barlow/latin-400.css";
+import "@fontsource/barlow/latin-500.css";
+import "@fontsource/barlow/latin-600.css";
+import "@fontsource/barlow/latin-700.css";
+import "@fontsource/figtree/latin-400.css";
+import "@fontsource/figtree/latin-500.css";
+import "@fontsource/figtree/latin-600.css";
+import "@fontsource/figtree/latin-700.css";
+import "@fontsource/gabarito/latin-600.css";
 import "@fontsource/jetbrains-mono/latin-400.css";
 import "@fontsource/jetbrains-mono/latin-500.css";
 import "@fontsource/jetbrains-mono/latin-600.css";

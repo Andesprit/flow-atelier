@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Code, Workflow } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import { dress } from "@/theme/themes";
 import { CodeBlock, CopyIcon } from "./Markdown";
 import { Picture } from "./Shown";
 import { IconButton } from "./ui";
@@ -10,14 +11,11 @@ const drawn = new Map<string, string>();
 let count = 0;
 
 /** The page's own colours. Mermaid mixes shades from them, so it takes only plain values. */
-const TONES = {
-  dark: { page: "#181512", box: "#282420", edge: "#5d564f", line: "#8f867c", text: "#efebe6", soft: "#1f1c19", mark: "#d89440", note: "#33291b" },
-  light: { page: "#fbfaf8", box: "#ece9e5", edge: "#b9b3ab", line: "#7d756b", text: "#2a2520", soft: "#f4f2ee", mark: "#9a5312", note: "#f6ead8" },
-};
-function tones(theme: string) {
-  const { page, box, edge, line, text, soft, mark, note } = theme === "dark" ? TONES.dark : TONES.light;
+function tones(all: Record<string, string>, night: boolean) {
+  const [page, box, edge, line, text, soft, mark, note] =
+    ["background", "muted", "border-strong", "muted-foreground", "foreground", "field", "flow", "ask"].map((name) => all[`--color-${name}`]);
   return {
-    darkMode: theme === "dark", background: page, fontSize: "14px",
+    darkMode: night, background: page, fontSize: "14px",
     primaryColor: box, primaryBorderColor: edge, primaryTextColor: text, secondaryColor: soft, secondaryBorderColor: edge, secondaryTextColor: text,
     tertiaryColor: soft, tertiaryBorderColor: edge, tertiaryTextColor: text, textColor: text, titleColor: text, lineColor: line,
     mainBkg: box, nodeBorder: edge, nodeTextColor: text, clusterBkg: soft, clusterBorder: edge, edgeLabelBackground: page, defaultLinkColor: line, arrowheadColor: line,
@@ -28,9 +26,9 @@ function tones(theme: string) {
 }
 
 /** Draw a Mermaid diagram as a picture. Inside a picture nothing can run, whatever its text says. */
-async function draw(code: string, theme: string): Promise<string> {
+async function draw(code: string, colours: ReturnType<typeof tones>): Promise<string> {
   const { default: mermaid } = await import("mermaid");
-  mermaid.initialize({ startOnLoad: false, theme: "base", themeVariables: tones(theme), fontFamily: "system-ui, sans-serif" });
+  mermaid.initialize({ startOnLoad: false, theme: "base", themeVariables: colours, fontFamily: "system-ui, sans-serif" });
   count += 1;
   const { svg, width, height } = await mermaid.render(`diagram-${count}`, code);
   const sized = svg.replace('width="100%"', `width="${Math.ceil(width)}" height="${Math.ceil(height)}"`);
@@ -39,22 +37,23 @@ async function draw(code: string, theme: string): Promise<string> {
 
 /** A diagram that somebody wrote as text. The text shows while it cannot be drawn, such as halfway through. */
 export function Diagram({ code }: { code: string }) {
-  const { theme } = useTheme();
-  const key = `${theme}\n${code}`;
+  const { theme, worn, dark } = useTheme();
+  const colours = useMemo(() => tones(dress(worn, dark).page, theme === "dark"), [worn, dark, theme]);
+  const key = `${JSON.stringify(colours)}\n${code}`;
   const [picture, setPicture] = useState(drawn.get(key));
   const [asText, setAsText] = useState(false);
   useEffect(() => {
     let active = true;
     // Not on each word while it is being written.
     const timer = setTimeout(() => {
-      draw(code, theme).then((src) => {
+      draw(code, colours).then((src) => {
         drawn.set(key, src);
         if (drawn.size > 60) drawn.delete(drawn.keys().next().value!);
         if (active) setPicture(src);
       }, () => active && setPicture(undefined));
     }, drawn.has(key) ? 0 : 150);
     return () => { active = false; clearTimeout(timer); };
-  }, [code, theme, key]);
+  }, [code, colours, key]);
 
   const turn = <IconButton label={asText ? "Show the diagram" : "Show its text"} onClick={() => setAsText(!asText)}>{asText ? <Workflow /> : <Code />}</IconButton>;
   if (!picture) return <CodeBlock code={code} name="text" />;

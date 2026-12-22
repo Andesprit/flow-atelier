@@ -292,6 +292,37 @@ A click on one of its flows opens that computer's own page in another tab, where
 you can do [all that a phone can](phone.md). Both have to be on, and on the same
 network or on Tailscale. Remove the computer from the list to unpair the two.
 
+## Themes
+
+Choose **Themes** at the foot of the sidebar, or in the menu of the list on a
+phone. *Flow* is the usual one, and *Valley* has trees and houses. Each theme has
+light and dark colours. The page follows your computer until you choose one of
+the two.
+
+**Make your own** starts from the theme you use, and shows each change on the
+whole page. Your themes are kept in this browser. **Save as a file** gives a
+small JSON file, which others can add with **Add a theme file**:
+
+```json
+{
+  "name": "Ours",
+  "picture": "hills",
+  "font": "Barlow",
+  "corner": 9,
+  "light": {
+    "paper": "#ffffff", "side": "#f1f4f1", "ink": "#16211c", "water": "#1f7fa6",
+    "action": "#1d4d3f", "sign": "#f7c948", "land": "#c9dccb"
+  },
+  "dark": {
+    "paper": "#151b19", "side": "#0f1412", "ink": "#e6ece8", "water": "#56b1d6",
+    "action": "#8ccdb0", "sign": "#efc04a", "land": "#294035"
+  }
+}
+```
+
+`picture` is `none`, `hills` or `valley`, `font` is `Barlow`, `Figtree` or
+`System`, and `corner` goes from 0 to 18.
+
 ## Tools for every agent
 
 **Settings** has a list of tool servers (MCP). Each agent in the workspace gets

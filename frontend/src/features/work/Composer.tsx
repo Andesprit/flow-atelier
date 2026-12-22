@@ -394,7 +394,7 @@ export function Composer({ chat, fresh, focused, visible }: {
       {wrong && <p role="alert" className="mb-2 whitespace-pre-wrap break-words text-body text-destructive">{wrong}</p>}
       <div
         ref={card}
-        className={cn("rounded-lg border border-border bg-card shadow-md transition-colors focus-within:border-border-strong", small && "flex items-center", over && "border-primary ring-1 ring-primary")}
+        className={cn("rounded-lg border-[1.5px] border-border bg-field transition-colors focus-within:border-flow", small && "flex items-center", over && "border-flow ring-1 ring-flow")}
         onFocus={() => setUsed(true)}
         onBlur={() => {
           if (fresh || !isTouch()) return;
@@ -505,7 +505,7 @@ export function Composer({ chat, fresh, focused, visible }: {
               <button type="button" data-send aria-label={working ? "Send after this turn" : workflow ? `Run ${workflow}` : "Send"}
                 title={wants.length ? `Fill in ${wants.join(", ")} first` : working ? "Send after this turn" : workflow ? "Run (Enter)" : `Send (Enter). ${keys("Mod+Enter")} also ${fresh ? "opens another flow" : "goes to the next that needs you"}`}
                 disabled={!ready || busy} onClick={() => void submit()}
-                className="inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-sm bg-primary px-2 text-body text-primary-foreground transition-colors hover:brightness-110 disabled:bg-muted disabled:text-muted-foreground disabled:brightness-100 pointer-coarse:h-11 pointer-coarse:min-w-11">
+                className="inline-flex h-8.5 min-w-9.5 items-center justify-center gap-1.5 rounded-sm bg-primary px-2 text-body font-semibold text-primary-foreground transition-colors hover:brightness-110 disabled:bg-muted disabled:text-muted-foreground disabled:brightness-100 pointer-coarse:h-11 pointer-coarse:min-w-11">
                 {working ? <ListPlus className="size-4" /> : workflow ? <><Play className="size-3.5" /> Run</> : <ArrowUp className="size-4" />}
               </button>
             )}

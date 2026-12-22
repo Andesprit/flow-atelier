@@ -258,7 +258,7 @@ export const useLayout = create<LayoutState>()(
       desks: {},
       sidebar: true,
       panel: null,
-      sideWidth: 260,
+      sideWidth: 304,
       panelWidth: 320,
       folded: [],
       setSpace: (space) => set({ space }),

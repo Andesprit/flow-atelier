@@ -2,13 +2,17 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   AppWindow, ArrowDown, ArrowUp, BellRing, Bot, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, Keyboard, MessageSquareDashed, MessageSquarePlus, Monitor, PanelLeft,
-  PencilLine, Play, Plus, Power, RotateCw, Rows2, Search, Settings, ShieldCheck, Smartphone, Square, SquareArrowOutUpRight, SquareTerminal, Undo2, Workflow, X, Moon, Sun,
+  PencilLine, Play, Plus, Power, RotateCw, Rows2, Search, Settings, ShieldCheck, Smartphone, Square, SquareArrowOutUpRight, SquareTerminal, Undo2, Workflow, X, Moon, Palette as Colours, Sun,
 } from "lucide-react";
+import { Logo } from "@/components/Logo";
 import { HERE } from "@/config/env";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useTheme } from "@/context/ThemeContext";
 import { TIGHT, useIsMobile } from "@/hooks/useIsMobile";
+import { ActiveWork } from "@/layout/ActiveWork";
+import { PageLinks } from "@/layout/NavBar";
 import { cn } from "@/lib/cn";
+import { showThemes } from "@/theme/ThemesButton";
 import { act, open, openChat, openLoose, openTerminal, restart, runAction, showSession } from "./actions";
 import { api } from "./api";
 import { nextWaiting, useAttention } from "./attention";
@@ -193,6 +197,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       ...(HERE ? [{ id: "phone", name: "Use on your phone", icon: <Smartphone />, run: () => setPairing(true) },
         { id: "computer", name: "Connect another computer", icon: <Monitor />, run: askConnect },
         { id: "login", name: "Start Atelier when I sign in", icon: <Power />, run: () => setPairing(true) }] : []),
+      { id: "themes", name: "Themes", hint: "Choose how the app looks, or make your own", icon: <Colours />, run: showThemes },
       { id: "theme", name: `Theme: ${theme === "dark" ? "light" : "dark"} colours`, icon: theme === "dark" ? <Sun /> : <Moon />, run: toggle },
       { id: "settings", name: "Settings", shortcut: "Mod+,", icon: <Settings />, run: showSettings },
       { id: "designer", name: "Open the workflow designer", run: () => navigate("/designer") },
@@ -228,7 +233,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       label: action.name, hint: action.command, icon: <Play />, onSelect: () => { if (space) void runAction(space, action); },
     }));
     return (
-      <div className="flex h-full flex-col overflow-hidden bg-background pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]" data-testid="workspace">
+      <div className={cn("flex h-full flex-col overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]", listed ? "on-frame bg-frame" : "bg-background")} data-testid="workspace">
         {!listed && space && <OpenHeader space={space} desk={desk} onPanel={showPanel} commands={saved} />}
         {trouble}
         <div hidden={!listed} className="relative min-h-0 flex-1">
@@ -253,15 +258,27 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
   return (
     <div className="flex h-full overflow-hidden" data-testid="workspace">
       {beside && (
-        <aside className="relative shrink-0" style={{ width: sideWidth }}>
-          <Sidebar onPhone={() => setPairing(true)} />
+        <aside className="on-frame relative flex shrink-0 flex-col" style={{ width: sideWidth }}>
+          <div className="flex h-15 shrink-0 items-center gap-0.5 pl-4.5 pr-3">
+            <Logo className="mr-2.5 size-7 shrink-0" />
+            <span className="min-w-0 flex-1 truncate font-display text-xl font-semibold">Flow Atelier</span>
+            <IconButton label="Find anything" shortcut="Mod+K" onClick={() => setPalette("all")}><Search /></IconButton>
+            {space && <IconButton label="New flow" shortcut="Alt+N" onClick={() => void openChat(space)}><Plus /></IconButton>}
+          </div>
+          <div className="flow-list relative min-h-0 flex-1"><div aria-hidden className="flow-hills" /><Sidebar onPhone={() => setPairing(true)} /></div>
+          <footer className="flow-ground relative flex shrink-0 flex-wrap items-center gap-0.5 border-t px-2.5 py-2">
+            <span className="basis-full empty:hidden"><ActiveWork /></span>
+            <PageLinks />
+            <IconButton label="Themes" onClick={showThemes}><Colours /></IconButton>
+            <IconButton label="Settings" shortcut="Mod+," onClick={showSettings}><Settings /></IconButton>
+          </footer>
           <Edge at="right" label="Resize the sidebar" width={sideWidth} onResize={(width) => useLayout.setState({ sideWidth: width })} />
         </aside>
       )}
-      <div className={cn("mb-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-background max-lg:mt-2", !beside && "ml-2")}>
+      <div className={cn("my-2.5 mr-2.5 flex min-w-0 flex-1 overflow-hidden rounded-lg bg-background shadow-md", !beside && "ml-2.5")}>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-1.5 pointer-coarse:h-12">
-          <IconButton label={sidebar ? "Hide the sidebar" : "Show the sidebar"} shortcut="Mod+B" onClick={toggleSidebar}><PanelLeft /></IconButton>
+        <div className="flow-sky relative flex shrink-0 items-center gap-1 border-b px-3">
+          {!sidebar && <IconButton label="Show the sidebar" shortcut="Mod+B" onClick={toggleSidebar}><PanelLeft /></IconButton>}
           {space && <Tabs space={space} tabs={desk.tabs} active={desk.active} />}
           <span className="flex-1" />
           {space && (
@@ -299,9 +316,9 @@ function NewFlow({ space }: { space: string }) {
   return (
     <>
       {/* The list fades out below the button. */}
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(6.5rem+var(--safe-bottom))] bg-gradient-to-t from-background from-45%" />
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(6.5rem+var(--safe-bottom))] bg-gradient-to-t from-frame from-45%" />
       <button type="button" onClick={() => void openChat(space)}
-        className="absolute bottom-[calc(1rem+var(--safe-bottom))] right-4 inline-flex h-13 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground shadow-xl active:brightness-90">
+        className="absolute bottom-[calc(1rem+var(--safe-bottom))] right-4 inline-flex h-13 items-center gap-2 rounded-lg bg-primary px-5 text-item font-semibold text-primary-foreground shadow-lg active:brightness-90">
         <MessageSquarePlus className="size-4.5" /> New flow
       </button>
     </>
@@ -343,8 +360,8 @@ function Tabs({ space, tabs, active }: { space: string; tabs: Tab[]; active: str
   const { edit } = useLayout.getState();
   return (
     <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label="Open tabs">
-      {tabs.map((tab) => <TabButton key={tab.id} tab={tab} space={space} active={tab.id === active} />)}
-      <span className="sticky right-0 flex items-center bg-background">
+      {tabs.map((tab) => <TabButton key={tab.id} tab={tab} space={space} active={tab.id === active} only={tabs.length === 1} />)}
+      <span className="sticky right-0 flex items-center rounded-sm bg-background">
         <Menu label="Open in a new tab" items={[
           { label: "Flow", icon: <MessageSquarePlus />, shortcut: "Alt+N", onSelect: () => void openChat(space) },
           { label: "Terminal", icon: <SquareTerminal />, shortcut: "Mod+J", onSelect: () => void openTerminal(space) },
@@ -358,7 +375,11 @@ function Tabs({ space, tabs, active }: { space: string; tabs: Tab[]; active: str
   );
 }
 
-function TabButton({ tab, space, active }: { tab: Tab; space: string; active: boolean }) {
+function TabButton({ tab, space, active, only }: {
+  tab: Tab; space: string; active: boolean;
+  /** Nothing else is open, so it is the title of the page. */
+  only: boolean;
+}) {
   const all = panes(tab.root);
   const pane = all.find((p) => p.id === tab.focus) ?? all[0];
   const { name, icon } = useViewName(space, pane.view);
@@ -383,8 +404,8 @@ function TabButton({ tab, space, active }: { tab: Tab; space: string; active: bo
         if (from) { e.preventDefault(); edit(space, (desk) => moveTab(desk, from, tab.id)); }
       }}
       onAuxClick={(e) => { if (e.button === 1) void close(); }}
-      className={cn("group/tab relative flex h-7 max-w-52 shrink-0 scroll-mr-11 items-center rounded-sm pr-1 text-body transition-colors pointer-coarse:h-10",
-        active ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground")}
+      className={cn("group/tab relative flex h-9 scroll-mr-11 items-center rounded-sm pr-1 transition-colors pointer-coarse:h-10",
+        only ? "min-w-0 font-display text-lg font-semibold" : cn("max-w-56 shrink-0 text-body", active ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"))}
     >
       <button type="button" role="tab" aria-selected={active} title={name}
         onClick={() => edit(space, (desk) => focusPane(desk, tab.id, tab.focus))}

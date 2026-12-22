@@ -4,7 +4,7 @@ const cacheName = "flow-atelier-offline";
 const offlinePage = "/offline.html";
 const shell = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Flow Atelier · Offline</title>
-<style>body{background:#181512;color:#eee8df;font:1.05rem system-ui;margin:12vh auto;padding:1.5rem;max-width:32rem}h1{font:2rem Georgia,serif}a{color:#e6aa59}</style>
+<style>:root{color-scheme:light dark}body{background:#f1f4f1;color:#16211c;font:1.05rem/1.5 system-ui;margin:12vh auto;padding:1.5rem;max-width:32rem}h1{font:600 1.75rem system-ui}a{color:#1d4d3f}@media(prefers-color-scheme:dark){body{background:#0f1412;color:#e6ece8}a{color:#8ccdb0}}</style>
 </head><body><main><h1>Flow Atelier is offline</h1><p>The computer does not answer. It may sleep, or Atelier does not run there. This page goes on by itself once it answers.</p>
 <a href="">Try again</a></main>
 <script>setInterval(() => fetch(location.href, { cache: "no-store" }).then((r) => r.ok && location.reload(), () => {}), 4000)</script></body></html>`;

@@ -9,7 +9,7 @@ export function CanvasRulers() {
         className="absolute inset-0 opacity-50"
         style={{
           backgroundImage:
-            "radial-gradient(circle, oklch(0.28 0.01 60) 1px, transparent 1px)",
+            "radial-gradient(circle, var(--color-border-strong) 1px, transparent 1px)",
           backgroundSize: "32px 32px",
         }}
       />

@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlarmClock, Archive, ArrowLeft, CalendarClock, ChevronDown, ChevronRight, CircleCheck, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, FolderSearch, FolderX, GitPullRequest, History, MessageSquarePlus, Monitor, PencilLine, Pin, Plus, Settings, Smartphone,
+  AlarmClock, Archive, ArrowLeft, CalendarClock, ChevronDown, ChevronRight, CircleCheck, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, FolderSearch, FolderX, GitPullRequest, History, MessageSquarePlus, Monitor, PanelLeft, PencilLine, Pin, Plus, Smartphone,
   SquareArrowOutUpRight, SquareTerminal, Trash2, Workflow,
 } from "lucide-react";
 import { HERE } from "@/config/env";
@@ -10,18 +10,19 @@ import { cn } from "@/lib/cn";
 import { act, askWhere, attach, bring, dropLost, open, openChat, openComputer, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
 import { api, computerUrl } from "./api";
 import { snoozedOnes } from "./attention";
-import { AddFolder, NewWorktree, showSettings } from "./dialogs";
+import { AddFolder, NewWorktree } from "./dialogs";
 import { showIssues } from "./Issues";
 import { showPlans } from "./Later";
 import { loadSpaces, useData } from "./data";
 import { focusedPane, panes, sameView, useLayout } from "./layout";
+import { FlowShape } from "./Line";
 import { current, ListHeader, Now, readAll, whereIs } from "./Phone";
 import { showPast } from "./Past";
 import { toggleChosen, useChosen, useSessionItems } from "./SessionMenu";
 import { choose, Several } from "./Several";
 import { RUN, useWork } from "./store";
 import type { Computer, Session, SessionState, Space } from "./types";
-import { ago, fileName, IconButton, isTouch, Menu, openMenu, RenameBox, StateIcon, type MenuItem } from "./ui";
+import { ago, fileName, IconButton, isTouch, labelOf, Menu, openMenu, RenameBox, StateIcon, type MenuItem } from "./ui";
 
 const URGENT: SessionState[] = ["blocked", "failed", "working", "done"];
 /** The state a folded folder should show: the one that most needs a look. */
@@ -54,7 +55,7 @@ export function family(sessions: Session[]): { tops: Session[]; under: Map<strin
 const statesOf = (session: Session, under: Map<string, Session[]>): SessionState[] =>
   [session.state, ...(under.get(session.id) ?? []).flatMap((child) => statesOf(child, under))];
 
-const below = "mx-1.5 flex min-h-8 shrink-0 items-center gap-2 rounded-sm px-2 text-body text-muted-foreground last:mb-1.5 hover:bg-muted/60 hover:text-foreground pointer-coarse:min-h-11";
+const below = "relative mx-2.5 flex min-h-8 shrink-0 items-center gap-3 rounded-sm px-2 text-body text-muted-foreground last:mb-2 hover:bg-muted hover:text-foreground pointer-coarse:min-h-11 [&>svg]:mx-[5px]";
 
 /** Which flows the list shows. */
 type Shelf = "open" | "snoozed" | "archived";
@@ -138,23 +139,23 @@ export function Sidebar({ phone, hidden, onPhone, onFind }: {
   return (
     <nav aria-label="Folders and flows" className="flex h-full flex-col">
       {phone ? <ListHeader title={TITLES[shelf]} onAdd={() => setAdding(true)} onFind={onFind} /> : (
-        <div className="flex h-10 shrink-0 items-center gap-0.5 pl-3.5 pr-1.5 text-body pointer-coarse:h-12">
+        <div className="flex h-9 shrink-0 items-center gap-0.5 pl-4.5 pr-3 text-body pointer-coarse:h-12">
           <span className="min-w-0 flex-1 text-muted-foreground">{main ? <NowMenu /> : TITLES[shelf]}</span>
           {HERE && onPhone && <IconButton label="Use on your phone" onClick={onPhone}><Smartphone /></IconButton>}
           <IconButton label="Add a folder" onClick={() => setAdding(true)}><FolderPlus /></IconButton>
-          <IconButton label="Settings" shortcut="Mod+," onClick={showSettings}><Settings /></IconButton>
+          <IconButton label="Hide the sidebar" shortcut="Mod+B" onClick={useLayout.getState().toggleSidebar}><PanelLeft /></IconButton>
         </div>
       )}
-      <div className={cn("min-h-0 flex-1 overflow-y-auto p-1.5", phone && "pb-24")}>
+      <div className={cn("relative min-h-0 flex-1 overflow-y-auto px-2.5 pb-3 pt-1 [scrollbar-width:thin]", phone && "pb-24")}>
         {phone && main && <Now />}
         {pinned.length > 0 && (
           <section aria-label="Pinned" className="mb-2">
-            <h2 className="flex min-h-7 items-center gap-2 px-1.5 font-sans text-label font-normal normal-case tracking-normal text-muted-foreground"><Pin className="size-3" /> Pinned</h2>
+            <h2 className="flex min-h-8 items-center gap-3 px-2 font-sans text-label font-semibold text-muted-foreground"><Pin className="mx-1.5 size-3" /> Pinned</h2>
             <ul>{pinned.map((session) => <Family key={session.id} session={session} under={under} />)}</ul>
           </section>
         )}
         {spaces?.filter((space) => main || [space, ...space.worktrees].some((place) => bySpace.has(place.path))).map((space) => (
-          <div key={space.path} className="mb-1.5">
+          <div key={space.path} className="mb-2">
             <Group path={space.path} space={space} title={space.name} branch={space.branch} group={bySpace.get(space.path)} under={under}
               states={[space.path, ...space.worktrees.map((w) => w.path)].flatMap(states)}
               onWorktree={() => setBranching(space)} />
@@ -169,13 +170,13 @@ export function Sidebar({ phone, hidden, onPhone, onFind }: {
             <Lost key={path} path={path} group={group} under={under} />
           ))}
         {spaces?.length === 0 && (
-          <button type="button" onClick={() => setAdding(true)} className="w-full rounded-sm border border-dashed border-border-strong p-4 text-body text-muted-foreground hover:text-foreground">
+          <button type="button" onClick={() => setAdding(true)} className="w-full rounded-md border border-dashed border-border-strong p-4 text-body text-muted-foreground hover:text-foreground">
             Add a folder to start
           </button>
         )}
         {main && spaces?.length === 1 && (
-          <button type="button" onClick={() => setAdding(true)} className="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-body text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-11">
-            <FolderPlus className="size-3.5 shrink-0" /> Add another folder
+          <button type="button" onClick={() => setAdding(true)} className="flex min-h-8 w-full items-center gap-3 rounded-sm px-2 text-left text-body text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-11">
+            <FolderPlus className="mx-[5px] size-3.5 shrink-0" /> Add another folder
           </button>
         )}
         {main && computers.map((computer) => <Away key={computer.id} computer={computer} />)}
@@ -265,18 +266,18 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
   }
 
   return (
-    <div className={cn(worktree && "ml-3")}>
-      <div onContextMenu={openMenu} className={cn("group/space flex items-center rounded-sm hover:bg-muted/60")}>
+    <div>
+      <div onContextMenu={openMenu} className="group/space flex items-center rounded-sm pr-1 hover:bg-muted">
         <IconButton label={`${folded ? "Unfold" : "Fold"} ${title}`} aria-expanded={!folded} onClick={() => toggleFold(path)}
-          className={cn("size-6 hover:bg-transparent", !count && !space.worktrees.length && "opacity-40")}>
+          className={cn("w-10 hover:bg-transparent", !count && !space.worktrees.length && "opacity-40")}>
           <ChevronRight className={cn("size-3! transition-transform", !folded && "rotate-90")} />
         </IconButton>
         <button type="button" title={path} aria-current={current || undefined}
           // On a phone the folder itself shows nothing, so its name folds it.
           onClick={() => (window.matchMedia(PHONE).matches ? toggleFold(path) : setSpace(path))}
-          className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left text-body pointer-coarse:min-h-11">
+          className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pl-1 text-left text-body pointer-coarse:min-h-11">
           {worktree && <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />}
-          <span className={cn("truncate", !worktree && "font-medium", !current && "text-muted-foreground")}>{title}</span>
+          <span className={cn("truncate font-semibold", !current && "text-muted-foreground")}>{title}</span>
           {branch && <span className="min-w-0 shrink-[2] truncate font-mono text-micro text-muted-foreground">{branch}</span>}
           {state && <span className="ml-auto pr-1"><StateIcon state={state} /></span>}
         </button>
@@ -288,11 +289,11 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
         </span>
       </div>
       {!folded && count > 0 && (
-        <ul className="pl-3">
+        <ul>
           {(all ? group : shown).map((session) => <Family key={session.id} session={session} under={under} />)}
           {rest > 0 && (
             <li><button type="button" onClick={() => setAll(!all)}
-              className="min-h-7 pl-1.5 text-label text-muted-foreground hover:text-foreground pointer-coarse:min-h-11">
+              className="min-h-7 pl-11 text-label text-muted-foreground hover:text-foreground pointer-coarse:min-h-11">
               {all ? "Show fewer runs" : `${rest} more run${rest === 1 ? "" : "s"}`}
             </button></li>
           )}
@@ -309,9 +310,9 @@ function Lost({ path, group = [], under }: { path: string; group?: Session[]; un
     <section aria-label={name} className="mb-1.5">
       <div onContextMenu={openMenu} className="flex items-center rounded-sm hover:bg-muted">
         <button type="button" title={path} onClick={() => askWhere(path)}
-          className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pl-1.5 text-left text-body pointer-coarse:min-h-11">
-          <FolderX className="size-3.5 shrink-0 text-warning" />
-          <span className="truncate font-medium">{name}</span>
+          className="flex min-h-8 min-w-0 flex-1 items-center gap-3 pl-2 text-left text-body pointer-coarse:min-h-11">
+          <FolderX className="mx-[5px] size-3.5 shrink-0 text-warning" />
+          <span className="truncate font-semibold">{name}</span>
           <span className="shrink-0 text-label text-muted-foreground">not found</span>
         </button>
         <Menu label={`Actions for ${name}`} align="start" items={[
@@ -322,7 +323,7 @@ function Lost({ path, group = [], under }: { path: string; group?: Session[]; un
           <IconButton label={`More for ${name}`} className="size-6"><EllipsisVertical /></IconButton>
         </Menu>
       </div>
-      <ul className="pl-3">
+      <ul>
         {group.map((session) => <Family key={session.id} session={session} under={under} />)}
       </ul>
     </section>
@@ -339,20 +340,26 @@ const shows = (session: Session) => (s: ReturnType<typeof useLayout.getState>) =
 };
 
 /** A flow with its subflows below it. They fold away when they are all over and none is being looked at. */
-function Family({ session, under }: { session: Session; under: Map<string, Session[]> }) {
+function Family({ session, under, sub }: {
+  session: Session; under: Map<string, Session[]>;
+  /** It is a subflow itself. */
+  sub?: boolean;
+}) {
   const flows = under.get(session.id);
   const [chosen, setChosen] = useState<boolean>();
-  const near = useLayout((s) => !!flows && [session, ...flows].some((one) => shows(one)(s)));
-  if (!flows) return <SessionRow session={session} />;
+  const near = useLayout((s) => [session, ...(flows ?? [])].some((one) => shows(one)(s)));
+  if (!flows) return <SessionRow session={session} sub={sub} lit={near && !sub} />;
   const busy = ["idle", "done"].includes(session.state) && flows.some((flow) => statesOf(flow, under).some((state) => state === "working" || state === "blocked"));
   const opened = chosen ?? (near || flows.some((flow) => worst(statesOf(flow, under))));
+  const lit = near && !sub;
   return (
     <>
-      <SessionRow session={session} busy={busy} flows={flows.length} opened={opened} onFold={() => setChosen(!opened)} />
+      <SessionRow session={session} sub={sub} lit={lit} busy={busy} flows={flows.length} opened={opened} onFold={() => setChosen(!opened)} />
       {opened && (
-        <li>
-          <ul aria-label={`Subflows of ${session.title}`} className="ml-3 border-l border-border pl-1">
-            {flows.map((flow) => <Family key={flow.id} session={flow} under={under} />)}
+        <li className={cn("relative", lit && "on-page mb-1 rounded-b-md bg-card px-1 pb-1.5", !lit && !sub && "mb-1")}>
+          <svg aria-hidden viewBox="0 0 20 20" preserveAspectRatio="none" className="flow-fork"><path d="M0 0C0 12 20 7 20 20" vectorEffect="non-scaling-stroke" /></svg>
+          <ul aria-label={`Subflows of ${session.title}`} className="flow-twigs">
+            {flows.map((flow) => <Family key={flow.id} session={flow} under={under} sub />)}
           </ul>
         </li>
       )}
@@ -366,11 +373,11 @@ const sees = (flow: string) => {
   return !!detail && "images" in detail && detail.images;
 };
 
-const line = "group/row flex items-center rounded-sm transition-colors hover:bg-muted/60 aria-[current]:bg-muted";
-const inner = "flex rounded-sm min-h-7 min-w-0 flex-1 items-center gap-2 pl-1.5 text-left text-body pointer-coarse:min-h-11";
-
-const SessionRow = memo(function SessionRow({ session, busy, flows = 0, opened, onFold }: {
+const SessionRow = memo(function SessionRow({ session, sub, lit, busy, flows = 0, opened, onFold }: {
   session: Session;
+  sub?: boolean;
+  /** It, or a subflow of it, is what shows now, so it is a piece of the page. */
+  lit?: boolean;
   /** Its subflows are at work, so it is too. */
   busy?: boolean;
   /** How many subflows it has, and whether they show. */
@@ -382,11 +389,19 @@ const SessionRow = memo(function SessionRow({ session, busy, flows = 0, opened, 
   const [over, setOver] = useState(false);
   const takes = session.kind === "agent" && !session.archived && !workflowOf(session.harness);
   const lasts = session.kind !== "terminal";
-  const run = session.kind === "run";
-  const strong = session.state === "blocked" || session.state === "done" || session.state === "failed";
-  if (box) return <li className="flex min-h-7 items-center px-1.5 pointer-coarse:min-h-11">{box}</li>;
+  const small = sub || !lasts;
+  const state = busy ? "working" : session.state;
+  const workflow = session.kind === "run" || !!workflowOf(session.harness);
+  const label = `${workflow ? "Workflow, " : ""}${labelOf(state, session.ended)}`;
+  if (box) return <li className="flex min-h-9 items-center px-2 pointer-coarse:min-h-11">{box}</li>;
+  const how = state === "blocked" ? <span aria-hidden className="rounded-sm bg-sign px-1.5 py-0.5 text-micro font-bold leading-4 text-sign-foreground">{sub ? "?" : "Needs you"}</span>
+    : state === "failed" ? <span aria-hidden className="font-semibold text-destructive">Failed</span>
+    : lasts ? session.updatedAt && <Ago at={session.updatedAt} /> : session.agent;
+  const right = <span className="shrink-0 text-label tabular-nums text-muted-foreground">{how}</span>;
   return (
-    <li className={cn(line, chosen && "bg-primary/15! hover:bg-primary/20!", over && "ring-1 ring-primary ring-inset")} data-session={session.id} aria-current={shown || undefined} onContextMenu={openMenu}
+    <li data-session={session.id} aria-current={shown || undefined} onContextMenu={openMenu}
+      className={cn("group/row relative flex items-center rounded-md transition-colors", sub ? "flow-twig rounded-sm aria-[current]:bg-muted hover:bg-muted" : lit ? cn("on-page bg-card", opened ? "rounded-b-none" : "shadow-sm") : "hover:bg-muted",
+        chosen && "bg-accent!", over && "ring-2 ring-flow ring-inset")}
       onDragOver={(e) => {
         if (!takes || !e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
@@ -400,27 +415,35 @@ const SessionRow = memo(function SessionRow({ session, busy, flows = 0, opened, 
         for (const file of e.dataTransfer.files) void attach(session.id, file, sees(session.id));
         showSession(session);
       }}>
-      <button type="button" className={inner} title={session.title} aria-pressed={chosen || undefined} onDoubleClick={rename}
+      <button type="button" title={session.title} aria-pressed={chosen || undefined} onDoubleClick={rename}
+        className={cn("flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 text-left", small ? "min-h-8 text-body pointer-coarse:min-h-11" : "min-h-13 py-1.5 phone:min-h-15", sub && "pl-[calc(var(--x)+14px)]")}
         // The browser would mark text up to here.
         onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
         onClick={(e) => { if (!choose(e, session.id)) showSession(session); }}>
-        {chosen ? <CircleCheck role="img" aria-label="Chosen" className="size-3.5 shrink-0 text-primary" /> : <StateIcon state={busy ? "working" : session.state} ended={session.ended} terminal={!lasts} />}
-        <span className={cn("min-w-0 flex-1", strong ? "text-foreground" : "text-foreground/85")}>
-          <span className="block truncate phone:text-sm">{session.title}</span>
-          {session.line && <span className="hidden truncate text-label text-muted-foreground phone:block">{session.line}</span>}
-        </span>
-        {(run || workflowOf(session.harness)) && <Workflow role="img" aria-label="Workflow" className="size-3 shrink-0 text-muted-foreground" />}
-        <span className="shrink-0 pr-1 text-micro text-muted-foreground group-hover/row:hidden">
-          {lasts ? session.updatedAt && <Ago at={session.updatedAt} /> : session.agent ?? ""}
+        {chosen ? <CircleCheck role="img" aria-label="Chosen" className={cn("z-[2] size-4 shrink-0 text-primary", sub ? "absolute left-[calc(var(--x)-8px)] rounded-full bg-accent" : "mx-1")} />
+          : sub ? <span role="img" aria-label={label} data-dot={state === "idle" && session.ended === "failed" ? "failed" : state} className="flow-dot" />
+          : lasts ? <FlowShape id={session.id} shape={workflow ? "workflow" : flows ? "split" : "chat"} state={state} ended={session.ended} label={label} />
+          : <span className="flex w-6 justify-center"><StateIcon state={session.state} terminal /></span>}
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className={cn("min-w-0 flex-1 truncate", !small && "text-item font-semibold leading-5", sub && shown && "font-semibold")}>{session.title}</span>
+            {(small || !session.line) && right}
+          </span>
+          {!small && session.line && (
+            <span className="mt-px flex items-center gap-2 leading-5">
+              <span className="min-w-0 flex-1 truncate text-label text-muted-foreground">{session.line}</span>{right}
+            </span>
+          )}
         </span>
       </button>
       {flows > 0 && (
         <button type="button" onClick={onFold} aria-expanded={opened} aria-label={`${opened ? "Hide" : "Show"} ${flows} subflow${flows === 1 ? "" : "s"}`}
-          className="flex h-6 shrink-0 items-center gap-0.5 rounded-sm px-1 text-micro tabular-nums text-muted-foreground hover:text-foreground pointer-coarse:h-11 pointer-coarse:px-2">
+          className="mr-1.5 flex h-7 shrink-0 items-center gap-0.5 rounded-sm px-1 text-label tabular-nums text-muted-foreground hover:text-foreground pointer-coarse:h-11 pointer-coarse:px-2">
           {flows}<ChevronRight className={cn("size-3 transition-transform", opened && "rotate-90")} />
         </button>
       )}
-      <span className="hidden group-focus-within/row:flex group-hover/row:flex has-[[aria-expanded=true]]:flex pointer-coarse:flex">
+      <span className={cn("absolute top-1 hidden rounded-sm bg-muted group-focus-within/row:flex group-hover/row:flex has-[[aria-expanded=true]]:flex pointer-coarse:static pointer-coarse:flex pointer-coarse:bg-transparent",
+        flows ? "right-10" : "right-1")}>
         <Menu label={`Actions for ${session.title}`} side={isTouch() ? "left" : undefined}
           items={isTouch() ? [{ label: "Choose several", icon: <CircleCheck />, onSelect: () => toggleChosen(session.id) }, ...items] : items}>
           <IconButton label={`More for ${session.title}`} className="size-6"><EllipsisVertical /></IconButton>
@@ -457,10 +480,10 @@ function Away({ computer }: { computer: Computer }) {
     <section aria-label={name} className="mb-1.5 pt-1.5">
       <div onContextMenu={openMenu} className="group/space flex items-center rounded-sm hover:bg-muted">
         <button type="button" aria-expanded={!folded} onClick={() => useLayout.getState().toggleFold(id)}
-          className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pl-1.5 text-left text-body">
-          <ChevronRight className={cn("size-3 shrink-0 text-muted-foreground transition-transform", !folded && "rotate-90")} />
+          className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pl-3.5 text-left text-body pointer-coarse:min-h-11">
+          <ChevronRight className={cn("mr-1.5 size-3 shrink-0 text-muted-foreground transition-transform", !folded && "rotate-90")} />
           <Monitor className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate font-medium">{name}</span>
+          <span className="truncate font-semibold">{name}</span>
           {said && <span title={said[1]} className={cn("ml-auto shrink-0 pr-1 text-micro", state === "refused" ? "text-destructive" : "text-muted-foreground")}>{said[0]}</span>}
           {!said && need && <span className="ml-auto pr-1"><StateIcon state={need} /></span>}
         </button>
@@ -476,25 +499,26 @@ function Away({ computer }: { computer: Computer }) {
         </span>
       </div>
       {!folded && (
-        <ul className={cn("pl-3", state !== "open" && "opacity-60")}>
+        <ul className={cn(state !== "open" && "opacity-60")}>
           {(all ? tops : few).map((flow) => {
             const shown = worst(statesOf(flow, under)) ?? flow.state;
             return (
-              <li key={flow.id} className={line}>
-                <a href={computerUrl(id, flow.id)} target="_blank" rel="noopener" title={`${flow.title}, in ${flow.space}`} className={inner}>
-                  <StateIcon state={shown} />
-                  <span className="min-w-0 flex-1 truncate text-foreground/85">{flow.title}</span>
-                  <span className="max-w-24 shrink-0 truncate pr-1 text-micro text-muted-foreground">{flow.space}</span>
+              <li key={flow.id}>
+                <a href={computerUrl(id, flow.id)} target="_blank" rel="noopener" title={`${flow.title}, in ${flow.space}`}
+                  className="flex min-h-9 items-center gap-3 rounded-md px-2 text-left text-body hover:bg-muted pointer-coarse:min-h-11">
+                  <span className="flex w-6 shrink-0 justify-center"><StateIcon state={shown} ended={flow.ended} /></span>
+                  <span className="min-w-0 flex-1 truncate">{flow.title}</span>
+                  <span className="max-w-24 shrink-0 truncate text-label text-muted-foreground">{flow.space}</span>
                 </a>
               </li>
             );
           })}
           {tops.length > few.length && (
-            <li><button type="button" onClick={() => setAll(!all)} className="min-h-7 pl-1.5 text-label text-muted-foreground hover:text-foreground">
+            <li><button type="button" onClick={() => setAll(!all)} className="min-h-7 pl-11 text-label text-muted-foreground hover:text-foreground pointer-coarse:min-h-11">
               {all ? "Show fewer" : `${tops.length - few.length} more`}
             </button></li>
           )}
-          {!tops.length && state === "open" && <li className="px-1.5 py-1 text-label text-muted-foreground">No flows there yet.</li>}
+          {!tops.length && state === "open" && <li className="py-1 pl-11 text-label text-muted-foreground">No flows there yet.</li>}
         </ul>
       )}
     </section>

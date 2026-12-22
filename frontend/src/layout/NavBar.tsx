@@ -1,39 +1,33 @@
 import { NavLink, useLocation } from "react-router-dom";
 import { cn } from "@lib/cn";
-import { ThemeToggle } from "./ThemeToggle";
+import { Logo } from "@/components/Logo";
+import { ThemesButton } from "@/theme/ThemesButton";
 import { NotifyToggle } from "./NotifyToggle";
 import { ActiveWork } from "./ActiveWork";
 
 const NAV = [
-  { to: "/work", label: "workspace" },
-  { to: "/dashboard", label: "dashboard" },
-  { to: "/designer", label: "designer" },
-  { to: "/kanban", label: "kanban" },
+  { to: "/work", label: "Workspace" },
+  { to: "/dashboard", label: "Dashboard" },
+  { to: "/designer", label: "Designer" },
+  { to: "/kanban", label: "Kanban" },
 ] as const;
 
 export function TopBar() {
   const { pathname } = useLocation();
+  // The workspace has all of it in its list of flows.
+  if (pathname.startsWith("/work")) return null;
   const launcher = pathname === "/launch";
   return (
-    <header
-      data-testid="top-bar"
-      className={cn(
-        "z-sticky flex h-14 shrink-0 items-center gap-1 px-2 sm:gap-2 sm:px-4 lg:h-11",
-        // The workspace needs the height for its panes, and on a phone it has a menu instead.
-        pathname.startsWith("/work") && "max-lg:hidden",
-      )}
-    >
-      {/* A phone has no room for the wordmark beside four 44px nav targets and
+    <header data-testid="top-bar" className="on-frame z-sticky flex h-14 shrink-0 items-center gap-1 bg-frame px-2 sm:gap-2 sm:px-4">
+      {/* A phone has no room for the name beside four 44px nav targets and
           the toggles. The launch page shows one target, so it keeps it. */}
       <NavLink
         to="/dashboard"
-        aria-label="flow-atelier home"
-        className={cn("mr-auto h-11 shrink-0 rounded-sm items-center whitespace-nowrap", launcher ? "flex" : "hidden sm:flex")}
+        aria-label="Flow Atelier home"
+        className={cn("mr-auto h-11 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-sm", launcher ? "flex" : "hidden sm:flex")}
       >
-        <span className="font-display text-lg leading-none sm:text-xl">
-          <span className="hidden sm:inline">flow-</span>
-          <em className="text-primary italic">atelier</em>
-        </span>
+        <Logo className="size-7" />
+        <span className={cn("font-display text-panel font-semibold", !launcher && "max-md:hidden")}>Flow Atelier</span>
       </NavLink>
 
       {/* Before the nav so it stays on screen on a phone. */}
@@ -46,7 +40,7 @@ export function TopBar() {
             to={n.to}
             className={({ isActive }) =>
               cn(
-                "flex h-11 items-center rounded-sm px-2 text-label font-medium capitalize text-muted-foreground transition-colors hover:text-foreground sm:px-2.5 sm:text-body lg:h-7 pointer-coarse:h-11",
+                "flex h-11 items-center rounded-sm px-2 text-label font-medium text-muted-foreground transition-colors hover:text-foreground sm:px-3 sm:text-body lg:h-8 pointer-coarse:h-11",
                 isActive && "bg-muted text-foreground",
                 launcher && n.to !== "/dashboard" && "hidden sm:flex",
               )
@@ -57,7 +51,18 @@ export function TopBar() {
         ))}
       </nav>
       <NotifyToggle className={launcher ? "hidden sm:inline-flex" : undefined} />
-      <ThemeToggle />
+      <ThemesButton />
     </header>
+  );
+}
+
+/** The way from the list of flows to the other pages. */
+export function PageLinks() {
+  return (
+    <nav aria-label="primary" className="flex min-w-0 flex-1 flex-wrap items-center">
+      {NAV.slice(1).map(({ to, label }) => (
+        <NavLink key={to} to={to} className="flex h-8 items-center rounded-sm px-1.5 text-body font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:h-11">{label}</NavLink>
+      ))}
+    </nav>
   );
 }

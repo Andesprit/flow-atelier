@@ -108,6 +108,33 @@ def test_a_message_after_a_stop_waits_when_its_flow_is_put_away(serve, project, 
     assert [m["text"] for m in view["detail"]["queue"]] == ["do this instead"]
 
 
+@pytest.mark.skipif(not (shutil.which("lsof") or shutil.which("lsof", path="/usr/sbin"))
+                    or sys.platform == "win32", reason="nothing tells which sites run")
+def test_an_idle_agent_stays_while_its_site_runs(serve, project, tmp_path, monkeypatch):
+    busy, command = tmp_path / "busy.py", tmp_path / "command"
+    busy.write_text(BUSY.replace(
+        '["sleep", "60"]', '[sys.executable, "-m", "http.server", "0", "--bind", "127.0.0.1"]'))
+    monkeypatch.setattr(conftest, "agent", lambda _, **script: [
+        sys.executable, str(busy), str(command), str(conftest.FAKE), "--script",
+        json.dumps(script), "0"])
+    monkeypatch.setattr(hub, "SAVE_SECONDS", 0.2)
+    client = serve(turns=[{"chunks": ["It runs"]}])
+    chat = new_chat(client, project, "Start the site")
+    wait(client, chat, ("done",))
+    flow = client.app.state.workspace.agents[chat]
+    until = time.monotonic() + 20
+    while not hub._serves(flow):  # Python takes a moment to listen.
+        assert time.monotonic() < until
+        time.sleep(0.1)
+    monkeypatch.setattr(hub, "REST_SECONDS", 0.1)
+    time.sleep(2)
+    assert flow._proc is not None
+    os.kill(int(command.read_text()), 9)
+    while flow._proc is not None:
+        assert time.monotonic() < until
+        time.sleep(0.1)
+
+
 def repository(folder):
     folder.mkdir()
     git(folder, "init", "-b", "main")

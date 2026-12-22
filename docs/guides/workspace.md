@@ -221,6 +221,10 @@ another address for this, so a sign-in it keeps in the browser is not there.
 Errors of the page can go to the agent too. **Let agents open pages too** gives
 every agent a browser of its own, to look at what it builds.
 
+A site that an agent started ends when its flow is deleted or gets another agent,
+and when Atelier stops. Start one that should stay in a terminal, or with the
+play button.
+
 Pictures, videos, PDF files and HTML pages in a folder open as what they are. An
 HTML page runs in a sandbox: it cannot reach Atelier, but can load things from
 the web.

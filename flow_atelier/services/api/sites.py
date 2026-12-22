@@ -344,7 +344,8 @@ def running(folders: Iterable[str]) -> list[dict[str, Any]]:
             host, _, port = name.rpartition(":")
             if port.isdigit() and host in ("*", "127.0.0.1", "[::1]", "0.0.0.0", "[::]"):
                 found[int(port)] = {
-                    "port": int(port), "name": (servers[pid].get("c") or ["server"])[0],
+                    "port": int(port), "pid": int(pid),
+                    "name": (servers[pid].get("c") or ["server"])[0],
                     "folder": Path(folder).relative_to(root).as_posix().removeprefix("."),
                     "space": root,
                 }

@@ -114,6 +114,19 @@ class Page:
         return taken
 
 
+def _serves(session: AgentSession) -> bool:
+    """Whether a site that the agent started still runs. It would end with the agent."""
+    from flow_atelier.services.api.sites import running
+
+    if session._proc is None or sys.platform == "win32":
+        return False
+    for site in running([session.space]):
+        with suppress(OSError):
+            if os.getpgid(site["pid"]) == session._proc.pid:
+                return True
+    return False
+
+
 class Workspace:
     """The chats, terminals and workflow runs of one server.
 
@@ -242,7 +255,9 @@ class Workspace:
                 if time.monotonic() - session.last_used < REST_SECONDS:
                     continue
                 with suppress(Exception):
-                    if session.used or session.id in watched:
+                    if await asyncio.to_thread(_serves, session):
+                        session.last_used = time.monotonic()
+                    elif session.used or session.id in watched:
                         await session.rest()
                     else:  # Opened and never used.
                         await self.delete_chat(session.id)

@@ -44,7 +44,8 @@ export function Diagram({ code }: { code: string }) {
   return (
     <div className="group/code relative my-3 w-fit max-w-full">
       <Picture src={picture} alt="Diagram" className="max-h-[32rem] bg-card p-3" />
-      <div className="absolute right-1 top-1 flex rounded-sm bg-card opacity-0 transition-opacity focus-within:opacity-100 group-hover/code:opacity-100 pointer-coarse:opacity-100">
+      {/* On a phone they are always there, so not on top of the drawing. */}
+      <div className="absolute right-1 top-1 flex rounded-sm bg-card opacity-0 transition-opacity focus-within:opacity-100 group-hover/code:opacity-100 pointer-coarse:static pointer-coarse:bg-transparent pointer-coarse:opacity-100">
         {turn}
         <CopyIcon text={code} label="Copy its text" />
       </div>

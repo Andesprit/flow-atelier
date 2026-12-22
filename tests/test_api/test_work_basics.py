@@ -499,3 +499,34 @@ def test_the_agents_a_person_has_come_first(serve, monkeypatch, tmp_path):
     # An agent can be there without its own command, such as with a desktop app.
     (tmp_path / ".claude").mkdir()
     assert list(usable())[:2] == ["claude-code", "codex"]
+
+
+def test_what_an_agent_offers_is_there_before_it_runs(serve, project):
+    script = dict(turns=[{"chunks": ["ok"]}], reload="resume",
+                  models={"current": "m1", "available": [{"id": "m1", "name": "One"},
+                                                         {"id": "m2", "name": "Two"}]},
+                  efforts={"current": "low", "available": ["low", "high"]})
+    client = serve(**script)
+    chat = new_chat(client, project, "one")
+    wait(client, chat)
+
+    def current(server, id):
+        return {o["id"]: o["current"] for o in chat_view(server, id)["detail"]["options"]}
+
+    assert current(client, chat) == {"model": "m1", "reasoning_effort": "low"}
+    client.patch(f"/work/chats/{chat}", json={"option": "model", "value": "m2"})
+    hub = client.app.state.workspace
+    hub.save()
+    client.portal.call(hub.stop)
+
+    again = serve(**script)
+    hub = again.app.state.workspace
+    # Nothing runs yet, and its model is the one that was picked in it.
+    assert current(again, chat) == {"model": "m2", "reasoning_effort": "low"}
+    assert hub.agents[chat]._session is None
+    # A new flow does not take over what was picked in another one.
+    fresh = hub._session({"id": "f", "space": str(project), "harness": "fake"}, None)
+    assert {o["id"]: o["current"] for o in fresh.options}["model"] == "m1"
+    assert [c["name"] for c in fresh.options[0]["choices"]] == ["One", "Two"]
+    assert hub._session({"id": "w", "space": str(project), "harness": "workflow:x"},
+                        None).options == []

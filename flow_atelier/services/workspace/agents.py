@@ -231,6 +231,9 @@ class AgentSession(_ProbeClient):
         # of the limits of the person's plan.
         self.ready: Callable[[AgentSession], None] = lambda _: None
         self.plan: Callable[[str], list[dict[str, Any]]] = lambda _: []
+        # Remembers what the agent offers, and shows that before it runs again.
+        self.offered: Callable[..., None] = lambda *_, **__: None
+        self.expect: Callable[[AgentSession], None] = lambda _: None
         self.equipped = False  # This session's agent has the flow tools.
         self.options: list[dict[str, Any]] = []
         self.commands: list[dict[str, str]] = []
@@ -475,6 +478,7 @@ class AgentSession(_ProbeClient):
             self.told = None
         self._session = opened
         self._take_options(opened.config_options)
+        self.offered(self, options=self.options, images=self.images)
         for option, value in list(self.picked.items()):
             try:
                 await self._pick(option, value)
@@ -587,6 +591,10 @@ class AgentSession(_ProbeClient):
         """Choose a model, an effort, or another value the agent offers."""
         if self.workflow:
             raise WorkspaceError("A workflow has no such choice")
+        if self._session is None:  # It shows at once. The agent hears of it when it runs.
+            self.options = [{**o, "current": value} if o["id"] == option else o
+                            for o in self.options]
+            self._refresh()
         await self.connect()
         known = next((o for o in self.options if o["id"] == option), None)
         if known is None or value not in {c["value"] for c in known["choices"]}:
@@ -1083,6 +1091,7 @@ class AgentSession(_ProbeClient):
         self.agent_session, self.told = back.get("agent_session"), back.get("told")
         self.picked, self.usage = back.get("picked", {}), back.get("usage")
         self.options, self.commands, self.note, self.images = [], [], None, False
+        self.expect(self)
         self._refresh()
 
     async def halt(self) -> None:
@@ -1138,6 +1147,7 @@ class AgentSession(_ProbeClient):
         elif isinstance(update, AvailableCommandsUpdate):
             self.commands = [{"name": c.name, "description": c.description}
                              for c in update.available_commands]
+            self.offered(self, commands=self.commands)
             self._refresh()
         elif isinstance(update, ConfigOptionUpdate):
             self._take_options(update.config_options)

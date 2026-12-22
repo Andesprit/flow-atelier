@@ -25,6 +25,7 @@ from flow_atelier.services.workspace.agents import WORKFLOW, AgentSession, Erran
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.later import Later
 from flow_atelier.services.workspace.notices import Notices
+from flow_atelier.services.workspace.offers import Offers
 from flow_atelier.services.workspace.past import Past
 from flow_atelier.services.workspace.quota import Quotas
 from flow_atelier.services.workspace.requests import Requests
@@ -135,8 +136,7 @@ class Workspace:
         self.quotas = Quotas(self)
         # Where this server answers on this computer, once it does. Agents get tools from it.
         self.address: str | None = None
-        # The models and other choices each agent offered the last time it started.
-        self.offers: dict[str, list[dict[str, Any]]] = {}
+        self.offers = Offers(global_dir / "offers.json")
         self.closing = False
         runs.inputs.changed = self._asked
         self._dirty: set[str] = set()
@@ -164,6 +164,7 @@ class Workspace:
             self._lock = lock.pop_all()
         self.open = True
         self.later.load()
+        self.offers.load()
         self._load()
         self.runs.load()
         for work in (self._keep(), self.runs.keep_list(), self.runs.follow(),
@@ -224,6 +225,7 @@ class Workspace:
 
     def save(self) -> None:
         """Write every chat that changed since the last save."""
+        self.offers.save()
         dirty, self._dirty = self._dirty, set()
         for session in (self.agents[id] for id in dirty if id in self.agents):
             if not session.items and not session.title:
@@ -283,8 +285,6 @@ class Workspace:
             state = session.state
             if state in ("blocked", "failed") and state != self.notices.known(session.id):
                 self._needed(session)
-            if session.options:
-                self.offers[session.harness] = session.options
         view = session.view()
         self.notices.changed(view)
         self.say({"type": "session", "session": view})
@@ -378,6 +378,9 @@ class Workspace:
         session.keep = self._keep_picture
         session.ready = self.quotas.soon
         session.plan = self.quotas.of
+        session.offered = self.offers.keep
+        session.expect = self.offers.show
+        session.expect(session)
         return session
 
     def by_key(self, key: str) -> AgentSession | None:

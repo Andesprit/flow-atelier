@@ -267,7 +267,7 @@ class Subflows:
             if not agent["available"] or not agent["favourite"]:
                 continue
             models = [c["name"] if c["name"] == c["value"] else f"{c['name']} ({c['value']})"
-                      for o in self.hub.offers.get(agent["id"], []) if o["category"] == "model"
+                      for o in self.hub.offers.options(agent["id"]) if o["category"] == "model"
                       for c in o["choices"]]
             lines.append(f"- {agent['id']}" + (" (you)" if agent["id"] == caller.harness else "")
                          + (f". Models: {', '.join(models)}" if models else ""))
@@ -344,7 +344,7 @@ class Subflows:
         raise WorkspaceError(f"There is no agent called {name}. You can use: {names}")
 
     def _model(self, harness: str, name: str) -> dict[str, str]:
-        option = next((o for o in self.hub.offers.get(harness, []) if o["category"] == "model"),
+        option = next((o for o in self.hub.offers.options(harness) if o["category"] == "model"),
                       None)
         if option is None:  # Not seen yet. The agent says when it does not know the name.
             return {"model": name}
@@ -400,7 +400,7 @@ class Subflows:
 
     def _named(self, harness: str, picked: dict[str, str]) -> str:
         """Return an agent's name with that of its model, when one is picked."""
-        for option in self.hub.offers.get(harness, []):
+        for option in self.hub.offers.options(harness):
             if option["category"] == "model" and option["id"] in picked:
                 return next((f"{harness} · {c['name']}" for c in option["choices"]
                              if c["value"] == picked[option["id"]]), harness)

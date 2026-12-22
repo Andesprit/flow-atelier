@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import {
-  Archive, ChevronRight, EllipsisVertical, FolderGit2, FolderMinus, FolderPlus, MessageSquarePlus, Plus, Smartphone,
+  Archive, CalendarClock, ChevronDown, ChevronRight, EllipsisVertical, FolderGit2, FolderMinus, FolderPlus, MessageSquarePlus, Pin, Plus, Smartphone,
   SquareTerminal, Trash2, Workflow,
 } from "lucide-react";
 import { HERE } from "@/config/env";
@@ -9,9 +9,10 @@ import { cn } from "@/lib/cn";
 import { act, open, openChat, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
 import { api } from "./api";
 import { AddFolder, NewWorktree } from "./dialogs";
-import { loadSpaces, useData } from "./data";
+import { showPlans } from "./Later";
+import { loadSpaces, placeOf, useData } from "./data";
 import { panes, sameView, useLayout } from "./layout";
-import { ListHeader, Now } from "./Phone";
+import { current, ListHeader, Now } from "./Phone";
 import { useSessionItems } from "./SessionMenu";
 import { useWork } from "./store";
 import type { Session, SessionState, Space } from "./types";
@@ -56,19 +57,22 @@ export function Sidebar({ phone, onPhone }: {
 }) {
   const spaces = useData((s) => s.spaces);
   const sessions = useWork((s) => s.sessions);
+  const plans = useWork((s) => s.plans.length);
   const [adding, setAdding] = useState(false);
   const [archived, setArchived] = useState(false);
   const [branching, setBranching] = useState<Space | null>(null);
   const hidden = sessions.some((s) => s.archived);
 
-  const { bySpace, under } = useMemo(() => {
+  const { bySpace, under, pinned } = useMemo(() => {
     const groups = new Map<string, Session[]>();
     const { tops, under } = family(sessions.filter((session) => !!session.archived === archived));
+    const pinned = archived ? [] : tops.filter((session) => session.pinned);
     for (const session of tops) {
+      if (pinned.includes(session)) continue;
       if (!groups.has(session.space)) groups.set(session.space, []);
       groups.get(session.space)!.push(session);
     }
-    return { bySpace: groups, under };
+    return { bySpace: groups, under, pinned };
   }, [sessions, archived]);
   const states = (path: string) => (bySpace.get(path) ?? []).flatMap((session) => statesOf(session, under));
 
@@ -76,13 +80,19 @@ export function Sidebar({ phone, onPhone }: {
     <nav aria-label="Folders and flows" className={cn("flex h-full flex-col", !phone && "bg-card/50")}>
       {phone ? <ListHeader archived={archived} onAdd={() => setAdding(true)} /> : (
         <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border pl-3 pr-1 text-body pointer-coarse:h-12">
-          <span className="flex-1 text-muted-foreground">{archived ? "Archived" : "Folders"}</span>
+          <span className="min-w-0 flex-1 text-muted-foreground">{archived ? "Archived" : <NowMenu />}</span>
           {HERE && onPhone && <IconButton label="Use on your phone" onClick={onPhone}><Smartphone /></IconButton>}
           <IconButton label="Add a folder" onClick={() => setAdding(true)}><FolderPlus /></IconButton>
         </div>
       )}
       <div className={cn("min-h-0 flex-1 overflow-y-auto p-1.5", phone && "pb-24")}>
         {phone && !archived && <Now />}
+        {pinned.length > 0 && (
+          <section aria-label="Pinned" className="mb-2">
+            <h2 className="flex min-h-7 items-center gap-2 px-1.5 font-sans text-label font-normal normal-case tracking-normal text-muted-foreground"><Pin className="size-3" /> Pinned</h2>
+            <ul>{pinned.map((session) => <Family key={session.id} session={session} under={under} />)}</ul>
+          </section>
+        )}
         {spaces?.map((space) => (
           <div key={space.path} className="mb-1.5">
             <Group path={space.path} space={space} title={space.name} branch={space.branch} group={bySpace.get(space.path)} under={under}
@@ -100,6 +110,12 @@ export function Sidebar({ phone, onPhone }: {
           </button>
         )}
       </div>
+      {plans > 0 && !archived && (
+        <button type="button" onClick={showPlans}
+          className="flex min-h-8 shrink-0 items-center gap-2 border-t border-border px-3 text-label text-muted-foreground hover:text-foreground pointer-coarse:min-h-11">
+          <CalendarClock className="size-3.5" />Planned<span className="tabular-nums">{plans}</span>
+        </button>
+      )}
       {(hidden || archived) && (
         <button type="button" onClick={() => setArchived(!archived)}
           className="flex min-h-8 shrink-0 items-center gap-2 border-t border-border px-3 text-label text-muted-foreground hover:text-foreground pointer-coarse:min-h-11">
@@ -109,6 +125,33 @@ export function Sidebar({ phone, onPhone }: {
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
       <NewWorktree space={branching} onClose={() => setBranching(null)} />
     </nav>
+  );
+}
+
+/** What needs the person or goes on now, in any folder. Its place never moves, unlike a list that grows and shrinks. */
+function NowMenu() {
+  const sessions = useWork((s) => s.sessions);
+  const spaces = useData((s) => s.spaces);
+  const now = useMemo(() => current(sessions), [sessions]);
+  if (!now.length) return "Folders";
+  const working = now.filter((s) => s.state === "working").length;
+  const rest = now.length - working;
+  return (
+    <Menu label="Now" className="w-80" items={now.map((session) => ({
+      label: session.title,
+      hint: [placeOf(spaces, session.space)?.name, session.line].filter(Boolean).join(" · "),
+      icon: <StateIcon state={session.state} terminal={session.kind === "terminal"} />,
+      onSelect: () => showSession(session),
+    }))}>
+      <button type="button" className="-ml-1.5 inline-flex h-7 max-w-full items-center gap-1 rounded-sm px-1.5 hover:bg-muted hover:text-foreground">
+        <span className="truncate">
+          {rest > 0 && <span className="text-foreground">{rest} to look at</span>}
+          {rest > 0 && working > 0 && " · "}
+          {working > 0 && `${working} working`}
+        </span>
+        <ChevronDown className="size-3 shrink-0" />
+      </button>
+    </Menu>
   );
 }
 

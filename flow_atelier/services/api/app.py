@@ -6,11 +6,14 @@ facade; routes do at most: validate → call facade → serialize.
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
+import mimetypes
 import re
 import secrets
 from collections.abc import Iterable
 from contextlib import asynccontextmanager, nullcontext
+from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -21,6 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -120,6 +124,30 @@ class HostHeaderMiddleware:
             await send({"type": "websocket.close", "code": 1008})
             return
         await PlainTextResponse(error, status_code=status)(scope, receive, send)
+
+
+@cache
+def _zipped(path: str) -> bytes:
+    """A file of the bundled page, compressed once for as long as the server runs."""
+    return gzip.compress(Path(path).read_bytes(), 6)
+
+
+class Assets(StaticFiles):
+    """The page's scripts, styles and fonts.
+
+    A file's name changes with its content, so a browser never has to ask for it again.
+    """
+
+    def file_response(self, full_path, stat_result, scope, status_code=200) -> Response:
+        headers = {"Cache-Control": "public, max-age=31536000, immutable",
+                   "Vary": "Accept-Encoding"}
+        if str(full_path).endswith((".js", ".css")) and "gzip" in Headers(scope=scope).get(
+                "accept-encoding", ""):
+            return Response(_zipped(str(full_path)), media_type=mimetypes.guess_type(full_path)[0],
+                            headers={**headers, "Content-Encoding": "gzip"})
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers.update(headers)
+        return response
 
 
 class NoStoreMiddleware:
@@ -250,7 +278,8 @@ class FastApiServer(ApiServerBase):
         app.state.stopping = lambda: False
         app.state.session_key = secrets.token_hex(32).encode()
         app.state.phone = phone = Phone(atelier.settings.global_atelier_dir / "phone.json")
-        phone.app = app
+        # Over the air, unlike on this computer, a smaller answer is a faster one.
+        phone.app = GZipMiddleware(app, minimum_size=1000, compresslevel=5)
         phone.busy = lambda: app.state.workspace.busy
 
         @app.post("/session", dependencies=[Depends(require_token)])
@@ -307,7 +336,7 @@ class FastApiServer(ApiServerBase):
 
             app.mount(
                 "/assets",
-                StaticFiles(directory=_STATIC_DIR / "assets"),
+                Assets(directory=_STATIC_DIR / "assets"),
                 name="spa-assets",
             )
 

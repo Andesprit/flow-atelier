@@ -198,12 +198,12 @@ export async function copyChat(space: string, id: string, until?: string, draft?
 }
 
 /** Ask something beside a flow: a copy of it that belongs to it, while it goes on. */
-export async function sideFlow(space: string, id: string, message?: Message) {
+export async function sideFlow(space: string, id: string, message?: Message): Promise<Session | undefined> {
   const session = await act(api.copyChat(id, undefined, true));
-  if (!session) return false;
+  if (!session) return;
   know(session);
   open(space, { kind: "chat", ref: session.id }, "row");
-  return !message || !!(await act(api.sendMessage(session.id, message).then(() => true)));
+  return !message || (await act(api.sendMessage(session.id, message).then(() => true))) ? session : undefined;
 }
 
 let stamp = 0;
@@ -259,11 +259,17 @@ export async function closeSession(session: Session) {
   forget(session);
 }
 
+const put = (session: Session, change: { archived?: boolean; pinned?: boolean }) =>
+  act((session.kind === "run" ? api.changeRun(session.id.slice(RUN.length), change) : api.changeChat(session.id, change)).then(() => true));
+
 export async function archive(session: Session, archived: boolean) {
-  await act<unknown>(session.kind === "run"
-    ? api.changeRun(session.id.slice(RUN.length), { archived }) : api.changeChat(session.id, { archived }));
-  if (archived) forget(session);
+  if (!(await put(session, { archived })) || !archived) return;
+  forget(session);
+  toast(`“${session.title}” is in the archive`, { action: { label: "Undo", onClick: () => void put(session, { archived: false }) } });
 }
+
+/** Keep a flow at the top of the list. */
+export const pin = (session: Session, pinned: boolean) => put(session, { pinned });
 
 function forget(session: Session) {
   useLayout.getState().edit(session.space, (desk) => closeView(desk, (view) => sameView(view, viewOf(session))));

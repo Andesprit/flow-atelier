@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, ExternalLink, GitBranch, GitPullRequest, Sparkles, Undo2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, GitBranch, GitPullRequest, Sparkles, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,10 +8,11 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import { act, agentToUse, clearSent, discard, namesOf, open, setDraft, tellAgent, useDraft, usePrefs } from "./actions";
-import { api, type PullRequest } from "./api";
+import { api } from "./api";
 import { BranchMenu, History } from "./Branches";
 import { SCOPES, useChanges } from "./ChangesPane";
 import { filesChanged } from "./data";
+import { RequestStrip, useRequest } from "./Request";
 import type { ChangedFile, Changes, Scope } from "./types";
 import { Counts, fileName, folderOf, IconButton, Menu } from "./ui";
 
@@ -119,14 +120,8 @@ function Commit({ space, changes, files, writes }: {
   const draft = useDraft(id);
   const message = draft.text;
   const [busy, setBusy] = useState("");
-  const [request, setRequest] = useState<PullRequest | null>();
   const [asking, setAsking] = useState(false);
-
-  const readRequest = useCallback(() => {
-    if (!branch?.upstream) return setRequest(null);
-    api.pullRequest(space, repo).then((read) => setRequest(read.pullRequest), () => setRequest(null));
-  }, [space, repo, branch?.upstream]);
-  useEffect(readRequest, [readRequest, branch?.name]);
+  const { request, read: readRequest } = useRequest(space, repo, !!branch?.upstream);
 
   async function commit(push: boolean) {
     setBusy(push ? "push" : "commit");
@@ -202,12 +197,7 @@ function Commit({ space, changes, files, writes }: {
         )}
       </div>
       {request ? (
-        <a href={request.url} target="_blank" rel="noreferrer"
-          className="flex min-h-7 items-center gap-2 rounded-sm text-label text-primary hover:underline">
-          <GitPullRequest className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">#{request.number} {request.title}</span>
-          <ExternalLink className="size-3" />
-        </a>
+        <RequestStrip request={request} space={space} repo={repo} onChange={readRequest} onFix={(text) => void tellAgent(space, text)} />
       ) : branch?.upstream && branch.name !== changes.base?.replace(/^[^/]+\//, "") && (
         <button type="button" onClick={() => setAsking(true)} className="flex min-h-7 items-center gap-2 rounded-sm text-left text-label text-primary hover:underline">
           <GitPullRequest className="size-3.5" /> Open a pull request

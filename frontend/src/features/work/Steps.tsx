@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import {
   ArrowRightLeft, Brain, ChevronRight, FileText, Globe, PencilLine, Search, ShieldCheck, ShieldX,
   SquareTerminal, Trash2, Waypoints, Wrench,
@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { DiffView } from "./DiffView";
 import { parseDiff } from "./diff";
 import { Markdown } from "./Markdown";
+import { whole } from "./store";
 import type { AskItem, Item, PlanItem, TextItem, ToolItem } from "./types";
 import { Counts } from "./ui";
 
@@ -119,7 +120,14 @@ export function StepBody({ step }: { step: Pick<ToolItem, "patch" | "command" | 
   );
 }
 
-const StepRow = memo(function StepRow({ step }: { step: Step }) {
+/** Asks for the output of a step that came without it. The step shows it once it is here. */
+function Held({ step, session }: { step: ToolItem; session: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { whole(session, step).catch(() => setFailed(true)); }, [session, step]);
+  return <p role="status" className="min-h-7 text-body text-muted-foreground">{failed ? "This could not be read. Close it and open it again." : "Loading…"}</p>;
+}
+
+const StepRow = memo(function StepRow({ step, session }: { step: Step; session?: string }) {
   if (step.kind === "thought") {
     const line = step.text.trim().split("\n")[0].replace(/\*\*/g, "");
     return (
@@ -140,6 +148,8 @@ const StepRow = memo(function StepRow({ step }: { step: Step }) {
   const Icon = ICONS[tool.tool] ?? Wrench;
   const failed = tool.status === "failed" || !!tool.exitCode;
   const lines = tool.patch ? parseDiff(tool.patch).hunks.flatMap((hunk) => hunk.lines) : [];
+  const added = tool.added ?? lines.filter((l) => l.kind === "add").length;
+  const removed = tool.removed ?? lines.filter((l) => l.kind === "del").length;
   const running = tool.status === "pending" || tool.status === "in_progress";
   const now = running && tool.inside?.filter((item): item is ToolItem => item.kind === "tool").pop();
   return (
@@ -151,18 +161,16 @@ const StepRow = memo(function StepRow({ step }: { step: Step }) {
       title={<span className={tool.command ? "font-mono text-label" : undefined}>{tool.command ?? tool.title}{now && ` · ${now.title}`}</span>}
       end={
         <>
-          {lines.length > 0 && (
-            <Counts added={lines.filter((l) => l.kind === "add").length} removed={lines.filter((l) => l.kind === "del").length} />
-          )}
+          {added + removed > 0 && <Counts added={added} removed={removed} />}
           {!!tool.inside && !now && <span className="shrink-0 text-label">{plural(tool.inside.filter((item) => item.kind === "tool").length, "step")}</span>}
           {failed && <span className="shrink-0 text-label text-destructive">{tool.exitCode ? `exit ${tool.exitCode}` : "failed"}</span>}
         </>
       }
     >
-      {(tool.patch || tool.text || tool.command || tool.inside) && (
+      {(tool.patch || tool.text || tool.command || tool.inside || tool.held) && (
         <>
-          {tool.inside && <Subagent items={tool.inside} live={running} />}
-          <StepBody step={tool} />
+          {tool.inside && <Subagent items={tool.inside} live={running} session={session} />}
+          {tool.held && session ? <Held step={tool} session={session} /> : <StepBody step={tool} />}
         </>
       )}
     </Fold>
@@ -170,16 +178,20 @@ const StepRow = memo(function StepRow({ step }: { step: Step }) {
 });
 
 /** What an agent's own subagent did and said. */
-function Subagent({ items, live }: { items: Item[]; live: boolean }) {
+function Subagent({ items, live, session }: { items: Item[]; live: boolean; session?: string }) {
   const all = blocks(items);
   return all.map((block, index) => (block.kind === "steps"
-    ? <Steps key={block.id} steps={block.steps} live={live && index === all.length - 1} />
+    ? <Steps key={block.id} steps={block.steps} session={session} live={live && index === all.length - 1} />
     : "text" in block.item && block.item.text && <div key={block.id} className="my-1 px-1.5 text-body text-muted-foreground"><Markdown text={block.item.text} /></div>));
 }
 
 const LIVE_STEPS = 4;
 
-export const Steps = memo(function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
+export const Steps = memo(function Steps({ steps, live, session }: {
+  steps: Step[]; live: boolean;
+  /** The chat to ask for long output that was left out. */
+  session?: string;
+}) {
   const [opened, setOpened] = useState(false);
   // A finished group is one line. A running one shows its last steps as they happen.
   const folded = live ? steps.slice(0, -LIVE_STEPS) : steps.length > 2 ? steps : [];
@@ -194,7 +206,7 @@ export const Steps = memo(function Steps({ steps, live }: { steps: Step[]; live:
         </button>
       )}
       <div className={cn(folded.length > 0 && opened && "ml-3 border-l border-border pl-2")}>
-        {shown.map((step) => <StepRow key={step.id} step={step} />)}
+        {shown.map((step) => <StepRow key={step.id} step={step} session={session} />)}
       </div>
     </div>
   );

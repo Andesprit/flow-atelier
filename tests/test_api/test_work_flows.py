@@ -6,7 +6,7 @@ from flow_atelier.services.workspace.agents import checked_answer, form_fields
 from tests.test_api.conftest import git
 from tests.test_api.test_work import HOST, chat_view, kinds, new_chat, said, wait
 
-SLOW = {"chunks": ["slow answer"], "delay_before": 1.5}
+SLOW = {"chunks": ["slow answer"], "delay_before": 2.5}
 
 
 def session(client, id):
@@ -297,3 +297,14 @@ def test_the_forms_of_both_agents_are_read(serve, project):
         ("Additional answer or note", None, "db", False)]
     number = form_fields({"properties": {"n": {"type": "integer", "title": "How many"}}})
     assert checked_answer(number, {"n": "3", "other": "x"}) == {"n": 3}
+
+
+def test_a_flow_is_pinned_and_comes_back_from_the_archive_when_written_to(serve, project):
+    client = serve(turns=[{"chunks": ["one"]}, {"chunks": ["two"]}])
+    chat = new_chat(client, project, "go")
+    wait(client, chat)
+    pinned = client.patch(f"/work/chats/{chat}", json={"pinned": True, "archived": True}).json()
+    assert pinned["pinned"] and pinned["archived"]
+    assert client.app.state.workspace.agents[chat].dump()["pinned"]
+    assert client.post(f"/work/chats/{chat}/messages", json={"text": "again"}).status_code == 204
+    assert not wait(client, chat)["detail"]["archived"]

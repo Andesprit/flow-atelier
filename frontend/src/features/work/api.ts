@@ -1,5 +1,5 @@
 import { BASE_URL, fetchJson } from "@/services/client";
-import type { Attached, ChangedFile, Changes, CommitInfo, FolderAction, FormValue, Harness, Level, Scope, Session, Space, WorkflowInfo } from "./types";
+import type { Attached, ChangedFile, Changes, CommitInfo, Every, FolderAction, FormValue, Harness, Item, Level, Scope, Session, Space, WorkflowInfo } from "./types";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 
@@ -33,6 +33,15 @@ export interface NewChat {
   level: Level;
   picked?: [string, string][];
   message?: Message;
+}
+
+export interface NewPlan extends NewChat {
+  message: Message;
+  /** The flow it goes to. Without one, it opens a new flow each time. */
+  chat?: string;
+  apart?: boolean;
+  at: number;
+  every?: Every | null;
 }
 
 export interface FileText {
@@ -102,12 +111,15 @@ export const api = {
     send<void>("POST", "/work/restore", { space, repo, snapshot, paths }),
   pullRequest: (space: string, repo: string) =>
     get<{ pullRequest: PullRequest | null }>("/work/pull-request", { space, repo }),
+  mergePullRequest: (space: string, repo: string, method: "squash" | "merge" | "rebase", head: string, wait: boolean) =>
+    send<void>("POST", "/work/pull-request/merge", { space, repo, method, head, wait }),
+  readyPullRequest: (space: string, repo: string) => send<void>("POST", "/work/pull-request/ready", { space, repo }),
   createPullRequest: (space: string, repo: string, title: string, body: string, draft: boolean) =>
     send<{ url: string }>("POST", "/work/pull-request", { space, repo, title, body, draft }),
 
   agents: () => get<Harness[]>("/work/agents"),
   newChat: (body: NewChat) => send<Session>("POST", "/work/chats", body),
-  changeChat: (id: string, body: { title?: string; level?: Level; harness?: string; option?: string; value?: string; archived?: boolean }) =>
+  changeChat: (id: string, body: { title?: string; level?: Level; harness?: string; option?: string; value?: string; archived?: boolean; pinned?: boolean; minds?: boolean }) =>
     send<Session>("PATCH", `/work/chats/${id}`, body),
   deleteChat: (id: string) => send<void>("DELETE", `/work/chats/${id}`),
   sendMessage: (id: string, message: Message, now = false) =>
@@ -132,8 +144,16 @@ export const api = {
   copyChat: (id: string, until?: string, side = false) =>
     send<Session>("POST", `/work/chats/${id}/copy`, { until, side }),
   searchChats: (q: string) => get<{ session: string; text: string }[]>("/work/chats/search", { q }),
+  /** One item of a transcript, with the long output a transcript leaves out. */
+  item: (chat: string, id: string) => get<Item>(`/work/chats/${chat}/item`, { id }),
   attach: (file: File) => send<Attached>("POST", "/work/attachments", file, { name: file.name }),
   continueRun: (id: string) => send<void>("POST", `/work/chats/${id}/continue`),
+
+  plan: (body: NewPlan) => send<void>("POST", "/work/later", body),
+  changePlan: (id: string, body: { on?: boolean; text?: string; at?: number; every?: Every | null }) =>
+    send<void>("PATCH", `/work/later/${id}`, body),
+  sendPlan: (id: string) => send<void>("POST", `/work/later/${id}/now`),
+  forgetPlan: (id: string) => send<Message>("DELETE", `/work/later/${id}`),
 
   newTerminal: (space: string, command?: string) =>
     send<Session>("POST", "/work/terminals", { space, command }),
@@ -149,7 +169,7 @@ export const api = {
   /** Open a chat that begins with a run. */
   chatAboutRun: (flow: string, body: NewChat) =>
     send<Session>("POST", `/work/runs/${encodeURIComponent(flow)}/chat`, body),
-  changeRun: (flow: string, body: { title?: string; archived?: boolean }) =>
+  changeRun: (flow: string, body: { title?: string; archived?: boolean; pinned?: boolean }) =>
     send<void>("PATCH", `/work/runs/${encodeURIComponent(flow)}`, body),
   deleteRun: (flow: string) => send<void>("DELETE", `/work/runs/${encodeURIComponent(flow)}`),
   stopRun: (flow: string) => send<void>("POST", `/mobile/runs/${encodeURIComponent(flow)}/stop`),
@@ -183,8 +203,15 @@ export interface PullRequest {
   number: number;
   title: string;
   url: string;
-  state: string;
+  state: "OPEN" | "MERGED" | "CLOSED";
   draft: boolean;
+  /** The commit it ends with. */
+  head: string;
+  review: "approved" | "changes" | "needed" | null;
+  conflicts: boolean;
+  checks: { name: string; state: "passed" | "failed" | "running"; url: string | null }[];
+  /** What to ask an agent when something is wrong. */
+  fix: string | null;
 }
 
 export interface DiffQuery {

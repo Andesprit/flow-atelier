@@ -22,7 +22,9 @@ from flow_atelier.services.store.events import file_lock
 from flow_atelier.services.workspace import git
 from flow_atelier.services.workspace.agents import WORKFLOW, AgentSession, Errand
 from flow_atelier.services.workspace.git import WorkspaceError
+from flow_atelier.services.workspace.later import Later
 from flow_atelier.services.workspace.notices import Notices
+from flow_atelier.services.workspace.requests import Requests
 from flow_atelier.services.workspace.spaces import Spaces
 from flow_atelier.services.workspace.subflows import Subflows, head
 from flow_atelier.services.workspace.terminals import Terminal
@@ -115,6 +117,8 @@ class Workspace:
         self.runs = RunSessions(self, self.workflows)
         self.subflows = Subflows(self)
         self.notices = Notices(self)
+        self.later = Later(self)
+        self.requests = Requests(self)
         # Where this server answers on this computer, once it does. Agents get tools from it.
         self.address: str | None = None
         # The models and other choices each agent offered the last time it started.
@@ -145,9 +149,11 @@ class Workspace:
                 )
             self._lock = lock.pop_all()
         self.open = True
+        self.later.load()
         self._load()
         self.runs.load()
-        for work in (self._keep(), self.runs.keep_list(), self.runs.follow()):
+        for work in (self._keep(), self.runs.keep_list(), self.runs.follow(),
+                     self.requests.follow()):
             self._spawn(work)
 
     def _spawn(self, work: Any) -> asyncio.Task[Any]:
@@ -169,17 +175,22 @@ class Workspace:
             self.agents[session.id] = session
             self.runs.claimed.update(session.runs)
         self.subflows.catch_up()
-        used = {id for session in self.agents.values() for id in session.attached}
+        used = self.attached_ids()
         for path in self.attached.glob("*"):
             with suppress(OSError):
                 if path.name not in used and time.time() - path.stat().st_mtime > UNUSED_SECONDS:
                     shutil.rmtree(path)
 
+    def attached_ids(self) -> set[str]:
+        """The attached files that a flow or a planned message still has."""
+        return self.later.attached.union(*(s.attached for s in self.agents.values()))
+
     async def _keep(self) -> None:
-        """Save changed chats every few seconds and stop agents nobody uses."""
+        """Every few seconds, save changed chats, send planned messages and stop idle agents."""
         while True:
             await asyncio.sleep(SAVE_SECONDS)
             self.save()
+            await self.later.due()
             watched = {id for page in self.pages for id in page.watching}
             for session in list(self.agents.values()):
                 if time.monotonic() - session.last_used < REST_SECONDS:
@@ -270,8 +281,11 @@ class Workspace:
         return any(s["state"] in ("working", "blocked") or s.get("program")
                    for s in self.sessions() if s["kind"] != "run")
 
-    def watch(self, page: Page, session_id: str) -> None:
-        """Send a page one chat's or run's whole transcript, then each change to it."""
+    def watch(self, page: Page, session_id: str, begin: str | None = None) -> None:
+        """Send a page the end of one chat, or a whole run, then each change to it.
+
+        :param begin: the first item the page already has.
+        """
         if session_id.startswith(RUN):
             return self.runs.watch(page, session_id)
         session = self.agents.get(session_id)
@@ -279,10 +293,16 @@ class Workspace:
             page.push({"type": "gone", "session": session_id})
             return
         page.watching.add(session_id)
-        # A copy: the live items keep changing while this one waits to be sent.
-        page.push({"type": "items", "session": session_id,
-                   "items": [dict(item) for item in session.items],
+        page.push({"type": "items", "session": session_id, **session.part(begin),
                    "detail": session.detail()})
+
+    def earlier(self, page: Page, session_id: str, end: str) -> None:
+        """Send a page the part of a chat that comes before one of its items."""
+        session = self.agents.get(session_id)
+        if session is not None:
+            with suppress(ValueError):  # The item was taken out meanwhile.
+                page.push({"type": "earlier", "session": session_id, "to": end,
+                           **session.part(end=end)})
 
     # --- Chats ------------------------------------------------------------------
 
@@ -367,6 +387,12 @@ class Workspace:
         except KeyError:
             raise LookupError("This flow no longer exists") from None
 
+    def put_away(self, session: AgentSession, archived: bool) -> None:
+        """Move a chat and its subflows into the archive, or back to the list."""
+        for one in (session, *self.subflows.under(session)):
+            one.archived = archived
+            one._refresh()
+
     async def delete_chat(self, session_id: str) -> None:
         """Delete a chat, its subflows, its saved file and its snapshots."""
         session = self.chat(session_id)
@@ -381,8 +407,8 @@ class Workspace:
             self.runs.mark(flow_id, hidden=True)
         self._dirty.discard(session_id)
         (self.folder / f"{session_id}.json").unlink(missing_ok=True)
-        used = {id for other in self.agents.values() for id in other.attached}
-        for id in session.attached - used:
+        self.later.forget(session_id)
+        for id in session.attached - self.attached_ids():
             shutil.rmtree(self.attached / id, ignore_errors=True)
         root = Path(session.space)
         if (root / ".git").exists():

@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from "react";
-import { ChevronRight, CornerLeftUp, Square, Waypoints } from "lucide-react";
+import { ChevronRight, CornerLeftUp, GitPullRequest, Square, Waypoints } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { act, open, viewOf, workflowOf } from "./actions";
 import { api } from "./api";
@@ -51,10 +51,10 @@ export const FlowCard = memo(function FlowCard({ item, space }: { item: FlowItem
 /** How subflows ended, as their agent was told. No person wrote it. */
 export const Reported = memo(function Reported({ item }: { item: UserItem }) {
   const flows = item.flows ?? [];
-  const text = item.text.replace(/<\/?answer>/g, "").trim();
+  const text = item.text.replace(/<\/?(?:answer|comment)>/g, "").trim();
   return (
     <div className="mt-4">
-      <Fold icon={<Waypoints />} title={<>{flows.map((flow) => flow.title).join(", ")} <span className="text-label">reported back</span></>}>
+      <Fold icon={flows.some((flow) => flow.url) ? <GitPullRequest /> : <Waypoints />} title={<>{flows.map((flow) => flow.title).join(", ")} {flows.some((flow) => !flow.url) && <span className="text-label">reported back</span>}</>}>
         <div className="text-body text-muted-foreground"><Markdown text={text} /></div>
       </Fold>
     </div>

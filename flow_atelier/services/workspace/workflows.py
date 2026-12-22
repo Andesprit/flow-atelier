@@ -254,7 +254,7 @@ class RunSessions:
             "id": RUN + flow.flow_id, "kind": "run", "space": flow.project, "state": state,
             "title": mark.get("title") or flow.conduit_name, "workflow": flow.conduit_name,
             "created_at": begun, "updated_at": ended or begun, "status": flow.status,
-            "archived": mark.get("archived", False),
+            "archived": mark.get("archived", False), "pinned": mark.get("pinned", False),
         }
 
     def waits(self, flow_id: str) -> bool:

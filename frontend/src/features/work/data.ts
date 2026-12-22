@@ -1,10 +1,13 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { api, reason } from "./api";
+import { last } from "./last";
 import type { Space, WorkflowInfo } from "./types";
 
 interface Data {
+  /** The ones from last time until the server answers. */
   spaces: Space[] | null;
+  read: boolean;
   suggested: string[];
   error: string;
   /** Paths of the files in each folder, for the tree, quick open and mentions. */
@@ -16,13 +19,13 @@ interface Data {
 }
 
 export const useData = create<Data>(() => ({
-  spaces: null, suggested: [], error: "", files: {}, workflows: {}, stamp: 0,
+  spaces: last.spaces, read: false, suggested: [], error: "", files: {}, workflows: {}, stamp: 0,
 }));
 
 export async function loadSpaces(): Promise<Space[]> {
   try {
     const { spaces, suggested } = await api.spaces();
-    useData.setState({ spaces, suggested, error: "" });
+    useData.setState({ spaces, read: true, suggested, error: "" });
     return spaces;
   } catch (error) {
     useData.setState({ error: reason(error) });

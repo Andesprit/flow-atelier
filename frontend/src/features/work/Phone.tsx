@@ -86,7 +86,7 @@ export function useFlowLink() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const wanted = /^\/work\/flow\/(.+)$/.exec(pathname)?.[1];
-  const known = useWork((s) => s.link === "open" && s.sessions.length > 0);
+  const known = useWork((s) => s.listed);
   useEffect(() => {
     if (!wanted || !known) return;
     const session = useWork.getState().sessions.find((s) => s.id === decodeURIComponent(wanted));

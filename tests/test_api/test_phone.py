@@ -92,6 +92,9 @@ def test_a_paired_device_does_all_but_pair_others(door, project):
     for method, path, body in (("GET", "/phone", None), ("PUT", "/phone", {"on": False}),
                                ("POST", "/phone/code", None)):
         assert device.request(method, path, json=body).status_code == 403, path
+    # Over the air, long answers are sent small.
+    big = device.get("/openapi.json", headers={"Accept-Encoding": "gzip"})
+    assert big.headers["content-encoding"] == "gzip" and big.json()["paths"]
     # Another page that is open on the phone may not use its cookie.
     evil = {"Origin": f"http://127.0.0.1:{door.port + 1}"}
     assert device.get("/work/spaces", headers=evil).status_code == 403

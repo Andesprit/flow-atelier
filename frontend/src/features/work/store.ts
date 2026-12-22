@@ -1,11 +1,16 @@
 import { create } from "zustand";
 import { BASE_URL, getApiToken } from "@/config/env";
 import { toCamelCase } from "@/services/transforms";
-import type { ChatDetail, Item, RunDetail, Session } from "./types";
+import { api } from "./api";
+import { last } from "./last";
+import type { ChatDetail, Item, Planned, RunDetail, Session } from "./types";
 
 export interface Transcript<Detail = ChatDetail | RunDetail> {
   items: Item[];
   detail: Detail;
+  /** For a chat, how many items come before these, and the last of them. */
+  earlier?: number;
+  before?: string | null;
 }
 
 /** How a run's conversation is told apart from a chat's. */
@@ -16,26 +21,32 @@ interface WorkState {
   link: "connecting" | "open" | "lost" | "refused";
   refusal: string;
   sessions: Session[];
+  /** The server sent the list. Until then it is the one from last time. */
+  listed: boolean;
   chats: Record<string, Transcript>;
   /** Chats and runs the server says do not exist. */
   gone: string[];
+  /** Messages for a later time, the next one first. */
+  plans: Planned[];
 }
 
 export type WorkMessage =
   | { type: "sessions"; sessions: Session[] }
   | { type: "session"; session: Session }
   | { type: "gone"; session: string }
-  | { type: "items"; session: string; items: Item[]; detail: ChatDetail | RunDetail }
+  | { type: "items"; session: string; items: Item[]; detail: ChatDetail | RunDetail; earlier?: number; before?: string | null }
+  | { type: "earlier"; session: string; to: string; items: Item[]; earlier: number; before: string | null }
   | { type: "item"; session: string; item: Item }
   | { type: "append"; session: string; item: string; text: string }
   | { type: "detail"; session: string; detail: ChatDetail | RunDetail }
+  | { type: "later"; plans: Planned[] }
   | { type: "refused"; message: string };
 
 /** Apply one server message. Only what changed gets a new identity, so the rest does not redraw. */
 export function apply(state: WorkState, message: WorkMessage): WorkState {
   switch (message.type) {
     case "sessions":
-      return { ...state, sessions: message.sessions };
+      return { ...state, sessions: message.sessions, listed: true };
     case "session": {
       const index = state.sessions.findIndex((s) => s.id === message.session.id);
       const sessions = [...state.sessions];
@@ -50,12 +61,17 @@ export function apply(state: WorkState, message: WorkMessage): WorkState {
         gone: [...state.gone, message.session],
       };
     }
+    case "later":
+      return { ...state, plans: message.plans };
     case "refused":
       return { ...state, link: "refused", refusal: message.message };
     case "items":
       return {
         ...state,
-        chats: { ...state.chats, [message.session]: { items: message.items, detail: message.detail } },
+        chats: {
+          ...state.chats,
+          [message.session]: { items: message.items, detail: message.detail, earlier: message.earlier, before: message.before },
+        },
         gone: state.gone.filter((id) => id !== message.session),
       };
     default: {
@@ -68,9 +84,14 @@ export function apply(state: WorkState, message: WorkMessage): WorkState {
 
 function change(
   chat: Transcript,
-  message: Extract<WorkMessage, { type: "item" | "append" | "detail" }>,
+  message: Extract<WorkMessage, { type: "item" | "append" | "detail" | "earlier" }>,
 ): Transcript {
   if (message.type === "detail") return { ...chat, detail: message.detail };
+  if (message.type === "earlier") {
+    // An answer that came twice, or after the flow changed, does not fit any more.
+    if (chat.items[0]?.id !== message.to) return chat;
+    return { ...chat, items: [...message.items, ...chat.items], earlier: message.earlier, before: message.before };
+  }
   const id = message.type === "item" ? message.item.id : message.item;
   // The item that changes is nearly always one of the last.
   let index = chat.items.length - 1;
@@ -89,9 +110,11 @@ function change(
 export const useWork = create<WorkState>(() => ({
   link: "connecting",
   refusal: "",
-  sessions: [],
+  sessions: last.sessions,
+  listed: false,
   chats: {},
   gone: [],
+  plans: [],
 }));
 
 export function socketUrl(path: string): string {
@@ -115,7 +138,9 @@ function open() {
   next.onopen = () => {
     retry = 0;
     useWork.setState({ link: "open" });
-    for (const id of watched.keys()) next.send(JSON.stringify({ type: "watch", session: id }));
+    asked.clear();
+    // What was read before stays on the page.
+    for (const id of watched.keys()) tell("watch", id, useWork.getState().chats[id]?.items[0]?.id);
   };
   next.onmessage = (event) => {
     clearTimeout(pulse);
@@ -137,20 +162,38 @@ function open() {
 /** A phone that slept or changed networks may hold a connection that is dead and still looks open. */
 function wake() {
   if (document.hidden || !pages || socket?.readyState === WebSocket.CONNECTING) return;
-  const asked = socket;
-  if (asked?.readyState !== WebSocket.OPEN) return open();
-  asked.send(JSON.stringify({ type: "ping" }));
+  const tried = socket;
+  if (tried?.readyState !== WebSocket.OPEN) return open();
+  tried.send(JSON.stringify({ type: "ping" }));
   clearTimeout(pulse);
   pulse = setTimeout(() => {
-    if (socket !== asked) return;
+    if (socket !== tried) return;
     useWork.setState({ link: "lost" });
     open();
-    asked.close();
+    tried.close();
   }, 3000);
 }
 
-function tell(type: "watch" | "unwatch" | "seen", session: string) {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, session }));
+function tell(type: "watch" | "unwatch" | "seen" | "more", session: string, from?: string) {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, session, from }));
+}
+
+const asked = new Map<string, string>();
+
+/** Ask for what comes before the part of a transcript that is here. */
+export function more(session: string) {
+  const first = useWork.getState().chats[session]?.items[0]?.id;
+  if (!first || asked.get(session) === first) return;
+  asked.set(session, first);
+  tell("more", session, first);
+}
+
+/** An item with all it holds, asked for when it is first needed. */
+export async function whole<T extends Item>(session: string, item: T): Promise<T> {
+  if (!item.held) return item;
+  const full = await api.item(session, item.id) as T;
+  useWork.setState((state) => apply(state, { type: "item", session, item: full }));
+  return full;
 }
 
 /** Keep the workspace connection open while a page uses it. */

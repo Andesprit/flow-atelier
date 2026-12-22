@@ -6,10 +6,10 @@ import { ConduitProvider } from "@/services/ConduitProvider";
 import { LiveRunsProvider } from "@/context/LiveRunsContext";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Toaster } from "@/components/ui/toaster";
-import Dashboard from "@/pages/dashboard";
 import * as runner from "@/runner";
 
 const Workspace = lazy(() => import("@/features/work/Workspace"));
+const Dashboard = lazy(() => import("@/pages/dashboard"));
 const Designer = lazy(() => import("@/pages/Designer"));
 const Kanban = lazy(() => import("@/pages/kanban"));
 const Run = lazy(() => import("@/pages/Run"));

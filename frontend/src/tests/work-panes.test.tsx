@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { useDrafts } from "@/features/work/actions";
 import { ChangesPanel } from "@/features/work/ChangesPanel";
@@ -30,6 +30,7 @@ vi.mock("@/features/work/api", () => {
     branches: { branches: ["main", "work"], remote: ["theirs"], base: "main" },
     commits: [{ id: "c0ffee1234", parent: "p", author: "Ann", at: 0, subject: "Count to three", pushed: false }],
     commitFiles: { before: "p", after: "c0ffee1234", files: [] },
+    item: { id: "t", at: 1, kind: "tool", title: "Edit app.py", tool: "edit", status: "completed", text: "the whole output" },
     cutChat: { text: "go", images: [], attached: [] },
     copyChat: { id: "n", kind: "agent", space: "/demo", state: "idle", title: "New flow (copy)" },
     attach: { id: "f1", name: "brief.pdf" },
@@ -66,7 +67,7 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   Element.prototype.scrollIntoView = () => {};
-  useWork.setState({ link: "open", sessions: [], chats: {}, gone: [] });
+  useWork.setState({ link: "open", listed: true, sessions: [], chats: {}, gone: [] });
   useDrafts.setState({ drafts: {} });
   useLayout.setState({ space: "/demo", desks: {} });
   useData.setState({ spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], files: {}, workflows: {} });
@@ -87,6 +88,32 @@ describe("a chat", () => {
   };
   const type = (box: HTMLTextAreaElement, text: string) =>
     fireEvent.change(box, { target: { value: text, selectionStart: text.length } });
+
+  it("draws the end of a long flow first, and earlier messages when asked", () => {
+    open(Array.from({ length: 80 }, (_, n): Item => ({ id: `u${n}`, at: n, kind: "user", text: `message ${n}`, files: [], images: [] })));
+    const said = () => screen.getAllByText(/^message \d+$/).map((p) => p.textContent);
+    expect([said().length, said()[0]]).toEqual([30, "message 50"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+    expect(said()[0]).toBe("message 0");
+    expect(screen.queryByRole("button", { name: "Show earlier messages" })).toBeNull();
+    // What is drawn stays drawn when more is said.
+    act(() => useWork.setState((s) => ({ chats: { c: { ...s.chats.c, items: [...s.chats.c.items, { id: "a", at: 99, kind: "assistant", text: "Done" }] } } })));
+    expect(said()).toHaveLength(80);
+  });
+
+  it("reads a step's long output when it is opened", async () => {
+    open([
+      { id: "u", at: 0, kind: "user", text: "go", files: [], images: [] },
+      { id: "t", at: 1, kind: "tool", title: "Edit app.py", tool: "edit", status: "completed", held: true, added: 3, removed: 1 },
+    ]);
+    const step = screen.getByRole("button", { name: /Edit app\.py/ });
+    expect(step.textContent).toContain("+3");
+    expect(called("item")).toEqual([]);
+    fireEvent.click(step);
+    await waitFor(() => expect(screen.getByText("the whole output")).toBeTruthy());
+    expect(called("item")).toEqual([["item", "c", "t"]]);
+  });
 
   it("puts a chosen file in the message and sends it with Enter", async () => {
     const box = open([]);

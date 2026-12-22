@@ -4,10 +4,10 @@ import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { ArrowDown, ArrowUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, MessageSquarePlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/context/ThemeContext";
-import { open, openFile, openTerminal } from "./actions";
+import { open, openFile, openTerminal, tellAgent } from "./actions";
 import { api } from "./api";
 import { useData } from "./data";
 import { socketUrl, useWork } from "./store";
@@ -51,6 +51,7 @@ export default function TerminalPane({ id, space, pane, focused }: {
   // On a phone: the next letter goes with Control.
   const control = useRef(false);
   const [held, setHeld] = useState(false);
+  const [marked, setMarked] = useState(false);
   const hold = (on: boolean) => { control.current = on; setHeld(on); };
   const { theme } = useTheme();
   const title = useWork((s) => s.sessions.find((x) => x.id === id)?.title);
@@ -150,6 +151,7 @@ export default function TerminalPane({ id, space, pane, focused }: {
       if (control.current) hold(false);
       send(letter ? Uint8Array.of(data.toUpperCase().charCodeAt(0) & 0x1f) : encoder.encode(data));
     });
+    term.onSelectionChange(() => setMarked(!!term.getSelection().trim()));
     term.onBinary((data) => send(Uint8Array.from(data, (letter) => letter.charCodeAt(0))));
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;
@@ -213,6 +215,15 @@ export default function TerminalPane({ id, space, pane, focused }: {
           <IconButton label="Find below" onClick={() => finder.current?.findNext(query)}><ArrowDown /></IconButton>
           <IconButton label="Close" onClick={() => setQuery(null)}><X /></IconButton>
         </div>
+      )}
+      {marked && (
+        <Button type="button" size="sm" variant="outline" className="absolute bottom-3 right-4 z-sticky bg-card shadow-lg" onClick={() => {
+          const text = terminal.current?.getSelection().trimEnd() ?? "";
+          terminal.current?.clearSelection();
+          void tellAgent(space, `From the terminal:\n\`\`\`\n${text}\n\`\`\`\n`);
+        }}>
+          <MessageSquarePlus className="size-3.5" /> Give this to the agent
+        </Button>
       )}
       <div ref={host} data-focused={focused} aria-label={title ? `Terminal ${title}` : "Terminal"} className="min-h-0 flex-1 overflow-hidden py-1.5 pl-3" />
       {state === "open" && isTouch() && (

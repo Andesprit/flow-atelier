@@ -20,7 +20,7 @@ const tool = (id: string, kind: string, over: Partial<ToolItem> = {}): ToolItem 
   ({ id, at: 0, kind: "tool", title: id, tool: kind, status: "completed", ...over });
 
 describe("what the server says", () => {
-  const start = { link: "open" as const, refusal: "", sessions: [session("a"), session("b")], chats: {}, gone: [] };
+  const start = { link: "open" as const, refusal: "", listed: true, sessions: [session("a"), session("b")], chats: {}, gone: [], plans: [] };
 
   it("changes one session and leaves the others as they are", () => {
     const next = apply(start, { type: "session", session: session("b", { state: "working" }) });
@@ -44,6 +44,15 @@ describe("what the server says", () => {
     state = apply(state, { type: "item", session: "a", item: tool("x", "read", { status: "failed" }) });
     expect(state.chats.a.items.map((i) => i.id)).toEqual(["u", "t", "x"]);
     expect(state.chats.a.items[2]).toMatchObject({ status: "failed" });
+  });
+
+  it("puts the earlier part of a long flow before the rest, once", () => {
+    const say = (id: string): Item => ({ id, at: 0, kind: "assistant", text: id });
+    let state = apply(start, { type: "items", session: "a", items: [say("c")], detail: {} as ChatDetail, earlier: 2, before: "b" });
+    const part = { type: "earlier" as const, session: "a", to: "c", items: [say("b")], earlier: 1, before: "a" };
+    state = apply(apply(state, part), part);
+    expect(state.chats.a).toMatchObject({ earlier: 1, before: "a" });
+    expect(state.chats.a.items.map((i) => i.id)).toEqual(["b", "c"]);
   });
 
   it("drops news of a chat no pane shows", () => {

@@ -21,6 +21,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from contextlib import AsyncExitStack, suppress
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -54,6 +55,7 @@ from acp.schema import (
 
 from flow_atelier.services.executor.harness import (
     EDIT_TOOL_KINDS,
+    ERROR_REPLY_MAX_CHARS,
     AcpHarnessExecutor,
     _client_reviewed_mode,
     _drain_agent_stderr,
@@ -63,6 +65,13 @@ from flow_atelier.services.executor.harness import (
     _resolve_cmd,
     _spawn_agent,
     mode_enforces,
+)
+from flow_atelier.services.executor.usage_limit import (
+    CLAUDE_RATE_LIMIT_META,
+    claude_reset,
+    is_usage_limit,
+    is_usage_limit_reply,
+    parse_reset,
 )
 from flow_atelier.services.workspace import git
 from flow_atelier.services.workspace.git import WorkspaceError
@@ -81,10 +90,17 @@ CUT = "[earlier output left out]\n"
 DIFF_SOURCE = 200_000
 HANDOFF_TEXT = 24_000
 LINE_TEXT = 140
+PART = 150  # Items of a transcript sent at once.
+HELD_TEXT = 1000
 CONNECT_SECONDS = 120
 SNAPSHOT_SECONDS = 30
 CANCEL_SECONDS = 5
 LEGACY_MODEL = "session_model"
+# The limits of a Claude plan, in a person's words.
+PLAN_LIMITS = {
+    "five_hour": "5 hours", "seven_day": "week", "seven_day_opus": "week, Opus",
+    "seven_day_sonnet": "week, Sonnet",
+}
 # The tools an agent gets from here to start and follow subflows, by server name.
 FLOW_TOOLS = "atelier_flows"
 # What the transcript calls them.
@@ -165,11 +181,14 @@ class AgentSession(_ProbeClient):
         self.picked: dict[str, str] = saved.get("picked", {})
         self.unseen: bool = saved.get("unseen", False)
         self.archived: bool = saved.get("archived", False)
+        self.pinned: bool = saved.get("pinned", False)
         # The flow this one belongs to. ``owes`` while that flow's agent waits for its end.
         self.parent: str | None = saved.get("parent")
         self.owes: bool = saved.get("owes", False)
         # An agent wants to run this, and the person has to allow it first.
         self.held: bool = saved.get("held", False)
+        # The pull request it looks after, and what it knows of it.
+        self.minds: dict[str, Any] | None = saved.get("minds")
         self.usage: dict[str, Any] | None = saved.get("usage")
         self.queue: list[dict[str, Any]] = saved.get("queue", [])
         # The last item the agent's own session knows of. It is told what came after.
@@ -197,6 +216,7 @@ class AgentSession(_ProbeClient):
         self.closed = False
         self._stopping = False
         self._heard = False  # The agent got this turn's message.
+        self._resets: datetime | None = None  # When the agent said that its plan goes on.
         self.last_used = time.monotonic()
         self.turn: asyncio.Task[None] | None = None
         self.asked: dict[str, asyncio.Future[Any]] = {}
@@ -270,6 +290,7 @@ class AgentSession(_ProbeClient):
             "title": self.title or "New flow", "harness": self.harness, "level": self.level,
             "created_at": self.created_at, "updated_at": self.updated_at,
             "unseen": self.unseen, "archived": self.archived, "parent": self.parent,
+            "pinned": self.pinned,
             "line": self.line,
         }
 
@@ -279,8 +300,33 @@ class AgentSession(_ProbeClient):
             **self.view(), "options": self.options, "commands": self.commands,
             "images": self.images, "usage": self.usage, "queue": self.queue,
             "paused": self.paused, "held": self.held, "connecting": self.connecting,
+            "minds": self.minds and self.minds["number"],
             "note": self.note,
         }
+
+    def part(self, begin: str | None = None, end: str | None = None) -> dict[str, Any]:
+        """Return the end of the transcript, which is what a page shows first.
+
+        :param begin: the first item to return, for a page that had more than that before.
+        :param end: return what comes before this item instead.
+        """
+        ids = [item["id"] for item in self.items]
+        stop = ids.index(end) if end else len(ids)
+        if begin in ids:
+            start = ids.index(begin)
+        else:
+            start = max(0, stop - PART)
+            # Begin with a message, unless the turn is very long.
+            start = next((i for i in range(start, max(0, start - PART), -1)
+                          if self.items[i]["kind"] == "user"), start)
+        return {"items": [light(item) for item in self.items[start:stop]], "earlier": start,
+                "before": ids[start - 1] if start else None}
+
+    def item(self, id: str) -> dict[str, Any]:
+        """Return one item of the transcript with all that it holds."""
+        if id not in self._items:
+            raise WorkspaceError("This is no longer in the flow")
+        return dict(self._items[id])
 
     def dump(self) -> dict[str, Any]:
         """Return everything needed to continue after a restart."""
@@ -289,9 +335,10 @@ class AgentSession(_ProbeClient):
             "named": self.named, "level": self.level, "created_at": self.created_at,
             "updated_at": self.updated_at, "agent_session": self.agent_session,
             "picked": self.picked, "unseen": self.unseen, "archived": self.archived,
+            "pinned": self.pinned,
             "usage": self.usage, "queue": self.queue, "outcome": self.outcome,
             "working": self.turn is not None, "told": self.told, "parked": self.parked,
-            "parent": self.parent, "owes": self.owes, "held": self.held,
+            "parent": self.parent, "owes": self.owes, "held": self.held, "minds": self.minds,
             "items": self.items,
         }
 
@@ -527,11 +574,12 @@ class AgentSession(_ProbeClient):
         return str(message["id"])
 
     def tell(self, message: dict[str, Any]) -> None:
-        """Give the agent a report about its subflows, which no person wrote.
+        """Give the agent a report, such as one about its subflows, which no person wrote.
 
         Reports that come while it works wait together, as one message.
 
-        :param message: its ``flows`` say, for each subflow, what to tell in ``text``.
+        :param message: its ``flows`` say, for each subflow or other source, what to tell in
+            ``text``.
         """
         last = self.queue[-1] if self.queue else None
         if self.turn is None and not self.paused:
@@ -564,6 +612,7 @@ class AgentSession(_ProbeClient):
         if self.closed:
             raise WorkspaceError("This flow was closed")
         self._stopping = self._heard = self.held = False
+        self._resets = None
         self.outcome, self.unseen = "idle", False
         self.last_used = time.monotonic()
         self.updated_at = time.time()
@@ -608,12 +657,25 @@ class AgentSession(_ProbeClient):
                 )
                 await self.await_pending_updates()
                 end["reason"] = result.stop_reason
+                if (last := self.items[-1])["kind"] == "assistant" and (
+                    len(last["text"]) <= ERROR_REPLY_MAX_CHARS
+                    and is_usage_limit_reply(last["text"])
+                ):  # Some agents only say it.
+                    end["reason"] = "failed"
+                    self._add("notice", text="The plan of this agent is used up for now.",
+                              tone="error", resets=self._reset(last["text"]))
         except asyncio.CancelledError:
             pass  # The changes made so far are still listed below.
         except Exception as exc:  # noqa: BLE001 - shown in the chat
             end["reason"] = "failed"
             self._heard = self._heard and handoff is None
-            self._add("notice", text=self._explain(exc), tone="error")
+            await self.await_pending_updates()
+            why = self._explain(exc)
+            limited = not self.workflow and is_usage_limit(getattr(exc, "data", None), why)
+            said = self.items[-1]
+            self._add("notice", text=why, tone="error", **({"resets": self._reset(
+                f"{why} {said['text'] if said['kind'] == 'assistant' else ''}")}
+                if limited else {}))
             if self._proc is not None and self._proc.returncode is not None:
                 await self._disconnect()
         finally:
@@ -625,6 +687,11 @@ class AgentSession(_ProbeClient):
             end["after"] = after
             with suppress(WorkspaceError):
                 end["files"] = await git.changed_between(Path(self.space), end["before"], after)
+
+    def _reset(self, text: str) -> float | None:
+        """Return when the agent's plan can be used again, when it said so."""
+        resets = self._resets or parse_reset(text[-2000:], datetime.now().astimezone())
+        return resets.timestamp() if resets else None
 
     async def _run_workflow(self, name: str, user: dict[str, Any],
                             message: dict[str, Any]) -> str:
@@ -900,8 +967,7 @@ class AgentSession(_ProbeClient):
                 last = [i for i in self.items if i["kind"] == "run" and i["flow"] == flow][-1]
                 last.pop("continued", None)
             self.outcome, self.unseen = "idle", False
-            self.emit(self, {"type": "items", "items": [dict(item) for item in self.items],
-                             "detail": self.detail()})
+            self.emit(self, {"type": "items", **self.part(), "detail": self.detail()})
             self.changed(self)
             self._ignore = True  # Its last words belong to what was taken out.
             try:
@@ -1005,8 +1071,16 @@ class AgentSession(_ProbeClient):
         elif isinstance(update, CurrentModeUpdate):
             self._mode_changed(update.current_mode_id)
         elif isinstance(update, UsageUpdate):
+            plan = {limit["name"]: limit for limit in (self.usage or {}).get("plan", [])}
+            info = (update.field_meta or {}).get(CLAUDE_RATE_LIMIT_META)
+            if isinstance(info, dict) and info.get("rateLimitType") in PLAN_LIMITS:
+                self._resets = claude_reset(update.field_meta)
+                name = PLAN_LIMITS[info["rateLimitType"]]
+                plan[name] = {"name": name, "used": info.get("utilization"),
+                              "resets": info.get("resetsAt"), "status": info.get("status")}
             self.usage = {"used": update.used, "size": update.size,
-                          "cost": update.cost.amount if update.cost else None}
+                          "cost": update.cost.amount if update.cost else None,
+                          "plan": list(plan.values())}
             self._refresh()
         elif isinstance(update, SessionInfoUpdate) and update.title and not self.named:
             self.title = _title(update.title)
@@ -1325,6 +1399,21 @@ def _title(text: str, workflow: str | None = None) -> str:
         line = f"{workflow}: {line}" if line else workflow
     line = line or "New flow"
     return line if len(line) <= 60 else line[:59].rstrip() + "…"
+
+
+def light(item: dict[str, Any]) -> dict[str, Any]:
+    """Copy an item without what a page shows only when asked to: long output and pictures."""
+    if item["kind"] == "user" and item.get("images"):
+        return {**item, "held": True,
+                "images": [{"mime": image["mime"], "data": ""} for image in item["images"]]}
+    if item["kind"] == "tool" and item["status"] in ("completed", "failed"):
+        patch = item.get("patch") or ""
+        if len(patch) + len(item.get("text") or "") > HELD_TEXT:
+            lines = [line for line in patch.splitlines() if not line.startswith(("+++", "---"))]
+            return {**{k: v for k, v in item.items() if k not in ("text", "patch")}, "held": True,
+                    "added": sum(line.startswith("+") for line in lines),
+                    "removed": sum(line.startswith("-") for line in lines)}
+    return dict(item)
 
 
 def _tail(text: str) -> str:

@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CopyPlus, CornerDownRight, CornerLeftUp, FileText, History, ListTodo, PencilLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,10 +9,11 @@ import { act, addTo, copyChat, newChat, open, openNamed, setDraft, workflowOf, t
 import { api } from "./api";
 import { Answered } from "./Asks";
 import { filesChanged } from "./data";
+import { GoOn } from "./Later";
 import { CopyIcon, Markdown } from "./Markdown";
 import { RunCard } from "./RunThread";
 import { blocks, Fold, Plan, plural, Steps } from "./Steps";
-import { useWork } from "./store";
+import { more, useWork, whole } from "./store";
 import { FlowCard, Reported } from "./Subflows";
 import type { Item, TurnEndItem, UserItem } from "./types";
 import { Counts, fileName, IconButton, took } from "./ui";
@@ -34,22 +35,23 @@ function GoBack({ item, session, space, previous, opened, onClose }: {
 }) {
   const [files, setFiles] = useState(false);
   const [busy, setBusy] = useState(false);
-  const go = async (work: () => Promise<unknown>) => {
+  const go = async (work: (draft: Draft) => Promise<unknown>) => {
     setBusy(true);
-    await work();
+    const full = await act(whole(session, item));
+    if (full) await work(again(full));
     setBusy(false);
     onClose();
   };
-  const here = async () => {
+  const here = async (draft: Draft) => {
     if (!(await act(api.cutChat(session, item.id, files)))) return;
-    setDraft(session, again(item));
+    setDraft(session, draft);
     if (files) filesChanged();
   };
-  const apart = async () => {
-    if (previous) return copyChat(space, session, previous, again(item));
+  const apart = async (draft: Draft) => {
+    if (previous) return copyChat(space, session, previous, draft);
     const chat = await newChat(space, undefined, item.to);
     if (!chat) return;
-    setDraft(chat.id, again(item));
+    setDraft(chat.id, draft);
     open(space, { kind: "chat", ref: chat.id });
   };
   return (
@@ -84,6 +86,7 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
 }) {
   const inputs = Object.entries(item.inputs ?? {});
   const [back, setBack] = useState(false);
+  useEffect(() => { whole(session, item).catch(() => {}); }, [session, item]);
   return (
     <div className="group/user mt-6 flex flex-col items-end first:mt-0">
       {named && item.to && (
@@ -92,8 +95,8 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
       <div className="max-w-[85%] rounded-md bg-muted px-3.5 py-2.5">
         {item.images.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
-            {item.images.map((image, index) => (
-              <img key={index} alt="Attached" src={`data:${image.mime};base64,${image.data}`}
+            {item.images.map((image, index) => (item.held ? <span key={index} className="h-32 w-44 animate-pulse rounded-sm bg-border" />
+              : <img key={index} alt="Attached" src={`data:${image.mime};base64,${image.data}`}
                 className="max-h-48 max-w-full rounded-sm border border-border" />
             ))}
           </div>
@@ -190,10 +193,20 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy }: {
   );
 });
 
-const PAGE = 120;
+const PAGE = 30;
 
-export const Transcript = memo(function Transcript({ items, session, parent, space, working, pinned }: {
+/** The part of a list that scrolls around an element. */
+function scrollerOf(element: HTMLElement): HTMLElement {
+  let area = element.parentElement;
+  while (area && !/auto|scroll/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+  return area ?? document.documentElement;
+}
+
+export const Transcript = memo(function Transcript({ items, earlier = 0, before, session, parent, space, working, pinned }: {
   items: Item[];
+  /** How many items come before these, and the last of them. */
+  earlier?: number;
+  before?: string | null;
   session: string;
   /** The flow this one belongs to. */
   parent?: string;
@@ -202,9 +215,36 @@ export const Transcript = memo(function Transcript({ items, session, parent, spa
   /** The plan shown above the message box, so not here too. */
   pinned?: string;
 }) {
-  const [limit, setLimit] = useState(PAGE);
   const all = useMemo(() => blocks(items), [items]);
-  const shown = all.slice(-limit);
+  // The first one drawn. The ones after it are drawn too, so nothing moves while someone reads.
+  const [first, setFirst] = useState(() => all[Math.max(0, all.length - PAGE)]?.id);
+  const at = all.findIndex((block) => block.id === first || (block.kind === "steps" && block.steps.some((step) => step.id === first)));
+  const begin = at < 0 ? Math.max(0, all.length - PAGE) : at;
+  const shown = all.slice(begin);
+  const top = useRef<HTMLButtonElement>(null);
+  const kept = useRef<number | null>(null);
+  const back = () => {
+    if (!begin) return more(session);
+    const area = scrollerOf(top.current!);
+    kept.current = area.scrollHeight - area.scrollTop;
+    setFirst(all[Math.max(0, begin - PAGE)].id);
+  };
+  const latest = useRef(back);
+  latest.current = back;
+  const rest = begin > 0 || earlier > 0;
+  useLayoutEffect(() => {
+    // What was on screen stays there when older messages come above it.
+    if (kept.current === null || !top.current) return;
+    const area = scrollerOf(top.current);
+    area.scrollTop = area.scrollHeight - kept.current;
+    kept.current = null;
+  }, [begin, all]);
+  useEffect(() => {
+    if (!top.current || !window.IntersectionObserver) return;
+    const near = new IntersectionObserver(([seen]) => { if (seen.isIntersecting) latest.current(); }, { root: scrollerOf(top.current), rootMargin: "1200px 0px 0px" });
+    near.observe(top.current);
+    return () => near.disconnect();
+  }, [begin, earlier, rest]);
   const lastRun = items.filter((item) => item.kind === "run").pop()?.id;
   // The messages after which someone else answers.
   const turns = useMemo(() => {
@@ -214,21 +254,21 @@ export const Transcript = memo(function Transcript({ items, session, parent, spa
   const onFile = useMemo(() => (path: string, line?: number) => openNamed(space, path, line), [space]);
   return (
     <>
-      {all.length > shown.length && (
-        <button type="button" onClick={() => setLimit(limit + PAGE)}
+      {rest && (
+        <button ref={top} type="button" onClick={back}
           className="mx-auto mb-4 block rounded-sm px-3 py-1.5 text-body text-muted-foreground hover:bg-muted">
           Show earlier messages
         </button>
       )}
       {shown.map((block, index) => {
         if (block.kind === "steps") {
-          return <Steps key={block.id} steps={block.steps} live={working && index === shown.length - 1} />;
+          return <Steps key={block.id} steps={block.steps} session={session} live={working && index === shown.length - 1} />;
         }
         const { item } = block;
         switch (item.kind) {
           case "user":
             if (item.flows) return <Reported key={item.id} item={item} />;
-            return <User key={item.id} item={item} session={session} space={space} previous={items[items.indexOf(item) - 1]?.id}
+            return <User key={item.id} item={item} session={session} space={space} previous={items[items.indexOf(item) - 1]?.id ?? before ?? undefined}
               busy={working} named={turns.has(item.id)} />;
           case "run":
             return <RunCard key={item.id} item={item} space={space} last={item.id === lastRun} />;
@@ -259,6 +299,7 @@ export const Transcript = memo(function Transcript({ items, session, parent, spa
                   <button type="button" className="ml-2 rounded-sm text-primary hover:underline"
                     onClick={() => void act(api.rewind(session, item.id)).then(filesChanged)}>Undo</button>
                 )}
+                {item.resets !== undefined && !working && !shown.slice(index).some((later) => later.kind === "item" && later.item.kind === "user") && <GoOn chat={session} resets={item.resets} />}
               </p>
             );
           case "turn_end":

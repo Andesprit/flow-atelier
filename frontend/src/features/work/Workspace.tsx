@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AppWindow, BellRing, Columns2, Files, GitCompare, MessageSquarePlus, PanelLeft, Play, Plus, Rows2, Search,
+  AppWindow, BellRing, CalendarClock, Columns2, Files, GitCompare, MessageSquarePlus, PanelLeft, Play, Plus, Rows2, Search,
   Smartphone, SquareArrowOutUpRight, SquareTerminal, Workflow, X,
 } from "lucide-react";
 import { HERE } from "@/config/env";
@@ -19,6 +19,8 @@ import { FilesPanel, SearchPanel } from "./FilesPanel";
 import {
   EMPTY, focusPane, moveTab, openTab, panes, stepPane, toggleZoom, useLayout, type SidePanel, type Tab,
 } from "./layout";
+import { keep } from "./last";
+import { LaterDialogs, showPlans } from "./Later";
 import { Palette, type Command } from "./Palette";
 import { focusedPane, shut, splitHere, Start, TabPanes, useViewName } from "./Panes";
 import { OpenHeader, useFlowLink, usePhoneRoute, useVisibleHeight } from "./Phone";
@@ -40,7 +42,7 @@ const PANELS: { id: SidePanel; name: string; icon: typeof Files; shortcut: strin
 export default function Workspace() {
   const link = useWork((s) => s.link);
   const refusal = useWork((s) => s.refusal);
-  const { spaces, error } = useData();
+  const { spaces, read, error } = useData();
   const chosen = useLayout((s) => s.space);
   const phone = useIsMobile();
 
@@ -58,8 +60,15 @@ export default function Workspace() {
 
   const place = placeOf(spaces, chosen);
   useEffect(() => {
-    if (spaces?.length && !place) useLayout.getState().setSpace(spaces[0].path);
-  }, [spaces, place]);
+    if (read && spaces?.length && !place) useLayout.getState().setSpace(spaces[0].path);
+  }, [spaces, read, place]);
+  useEffect(() => {
+    const leave = () => {
+      if (document.hidden && read && useWork.getState().link === "open") keep({ sessions: useWork.getState().sessions, spaces });
+    };
+    document.addEventListener("visibilitychange", leave);
+    return () => document.removeEventListener("visibilitychange", leave);
+  }, [read, spaces]);
 
   const problem = link === "refused" ? refusal : error;
   if (problem && !spaces) {
@@ -112,6 +121,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       ...(HERE ? editors : []).map((editor): Command => ({
         id: `editor ${editor.id}`, name: `Open in ${editor.name}`, icon: <SquareArrowOutUpRight />, run: here((s) => void act(api.openIn(editor.id, s))),
       })),
+      { id: "plans", name: "Planned messages", icon: <CalendarClock />, run: showPlans },
       { id: "folder", name: "Add a folder", run: () => setAdding(true) },
       ...(HERE ? [{ id: "phone", name: "Use on your phone", icon: <Smartphone />, run: () => setPairing(true) }] : []),
       { id: "designer", name: "Open the workflow designer", run: () => navigate("/designer") },
@@ -158,6 +168,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
           </SheetContent>
         </Sheet>
         <AddFolder opened={adding} onClose={() => setAdding(false)} />
+        <LaterDialogs />
       </div>
     );
   }
@@ -200,6 +211,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       )}
       <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} />
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
+      <LaterDialogs />
       {pairing && <Suspense fallback={null}><PhoneDialog onClose={() => setPairing(false)} /></Suspense>}
     </div>
   );

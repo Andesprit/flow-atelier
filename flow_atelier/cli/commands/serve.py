@@ -8,7 +8,7 @@ import sys
 import time
 import webbrowser
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 import typer
@@ -25,6 +25,7 @@ from flow_atelier.services.scheduler import (
     SchedulerDaemon,
     default_local_zone,
 )
+from flow_atelier.services.workspace.git import WorkspaceError
 
 
 class _IdleClock:
@@ -365,6 +366,9 @@ def serve_cmd(
         if server.started:
             api_app.state.workspace.address = f"http://{page_host}:{actual}"
             await api_app.state.phone.resume()
+            if not idle_exit and api_app.state.workspace.later.path.exists():
+                with suppress(WorkspaceError):  # Another server sends the planned messages.
+                    api_app.state.workspace.start()
         stops = f", stops after {idle_exit:g} idle minutes" if idle_exit else ""
         console.print(
             f"[green]atelier serve[/green] running at "

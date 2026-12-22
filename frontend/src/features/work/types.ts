@@ -16,6 +16,8 @@ export interface Session {
   createdAt?: number;
   updatedAt?: number;
   archived?: boolean;
+  /** Kept at the top of the list. */
+  pinned?: boolean;
   /** The agent a terminal reported, if any. */
   agent?: string | null;
   program?: string | null;
@@ -103,6 +105,8 @@ interface Base {
   step?: string | null;
   /** The step of an agent's own subagent that this belongs to. */
   within?: string;
+  /** Its long output or its pictures were left out, and can be asked for. */
+  held?: boolean;
 }
 export interface UserItem extends Base {
   kind: "user";
@@ -115,7 +119,13 @@ export interface UserItem extends Base {
   /** What a workflow was given beside the text. */
   inputs?: Record<string, string>;
   /** Set when no person wrote this: it says how these subflows ended. */
-  flows?: { id: string; title: string }[];
+  flows?: Report[];
+}
+/** Who reported: a subflow, or with an address something else, such as a pull request. */
+export interface Report {
+  id: string;
+  title: string;
+  url?: string;
 }
 export interface TextItem extends Base {
   kind: "assistant" | "thought";
@@ -133,6 +143,9 @@ export interface ToolItem extends Base {
   exitCode?: number;
   /** Which of Atelier's own tools this is. */
   name?: string;
+  /** The lines changed, when the patch was left out. */
+  added?: number;
+  removed?: number;
   /** What a subagent did in this step. */
   inside?: Item[];
 }
@@ -180,6 +193,8 @@ export interface NoticeItem extends Base {
   kind: "notice";
   text: string;
   tone: "info" | "error";
+  /** Set when the agent's subscription is used up: when it can go on, if it said so. */
+  resets?: number | null;
   /** The files as they were before this happened. */
   snapshot?: string | null;
 }
@@ -267,18 +282,51 @@ export interface QueuedMessage {
   images?: { mime: string; data: string }[];
   attached?: Attached[];
   inputs?: Record<string, string>;
-  flows?: { id: string; title: string }[];
+  flows?: Report[];
+}
+
+export type Every = "hour" | "day" | "weekday" | "week";
+
+/** A message that is sent at a later time. */
+export interface Planned {
+  id: string;
+  text: string;
+  at: number;
+  /** It repeats. */
+  every: Every | null;
+  /** The flow it goes to. Without one, it opens a new flow each time. */
+  chat: string | null;
+  space: string;
+  harness: string;
+  apart?: boolean;
+  /** False while it is held back, or when it failed. */
+  on: boolean;
+  /** When it was sent last, and the flow it opened. */
+  ran: number | null;
+  flow: string | null;
+  error: string | null;
+}
+
+/** How much of a subscription is used. */
+export interface PlanLimit {
+  name: string;
+  /** From 0 to 1. */
+  used: number | null;
+  resets: number | null;
+  status: string;
 }
 
 export interface ChatDetail extends Session {
   options: AgentOption[];
   commands: { name: string; description: string }[];
   images: boolean;
-  usage: { used: number; size: number; cost: number | null } | null;
+  usage: { used: number; size: number; cost: number | null; plan?: PlanLimit[] } | null;
   queue: QueuedMessage[];
   paused: boolean;
   /** An agent started this workflow, and the person has to allow it. */
   held?: boolean;
+  /** The number of the pull request it looks after. */
+  minds?: number | null;
   connecting: boolean;
   /** Set when the agent cannot be held to the chosen permissions. */
   note: string | null;

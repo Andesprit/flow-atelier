@@ -6,7 +6,6 @@ credentials: a commit made here must be the one their terminal would make.
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import re
 import shutil
@@ -353,21 +352,6 @@ async def parent_of(root: Path, commit_id: str) -> str:
     with suppress(WorkspaceError):
         return (await run(root, "rev-parse", "--verify", "-q", f"{commit_id}^")).strip()
     return EMPTY_TREE
-
-
-async def pull_request(root: Path) -> dict[str, Any] | None:
-    """Return the current branch's pull request, or ``None`` when it has none."""
-    try:
-        text = await run(
-            root, "pr", "view", "--json", "number,title,url,state,isDraft", program="gh",
-        )
-    except WorkspaceError as exc:
-        if "no pull requests found" in str(exc):
-            return None
-        raise
-    found = json.loads(text)
-    return {**{k: found[k] for k in ("number", "title", "url", "state")},
-            "draft": found["isDraft"]}
 
 
 async def create_pull_request(root: Path, title: str, body: str, draft: bool) -> str:

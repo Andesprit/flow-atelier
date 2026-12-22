@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Archive, ArchiveRestore, CopyPlus, PencilLine, Split, Trash2 } from "lucide-react";
-import { archive, closeSession, copyChat, rename, sideFlow, workflowOf } from "./actions";
+import { Archive, ArchiveRestore, CopyPlus, PencilLine, Pin, PinOff, Split, Trash2 } from "lucide-react";
+import { archive, closeSession, copyChat, pin, rename, sideFlow, workflowOf } from "./actions";
 import type { Session } from "./types";
 import { RenameBox, type MenuItem } from "./ui";
 
@@ -20,6 +20,12 @@ export function useSessionItems(session: Session | undefined, flows = 0): {
   }
   if (session.kind === "agent") {
     items.push({ label: "Make a copy", icon: <CopyPlus />, onSelect: () => void copyChat(session.space, session.id) });
+  }
+  if (lasts && !session.archived && !session.parent) {
+    items.push({
+      label: session.pinned ? "Unpin" : "Pin to the top", icon: session.pinned ? <PinOff /> : <Pin />,
+      onSelect: () => void pin(session, !session.pinned),
+    });
   }
   if (lasts) {
     items.push({

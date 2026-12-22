@@ -10,6 +10,7 @@ import {
 import { api, type Message } from "./api";
 import { loadFiles, loadSpaces, placeOf, useData, useFiles, useWorkflows } from "./data";
 import { best } from "./fuzzy";
+import { LaterMenu } from "./Later";
 import { useWork } from "./store";
 import type { ChatDetail, Harness, Level, UserItem, WorkflowInfo } from "./types";
 import { fileName, folderOf, IconButton, isMac, isTouch, Menu, type MenuItem } from "./ui";
@@ -127,26 +128,33 @@ export function Composer({ chat, fresh, focused }: {
     setDraft(chat.id, { text: draft.text.slice(0, mention.from) + value + draft.text.slice(caret) });
   }
 
-  async function submit(now = false) {
+  /** The message as it is written now. */
+  function compose(): Message {
     const text = draft.text.trim();
-    if (!ready || busy) return;
-    recalled.current = 0;
     if (workflow) {
-      setBusy(true);
       const inputs = Object.fromEntries((info?.inputs ?? []).flatMap(({ name }) =>
         (name !== info?.main && draft.inputs?.[name]?.trim() ? [[name, draft.inputs[name]]] : [])));
-      const message: Message = { text: writes ? text : "", inputs, digest: read?.review?.digest, attached: draft.attached };
-      if (await act(api.sendMessage(chat.id, message, now).then(() => true))) clearSent(chat.id, draft);
-      return setBusy(false);
+      return { text: writes ? text : "", inputs, digest: read?.review?.digest, attached: draft.attached };
     }
     const known = new Set(files);
-    const message: Message = {
+    return {
       text,
       images: draft.images,
       attached: draft.attached,
       files: [...new Set([...text.matchAll(/(?:^|\s)@(\S+)/g)].map((m) => m[1].replace(/[.,;:)]+$/, "")).filter((f) => known.has(f)))],
     };
+  }
+
+  async function submit(now = false) {
+    if (!ready || busy) return;
+    recalled.current = 0;
+    const message = compose();
+    const { text } = message;
     setBusy(true);
+    if (workflow) {
+      if (await act(api.sendMessage(chat.id, message, now).then(() => true))) clearSent(chat.id, draft);
+      return setBusy(false);
+    }
     const aside = !fresh && SIDE.exec(text);
     if (aside) {
       const side = aside[1]?.trim() || message.images?.length || message.attached?.length ? { ...message, text: aside[1]?.trim() ?? "" } : undefined;
@@ -347,6 +355,14 @@ export function Composer({ chat, fresh, focused }: {
                 <IconButton label="Attach files" onClick={() => chooser.current?.click()}><Paperclip /></IconButton>
               </>
             )}
+            {!small && (
+              <LaterMenu disabled={!ready || busy} chat={chat.id} git={!!place?.space.git} onDone={() => clearSent(chat.id, draft)}
+                body={() => ({
+                  message: compose(), space: chat.space, harness: chat.harness ?? "", level: chat.level ?? "ask",
+                  picked: chat.options.map((option): [string, string] => [option.id, option.current]),
+                  ...(fresh && apart ? { apart } : { chat: chat.id }),
+                })} />
+            )}
             {working && ready && !stops && (
               <IconButton label="Stop the agent and send this now" onClick={() => void submit(true)}><Zap /></IconButton>
             )}
@@ -382,6 +398,7 @@ function Pickers({ chat, working, workflows }: { chat: ChatDetail; working: bool
   const level = chat.level ?? "ask";
   const usage = chat.usage;
   const full = usage?.size ? Math.round((usage.used / usage.size) * 100) : null;
+  const plans = (usage?.plan ?? []).map((limit) => `Your plan for ${limit.name}: ${limit.used === null ? limit.status.replace("_", " ") : `${Math.round(limit.used * 100)}% used`}.\n`).join("");
   const workflow = workflowOf(chat.harness);
   const change = (harness: string) => {
     if (harness !== chat.harness) void act(api.changeChat(chat.id, { harness }));
@@ -446,7 +463,7 @@ function Pickers({ chat, working, workflows }: { chat: ChatDetail; working: bool
       </Menu>}
       {full !== null && (
         <span className={cn("px-1.5 text-label tabular-nums text-muted-foreground", full > 80 && "text-warning")}
-          title={`${usage!.used.toLocaleString()} of ${usage!.size.toLocaleString()} tokens of this agent's memory are in use${usage!.cost ? `. Cost so far: ${usage!.cost.toFixed(2)}` : ""}`}>
+          title={`${plans}${usage!.used.toLocaleString()} of ${usage!.size.toLocaleString()} tokens of this agent's memory are in use${usage!.cost ? `. Cost so far: ${usage!.cost.toFixed(2)}` : ""}`}>
           {full}% full
         </span>
       )}
@@ -481,7 +498,7 @@ export function Queue({ chat }: { chat: ChatDetail }) {
       {chat.queue.map((message) => (
         <div key={message.id} className="flex min-h-8 items-center gap-1 pl-2 text-body">
           <CornerDownRight className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate">{message.flows ? `${message.flows.map((flow) => flow.title).join(", ")} reported back` : message.text || (message.images?.length ? "Picture" : message.attached?.[0]?.name ?? "Another run")}</span>
+          <span className="min-w-0 flex-1 truncate">{message.flows ? `${message.flows.map((flow) => flow.title).join(", ")}${message.flows.some((flow) => !flow.url) ? " reported back" : ""}` : message.text || (message.images?.length ? "Picture" : message.attached?.[0]?.name ?? "Another run")}</span>
           <IconButton label="Stop the agent and send this now" onClick={() => void act(api.sendNow(chat.id, message.id))}><Zap /></IconButton>
           {!message.flows && <IconButton label="Edit" onClick={() => void edit(message.id)}><PencilLine /></IconButton>}
           <IconButton label="Remove" onClick={() => void act(api.unqueue(chat.id, message.id))}><X /></IconButton>

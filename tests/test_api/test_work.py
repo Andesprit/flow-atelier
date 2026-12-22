@@ -410,17 +410,20 @@ def test_deleting_a_chat_ends_it_with_messages_waiting(serve, project, slow_snap
 
 def test_a_chat_that_cannot_be_saved_is_saved_later(serve, project, tmp_path, monkeypatch):
     client = serve(turns=[{"chunks": ["half an emoji \ud83d"]}])
-    first, second = (new_chat(client, project, name) for name in ("one", "two"))
-    for chat in (first, second):
-        wait(client, chat)
-    real = hub.replace_private
+    real, refused = hub.replace_private, []
 
     def full(path, data):
-        if first in path.name:
+        if path.stem in refused:
             raise OSError("No space left on device")
         real(path, data)
 
     monkeypatch.setattr(hub, "replace_private", full)
+    first = new_chat(client, project)
+    refused.append(first)  # Before the server saves by itself, every few seconds.
+    client.post(f"/work/chats/{first}/messages", json={"text": "one"})
+    second = new_chat(client, project, "two")
+    for chat in (first, second):
+        wait(client, chat)
     save = client.app.state.workspace.save
     client.portal.call(save)
     files = [tmp_path / f"user/chats/{chat}.json" for chat in (first, second)]

@@ -412,7 +412,8 @@ async def restore(body: Restore, work: Work) -> Response:
 
 @router.get("/pull-request")
 async def pull_request(space: str, work: Work, repo: str = "") -> dict[str, Any]:
-    return {"pull_request": await git.pull_request(await work.spaces.repo(space, repo))}
+    """Describe the pull request of a folder's branch, with its checks."""
+    return {"pull_request": await work.requests.view(await work.spaces.repo(space, repo))}
 
 
 class PullRequest(Repo):
@@ -426,6 +427,28 @@ async def create_pull_request(body: PullRequest, work: Work) -> dict[str, str]:
     root = await work.spaces.repo(body.space, body.repo)
     await git.push(root)
     return {"url": await git.create_pull_request(root, body.title, body.body, body.draft)}
+
+
+class Merge(Repo):
+    method: Literal["squash", "merge", "rebase"]
+    # The commit the person saw.
+    head: str = Field(pattern=r"^[0-9a-f]{40,64}$")
+    # Not now, but once its checks pass.
+    wait: bool = False
+
+
+@router.post("/pull-request/merge", status_code=204)
+async def merge_pull_request(body: Merge, work: Work) -> Response:
+    root = await work.spaces.repo(body.space, body.repo)
+    await work.requests.merge(root, body.method, body.head, body.wait)
+    return Response(status_code=204)
+
+
+@router.post("/pull-request/ready", status_code=204)
+async def ready_pull_request(body: Repo, work: Work) -> Response:
+    """Say that a draft is ready for review."""
+    await work.requests.ready(await work.spaces.repo(body.space, body.repo))
+    return Response(status_code=204)
 
 
 # --- Chats ---------------------------------------------------------------------------
@@ -515,6 +538,9 @@ class ChatChange(Body):
     option: str | None = None
     value: str | None = None
     archived: bool | None = None
+    pinned: bool | None = None
+    # Look after the pull request of its folder.
+    minds: bool | None = None
 
 
 @router.patch("/chats/{chat_id}")
@@ -526,9 +552,11 @@ async def change_chat(chat_id: str, body: ChatChange, work: Work) -> dict[str, A
     if body.archived is not None:
         if body.archived:
             await work.subflows.stop(chat)
-        for one in (chat, *work.subflows.under(chat)):
-            one.archived = body.archived
-            one._refresh()
+        work.put_away(chat, body.archived)
+    if body.pinned is not None:
+        chat.pinned = body.pinned
+    if body.minds is not None:
+        await work.requests.watch(chat, body.minds)
     if body.harness and body.harness != chat.harness:
         await chat.switch(body.harness, work.usable(body.harness))
         work._spawn(work._warm(chat))
@@ -551,6 +579,8 @@ async def send_message(chat_id: str, body: Send, work: Work) -> Response:
     """Start a turn, or queue the message while the agent works."""
     chat = work.chat(chat_id)
     message = chat.send(await _message(work, chat.space, chat.harness, body))
+    if chat.archived:  # It goes on, so it belongs in the list again.
+        work.put_away(chat, False)
     if body.now and any(waiting["id"] == message for waiting in chat.queue):
         await chat.send_now(message)
     return Response(status_code=204)
@@ -604,6 +634,12 @@ async def fill_form(chat_id: str, form_id: str, body: Filled, work: Work) -> Res
     return Response(status_code=204)
 
 
+@router.get("/chats/{chat_id}/item")
+async def read_item(chat_id: str, id: str, work: Work) -> dict[str, Any]:
+    """Return one item of a transcript with the long output that the transcript leaves out."""
+    return work.chat(chat_id).item(id)
+
+
 @router.post("/chats/{chat_id}/rewind/{message_id}")
 async def rewind(chat_id: str, message_id: str, work: Work) -> dict[str, Any]:
     """Put the files back as they were before a message."""
@@ -646,6 +682,68 @@ async def continue_run(chat_id: str, work: Work) -> Response:
     return Response(status_code=204)
 
 
+# --- Messages for later ------------------------------------------------------------------
+
+
+Every = Literal["hour", "day", "weekday", "week"]
+
+
+class NewPlan(NewChat):
+    """A message with the time to send it, for a flow or for a new one each time."""
+
+    space: str = ""
+    harness: str = ""
+    chat: str | None = None
+    # The new flow works in its own worktree.
+    apart: bool = False
+    message: Message
+    at: float
+    every: Every | None = None
+
+
+@router.post("/later", status_code=204)
+async def plan_message(body: NewPlan, work: Work) -> Response:
+    """Send a message at a later time, once or again and again."""
+    chat = work.chat(body.chat) if body.chat else None
+    space, harness = (chat.space, chat.harness) if chat else (body.space, body.harness)
+    if chat is None:
+        await work.spaces.resolve(space)
+        work.usable(harness)
+    work.later.add(await _message(work, space, harness, body.message), body.at, body.every,
+                   body.chat, space=space, harness=harness, level=body.level,
+                   picked=dict(body.picked), apart=body.apart)
+    return Response(status_code=204)
+
+
+class PlanChange(Body):
+    on: bool | None = None
+    text: str | None = Field(None, max_length=120_000)
+    at: float | None = None
+    every: Every | None = None
+
+
+@router.patch("/later/{plan_id}", status_code=204)
+async def change_plan(plan_id: str, body: PlanChange, work: Work) -> Response:
+    work.later.change(plan_id, **body.model_dump())
+    return Response(status_code=204)
+
+
+@router.post("/later/{plan_id}/now", status_code=204)
+async def send_plan_now(plan_id: str, work: Work) -> Response:
+    """Send a planned message now. One that repeats keeps its times."""
+    plan = work.later.get(plan_id)
+    await work.later.run(plan)
+    if plan["error"]:
+        raise WorkspaceError(plan["error"])
+    return Response(status_code=204)
+
+
+@router.delete("/later/{plan_id}")
+async def forget_plan(plan_id: str, work: Work) -> dict[str, Any]:
+    """Take a planned message back, so the person can write it again."""
+    return work.later.remove(plan_id)
+
+
 # --- Workflows and their runs -----------------------------------------------------------
 
 
@@ -677,6 +775,7 @@ async def chat_about_run(flow_id: str, body: NewChat, work: Work) -> dict[str, A
 class RunChange(Body):
     title: str | None = Field(None, min_length=1, max_length=200)
     archived: bool | None = None
+    pinned: bool | None = None
 
 
 @router.patch("/runs/{flow_id}", status_code=204)
@@ -761,8 +860,9 @@ async def _both(websocket: WebSocket, send: Any, receive: Any) -> None:
 async def work_socket(websocket: WebSocket) -> None:
     """Push the sidebar's entries, and the transcripts the page watches.
 
-    The page sends ``{"type": "watch" | "unwatch" | "seen", "session": <id>}``, or a
-    ``ping`` to learn whether the connection still works.
+    The page sends ``{"type": "watch" | "unwatch" | "seen", "session": <id>}``, ``more``
+    for the part of a transcript that comes before an item, or a ``ping`` to learn whether
+    the connection still works.
     """
     work = await _accept(websocket)
     if work is None:
@@ -770,6 +870,7 @@ async def work_socket(websocket: WebSocket) -> None:
     page = Page()
     work.pages.add(page)
     page.push({"type": "sessions", "sessions": work.sessions()})
+    page.push(work.later.news())
     work.runs.look.set()
 
     async def send() -> None:
@@ -784,7 +885,9 @@ async def work_socket(websocket: WebSocket) -> None:
             if kind == "ping":
                 page.push({"type": "pong"})
             elif kind == "watch":
-                work.watch(page, session)
+                work.watch(page, session, message.get("from"))
+            elif kind == "more":
+                work.earlier(page, session, str(message.get("from")))
             elif kind == "unwatch":
                 page.watching.discard(session)
             elif kind == "seen" and session in work.agents:

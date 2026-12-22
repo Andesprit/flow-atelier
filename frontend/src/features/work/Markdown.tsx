@@ -103,6 +103,34 @@ function parts(onFile?: (path: string, line?: number) => void): Components {
   };
 }
 
+/**
+ * Cut a text where one part cannot change how the next is read, so that a text being
+ * written only has its last part read again. Lists stay whole, and so does all of a text
+ * whose links are explained elsewhere in it, or that has HTML that may go on after a gap.
+ */
+export function pieces(text: string): string[] {
+  if (/^ {0,3}(\[[^\]]+\]:|<(!|\?|pre|script|style|textarea))/im.test(text)) return [text];
+  const found: string[] = [];
+  let begin = 0;
+  let fence = "";
+  let blank = false;
+  let at = 0;
+  for (const line of text.split("\n")) {
+    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!fence && blank && at > begin && /^[^\s\-*+\d]|^\*\*/.test(line)) {
+      found.push(text.slice(begin, at));
+      begin = at;
+    }
+    if (fence) {
+      if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = "";
+    } else if (mark) fence = mark[1];
+    blank = !line.trim();
+    at += line.length + 1;
+  }
+  found.push(text.slice(begin));
+  return found;
+}
+
 /** Text from an agent. Raw HTML in it is shown, never run. */
 export const Markdown = memo(function Markdown({ text, onFile }: {
   text: string;
@@ -111,7 +139,7 @@ export const Markdown = memo(function Markdown({ text, onFile }: {
   const shown = useDeferredValue(text);
   return (
     <div className="work-prose">
-      <Body text={shown} onFile={onFile} />
+      {pieces(shown).map((piece, index) => <Body key={index} text={piece} onFile={onFile} />)}
     </div>
   );
 });

@@ -49,11 +49,18 @@ export async function forgetToken(): Promise<void> {
     for (const key of [TASKS_KEY, ACTIVE_PROJECT_KEY, PROJECTS_KEY, SELECTED_CONDUIT_STORAGE_KEY, NOTIFY_STORAGE_KEY]) {
       window.localStorage.removeItem(key);
     }
+  } catch { /* Storage may be disabled. */ }
+  forgetWork();
+  window.location.reload();
+}
+
+/** Take the flows and folders this browser remembers away with its right to see them. */
+function forgetWork() {
+  try {
     for (const key of Object.keys(window.localStorage)) {
       if (key.startsWith("atelier.work.")) window.localStorage.removeItem(key);
     }
   } catch { /* Storage may be disabled. */ }
-  window.location.reload();
 }
 
 // Set once the user dismisses the dialog. Without it a dismissal is re-asked
@@ -132,7 +139,10 @@ export async function fetchJson<TResponse>(
   }
   // This phone is no longer paired. The server shows how to pair it again.
   const unpaired = res.status === 401 && res.headers.has("x-atelier-pair");
-  if (unpaired) window.location.assign("/");
+  if (unpaired) {
+    forgetWork();
+    window.location.assign("/");
+  }
   // Retried once, never in a loop: a second 401 means the entered token is
   // wrong, and re-prompting on every rejection traps the user in a dialog.
   if (res.status === 401 && !unpaired) {

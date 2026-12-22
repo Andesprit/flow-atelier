@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, ChevronDown, ChevronRight, Folder, FolderGit2, ListTodo, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
@@ -8,13 +8,16 @@ import { Asks, waiting } from "./Asks";
 import { Composer, Queue } from "./Composer";
 import { placeOf, useData } from "./data";
 import { Follow, useSeen } from "./follow";
+import { PlannedHere } from "./Later";
+import { Quote } from "./Quote";
+import { RequestStrip, useRequest } from "./Request";
 import { FIX } from "./RunPane";
 import { Requests } from "./RunThread";
 import { Plan } from "./Steps";
 import { useWork, watch, type Transcript as Conversation } from "./store";
 import { AtWork, Parent } from "./Subflows";
 import { Transcript } from "./Transcript";
-import type { ChatDetail, Item, PlanItem, RunItem } from "./types";
+import type { ChatDetail, PlanItem, RunItem } from "./types";
 import { Clock, Menu } from "./ui";
 import { About } from "./WorkflowForm";
 
@@ -24,11 +27,11 @@ export function ChatPane({ id, space, pane, focused, visible }: {
   useEffect(() => watch(id), [id]);
   const chat = useWork((s) => s.chats[id]) as Conversation<ChatDetail> | undefined;
   const session = useWork((s) => s.sessions.find((x) => x.id === id));
-  const link = useWork((s) => s.link);
+  const listed = useWork((s) => s.listed);
   useSeen(id, visible);
 
-  if (chat) return <Chat key={id} items={chat.items} detail={chat.detail} space={space} focused={focused} />;
-  if (link === "open" && !session) return <Gone id={id} space={space} pane={pane} />;
+  if (chat) return <Chat key={id} chat={chat} space={space} focused={focused} visible={visible} />;
+  if (listed && !session) return <Gone id={id} space={space} pane={pane} />;
   return <p role="status" className="p-6 text-body text-muted-foreground">Opening the flow…</p>;
 }
 
@@ -55,8 +58,8 @@ function Gone({ id, space, pane }: { id: string; space: string; pane: string }) 
   );
 }
 
-function Chat({ items, detail, space, focused }: {
-  items: Item[]; detail: ChatDetail; space: string; focused: boolean;
+function Chat({ chat: { items, detail, earlier, before }, space, focused, visible }: {
+  chat: Conversation<ChatDetail>; space: string; focused: boolean; visible: boolean;
 }) {
   const place = placeOf(useData((s) => s.spaces), space);
   const working = detail.state === "working" || detail.state === "blocked";
@@ -74,6 +77,9 @@ function Chat({ items, detail, space, focused }: {
   const said = items.filter((item) => item.kind === "user" && !item.flows).pop()?.id;
   const run = useMemo(() => items.filter((item): item is RunItem => item.kind === "run").pop(), [items]);
   const waits = asks.length > 0 || detail.state === "blocked";
+  const talk = useRef<HTMLDivElement>(null);
+  // The branch that others go into has no pull request of its own.
+  const { request, read } = useRequest(space, "", visible && !fresh && !workflow && !!place?.space.git && !["main", "master"].includes(place.branch ?? "main"));
 
   const composer = (
     <>
@@ -82,7 +88,13 @@ function Chat({ items, detail, space, focused }: {
       {run && working && <Requests flow={run.flow} focused={focused} />}
       <AtWork id={detail.id} space={space} focused={focused && !waits} />
       {run && !working && (run.status === "failed" || run.status === "crashed") && <Failed run={run} chat={detail} />}
+      {request?.state === "OPEN" && (
+        <RequestStrip request={request} space={space} repo="" className="mb-2 rounded-sm border border-border bg-card/60 py-1 pl-3 pr-1" onChange={read}
+          minds={detail.minds === request.number} onMinds={(minds) => void act(api.changeChat(detail.id, { minds }))}
+          onFix={working ? undefined : (text) => void act(api.sendMessage(detail.id, { text }))} />
+      )}
       <Queue chat={detail} />
+      <PlannedHere chat={detail} />
       <Composer chat={detail} fresh={fresh} focused={focused && !waits} />
     </>
   );
@@ -105,7 +117,8 @@ function Chat({ items, detail, space, focused }: {
 
   return (
     <Follow footer={composer} reset={said} header={detail.parent && <Parent id={detail.parent} space={space} />}>
-      <Transcript items={items} session={detail.id} parent={detail.parent ?? undefined} space={space} working={working} pinned={plan?.id} />
+      <div ref={talk}><Transcript items={items} earlier={earlier} before={before} session={detail.id} parent={detail.parent ?? undefined} space={space} working={working} pinned={plan?.id} /></div>
+      <Quote area={talk} session={detail.id} />
       {detail.state === "working" && (
         <p role="status" className="mt-3 flex items-center gap-2 text-body text-muted-foreground">
           <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />

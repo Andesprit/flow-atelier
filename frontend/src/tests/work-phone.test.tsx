@@ -55,7 +55,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
   useLayout.setState({ space: "/demo", desks: {}, folded: [] });
   useData.setState({ spaces: null, files: {}, workflows: {} });
-  useWork.setState({ link: "open", sessions: [flow("a", { line: "It adds up now." }), flow("b")], chats: {}, gone: [] });
+  useWork.setState({ link: "open", listed: true, sessions: [flow("a", { line: "It adds up now." }), flow("b")], chats: {}, gone: [] });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 

@@ -4,6 +4,7 @@ import { syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { classHighlighter } from "@lezer/highlight";
+import { isMac } from "./keys";
 import { findLanguage } from "./languages";
 
 /** The editor's look, from the page's own colours, so both themes work. */
@@ -28,9 +29,20 @@ const look = EditorView.theme({
   },
   ".cm-tooltip": { backgroundColor: "var(--color-card)", border: "1px solid var(--color-border)", color: "var(--color-foreground)" },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--color-muted)", color: "var(--color-foreground)" },
+  "&.cm-follow .cm-line": { cursor: "pointer" },
   ".cm-foldPlaceholder": { backgroundColor: "var(--color-muted)", border: "none", color: "var(--color-muted-foreground)" },
   ".cm-matchingBracket": { backgroundColor: "color-mix(in oklab, var(--color-primary) 25%, transparent) !important" },
 });
+
+const mod = (event: MouseEvent) => (isMac ? event.metaKey : event.ctrlKey);
+
+/** Follow the name at a place in the text. Says whether there is one. */
+export function followAt(view: EditorView, at: number, onFollow: (word: string, line: number) => void): boolean {
+  const word = view.state.wordAt(at);
+  if (!word) return false;
+  onFollow(view.state.sliceDoc(word.from, word.to), view.state.doc.lineAt(at).number);
+  return true;
+}
 
 export function makeEditor(options: {
   parent: HTMLElement;
@@ -38,10 +50,25 @@ export function makeEditor(options: {
   path: string;
   onChange: (view: EditorView) => void;
   onSave: () => void;
+  /** The person wants to know where a name is defined. */
+  onFollow: (word: string, line: number) => void;
 }): EditorView {
   const language = new Compartment();
   const setup: Extension[] = [
-    keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { options.onSave(); return true; } }, indentWithTab]),
+    keymap.of([
+      { key: "Mod-s", preventDefault: true, run: () => { options.onSave(); return true; } },
+      { key: "F12", preventDefault: true, run: (view) => followAt(view, view.state.selection.main.head, options.onFollow) },
+      indentWithTab,
+    ]),
+    EditorView.domEventHandlers({
+      mousedown: (event, view) => {
+        const at = event.button === 0 && mod(event) ? view.posAtCoords(event) : null;
+        return at !== null && followAt(view, at, options.onFollow);
+      },
+      mousemove: (event, view) => { view.dom.classList.toggle("cm-follow", mod(event)); },
+    }),
+    // A click with the other key follows a name.
+    EditorView.clickAddsSelectionRange.of((event) => event.altKey),
     basicSetup,
     syntaxHighlighting(classHighlighter),
     look,

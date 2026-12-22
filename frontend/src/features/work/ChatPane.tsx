@@ -32,7 +32,8 @@ export function ChatPane({ id, space, pane, focused, visible }: {
   const listed = useWork((s) => s.listed);
   useSeen(id, visible);
 
-  if (chat) return <Chat key={id} chat={chat} space={space} focused={focused} visible={visible} />;
+  // It can move to another folder.
+  if (chat) return <Chat key={id} chat={chat} space={session?.space ?? space} focused={focused} visible={visible} />;
   if (listed && !session) return <Gone id={id} space={space} pane={pane} />;
   return <p role="status" className="p-6 text-body text-muted-foreground">Opening the flow…</p>;
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   AppWindow, CircleAlert, ExternalLink, MessageSquarePlus, Monitor, MousePointerClick, RotateCw, Smartphone, Tablet,
 } from "lucide-react";
@@ -6,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HERE } from "@/config/env";
 import { cn } from "@/lib/cn";
-import { open, tellAgent } from "./actions";
+import { act, open, tellAgent } from "./actions";
 import { api, reason, type Site } from "./api";
 import { PointedAt, type Pointed } from "./Point";
 import { IconButton, isTouch, Menu } from "./ui";
@@ -175,6 +176,31 @@ function Wrong({ wrong, site, space }: { wrong: string[]; site: string; space: s
   );
 }
 
+/** The tool server with which agents open pages by themselves. */
+export const AGENT_BROWSER = "npx @playwright/mcp@latest --headless --isolated";
+
+/** Offers agents a browser of their own, as long as they have none. */
+function GiveBrowser() {
+  const [lacks, setLacks] = useState(false);
+  useEffect(() => {
+    api.tools().then(({ servers, found }) => setLacks(![...servers, ...found].some(({ name, about }) => /playwright|browser|chrome/i.test(name + about)))).catch(() => {});
+  }, []);
+  if (!lacks) return null;
+  const give = async () => {
+    if (!(await act(api.addTools(AGENT_BROWSER)))) return;
+    setLacks(false);
+    toast.success("Agents have a browser from their next message on", { description: "Turn it off again in the settings." });
+  };
+  return (
+    <div className="mt-6 flex items-center gap-3 border-t border-border pt-4 text-body">
+      <p className="min-w-0 flex-1">Let agents open pages too
+        <span className="block text-label text-muted-foreground">They get a browser of their own, to click through what they build and look at it.</span>
+      </p>
+      <Button type="button" size="sm" variant="outline" onClick={() => void give()}>Turn on</Button>
+    </div>
+  );
+}
+
 /** The servers that an agent or a terminal started in the person's folders. */
 function Running({ onPick }: { onPick: (site: Site) => void }) {
   const [sites, setSites] = useState<Site[]>();
@@ -199,6 +225,7 @@ function Running({ onPick }: { onPick: (site: Site) => void }) {
       <p className="text-body text-muted-foreground">
         {sites?.length ? "Or type the address or the port of another one." : "Type the address or the port of a site that runs on your computer. Those that start in your folders show up here."}
       </p>
+      <GiveBrowser />
     </div>
   );
 }

@@ -115,6 +115,9 @@ export const api = {
     send<void>("POST", "/work/file/move", { space, path, to }),
   deleteFile: (space: string, path: string) =>
     send<void>("DELETE", "/work/file", undefined, { space, path }),
+  /** Where a name in the code is defined or, asked from there, where it is used. */
+  word: (space: string, word: string, path: string, line: number) =>
+    get<{ defines: boolean; hits: { path: string; line: number; text: string }[] }>("/work/word", { space, word, path, line }),
   sites: () => get<Site[]>("/work/sites"),
   /** Where a paired phone finds a site that runs on the computer. */
   openSite: (port: number) => send<{ port: number; key: string }>("POST", "/work/sites", { port }),
@@ -191,6 +194,10 @@ export const api = {
     send<void>("POST", `/work/chats/${id}/forms/${form}`, { answer }),
   /** Check out the deleted worktree of a flow again. */
   bringFolder: (id: string) => send<void>("POST", `/work/chats/${id}/folder`),
+  restart: (id: string) => send<void>("POST", `/work/chats/${id}/restart`),
+  /** Go on in another folder, or in a new worktree. `files` copies the changes made here. */
+  moveChat: (id: string, space: string | null, files: boolean) =>
+    send<Session>("POST", `/work/chats/${id}/move`, { space, files }),
   /** Sign in to a flow's agent. Some do it in a terminal. */
   signIn: (id: string, way: string) =>
     send<{ terminal: Session | null }>("POST", `/work/chats/${id}/sign-in`, { way }),

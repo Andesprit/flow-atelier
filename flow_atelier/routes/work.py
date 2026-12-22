@@ -26,7 +26,7 @@ from flow_atelier.services.api.awake import can_stay_awake
 from flow_atelier.services.api.base import origin_allowed, websocket_authenticated
 from flow_atelier.services.api.phone import DEVICE
 from flow_atelier.services.api.sites import running
-from flow_atelier.services.workspace import editors, git, shown, spaces
+from flow_atelier.services.workspace import editors, git, shown, spaces, words
 from flow_atelier.services.workspace.agents import LEVELS, WORKFLOW, check_image
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.hub import Page, Workspace
@@ -404,6 +404,13 @@ async def delete_file(space: str, path: str, work: Work) -> Response:
 async def search(space: str, q: Annotated[str, Query(min_length=2, max_length=200)],
                  work: Work) -> dict[str, Any]:
     return await spaces.search(await work.spaces.resolve(space), q)
+
+
+@router.get("/word")
+async def find_word(space: str, word: Annotated[str, Query(min_length=1, max_length=200)],
+                    path: str, line: int, work: Work) -> dict[str, Any]:
+    """Find where a name in the code is defined or, asked from there, where it is used."""
+    return await words.places(await work.spaces.resolve(space), word, path, line)
 
 
 # --- Local sites ---------------------------------------------------------------------
@@ -931,6 +938,31 @@ async def bring_folder(chat_id: str, work: Work) -> Response:
     """Check out the deleted worktree of a chat again."""
     await work.back(work.chat(chat_id))
     return Response(status_code=204)
+
+
+@router.post("/chats/{chat_id}/restart", status_code=204)
+async def restart_agent(chat_id: str, work: Work) -> Response:
+    """End an idle agent's process. It starts again with the next message, as set up by then."""
+    chat = work.chat(chat_id)
+    if chat.turn is not None:
+        raise WorkspaceError("Stop the agent before you start it again")
+    await chat.halt()
+    return Response(status_code=204)
+
+
+class Move(Body):
+    # A new worktree when there is none.
+    space: str | None = None
+    # Copy the changes of the folder it leaves.
+    files: bool = False
+
+
+@router.post("/chats/{chat_id}/move")
+async def move_chat(chat_id: str, body: Move, work: Work) -> dict[str, Any]:
+    """Go on with a chat in another folder, or in a new worktree."""
+    chat = work.chat(chat_id)
+    await work.move(chat, body.space, body.files)
+    return chat.view()
 
 
 class SignIn(Body):

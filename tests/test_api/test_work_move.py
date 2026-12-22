@@ -1,0 +1,108 @@
+"""A flow that goes on in another folder, and an agent that starts anew."""
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.test_api.conftest import git
+from tests.test_api.test_work import new_chat, said, wait
+
+
+@pytest.fixture
+def heard(tmp_path):
+    """Return what the agents were asked, each request as they got it."""
+    folder = tmp_path / "heard"
+    folder.mkdir()
+
+    def read():
+        return [json.loads(line) for file in sorted(folder.glob("*.jsonl"))
+                for line in file.read_text().splitlines()]
+
+    read.path = str(folder)
+    return read
+
+
+def write(client, chat, text):
+    client.post(f"/work/chats/{chat}/messages", json={"text": text}).raise_for_status()
+    return wait(client, chat, state=("done", "failed"))
+
+
+def move(client, chat, space=None, files=False):
+    return client.post(f"/work/chats/{chat}/move", json={"space": space, "files": files})
+
+
+@pytest.mark.parametrize("reload", ["resume", None], ids=["it remembers", "it does not"])
+def test_a_flow_goes_on_in_a_worktree_with_its_changes(serve, project, heard, reload):
+    script = {"reload": reload} if reload else {}
+    client = serve(record_path=heard.path, resumed_turns=[{"chunks": ["there"]}], turns=[
+        {"chunks": ["here"], "write": {"path": "new.txt", "text": "made\n"}}], **script)
+    chat = new_chat(client, project, "Fix the login")
+    wait(client, chat)
+
+    moved = move(client, chat, files=True).json()
+    there = Path(moved["space"])
+    assert there.name == "atelier-fix-the-login" and there != project
+    assert (there / "new.txt").read_text() == (project / "new.txt").read_text() == "made\n"
+
+    view = write(client, chat, "Go on")
+    assert view["items"][3]["text"] == "This flow goes on in atelier/fix-the-login."
+    asked = json.dumps(heard()[-1])
+    assert "moved this conversation to another folder" in asked and str(there) in asked
+    # One that remembers hears only what is new.
+    assert ("Fix the login" in asked.split("next message")[0]) is (reload is None)
+    # What an earlier turn changed can still be read and undone.
+    turn = next(i for i in view["items"] if i["kind"] == "turn_end")
+    assert client.get("/work/diff", params={
+        "space": moved["space"], "path": "new.txt", "before": turn["before"],
+        "after": turn["after"]}).json()["patch"]
+
+
+def test_a_flow_comes_back_from_its_worktree_with_its_commits(serve, project):
+    client = serve(turns=[{"chunks": ["a"]}])
+    tree = client.post("/work/worktrees", json={"space": str(project), "task": "One"}).json()
+    chat = new_chat(client, tree["path"], "one")
+    wait(client, chat)
+    (Path(tree["path"]) / "app.py").write_text("one\ntwo\nthree\n")
+    git(tree["path"], "commit", "-am", "third")
+    (project / "app.py").write_text("zero\none\ntwo\nfour\n")
+
+    answer = move(client, chat, str(project), files=True)
+    assert "Both sides changed the same lines in app.py" in answer.json()["detail"]
+    assert (project / "app.py").read_text() == "zero\none\ntwo\nfour\n"
+
+    (project / "app.py").write_text("zero\none\ntwo\n")
+    assert move(client, chat, str(project), files=True).json()["space"] == str(project)
+    assert (project / "app.py").read_text() == "zero\none\ntwo\nthree\n"
+
+
+def test_a_flow_stays_in_its_repository_and_moves_only_when_it_rests(serve, project, tmp_path):
+    client = serve(turns=[{"chunks": ["a"], "delay_before": 3}])
+    other = tmp_path / "other"
+    other.mkdir()
+    git(other, "init", "-b", "main")
+    client.post("/work/spaces", json={"path": str(other)})
+    chat = new_chat(client, project, "one")
+    assert "Stop the agent" in move(client, chat).json()["detail"]
+    assert "Stop the agent" in client.post(f"/work/chats/{chat}/restart").json()["detail"]
+    client.post(f"/work/chats/{chat}/stop")
+    wait(client, chat)
+    assert "not copies of the same" in move(client, chat, str(other)).json()["detail"]
+    assert "not one of your open folders" in move(client, chat, "/nowhere").json()["detail"]
+    assert len(client.get("/work/spaces").json()["spaces"][0]["worktrees"]) == 0
+
+
+def test_a_flow_without_a_project_can_get_one(serve, project):
+    client = serve(turns=[{"chunks": ["a"]}])
+    loose = client.post("/work/spaces/none").json()["path"]
+    chat = new_chat(client, loose, "An idea")
+    wait(client, chat)
+    assert move(client, chat, str(project)).json()["space"] == str(project)
+
+
+def test_an_agent_starts_again_and_remembers(serve, project):
+    client = serve(reload="resume", turns=[{"chunks": ["before"]}],
+                   resumed_turns=[{"chunks": ["after"]}])
+    chat = new_chat(client, project, "one")
+    wait(client, chat)
+    assert client.post(f"/work/chats/{chat}/restart").status_code == 204
+    assert said(write(client, chat, "two")) == ["before", "after"]

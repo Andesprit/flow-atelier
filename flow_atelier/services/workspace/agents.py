@@ -934,6 +934,9 @@ class AgentSession(_ProbeClient):
                              f"{item['text']})")
             elif item["kind"] == "notice" and item.get("snapshot"):
                 parts.append(f"(The user changed the files here. {item['text']})")
+            elif item["kind"] == "notice" and item.get("moved"):
+                parts.append(f"(The user moved this conversation to another folder. Work in "
+                             f"{item['moved']} from here on, and leave the one before alone.)")
             elif item["kind"] == "flow":
                 parts.append(f"(The subflow {item['flow'][:8]} “{item['title']}” "
                              f"({item['harness']}) worked on this. read_flow shows what it did.)")
@@ -1179,6 +1182,18 @@ class AgentSession(_ProbeClient):
         self.picked, self.usage = back.get("picked", {}), back.get("usage")
         self.options, self.commands, self.note, self.images = [], [], None, False
         self.expect(self)
+        self._refresh()
+
+    async def move(self, space: str, name: str) -> None:
+        """Go on in another folder. The agent hears of it with the next message."""
+        if self.turn is not None:
+            raise WorkspaceError("Stop the agent before you move this flow")
+        if self._signing is not None:
+            self._signing.cancel()
+        async with self._lock:
+            await self._disconnect()
+        self.space, self.tree = space, None
+        self._add("notice", tone="info", text=f"This flow goes on in {name}.", moved=space)
         self._refresh()
 
     async def halt(self) -> None:

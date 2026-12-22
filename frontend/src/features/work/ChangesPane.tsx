@@ -1,11 +1,14 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Columns2, FileSymlink, Space, Undo2 } from "lucide-react";
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
 import { cn } from "@/lib/cn";
 import { discard, openFile, tellAgent, usePrefs } from "./actions";
 import { api, reason, type DiffQuery } from "./api";
 import { useData } from "./data";
 import { DiffView } from "./DiffView";
 import type { TurnRef } from "./layout";
+import { follow, nameAt } from "./Places";
 import { Picture, shownAs } from "./Shown";
 import type { ChangedFile, Changes, Scope } from "./types";
 import { Counts, IconButton } from "./ui";
@@ -14,6 +17,16 @@ export const SCOPES: Record<Scope, string> = {
   uncommitted: "Not committed",
   branch: "Whole branch",
 };
+
+/** The files a person has read, each with what it looked like then. A file that changes again counts as new. */
+const useViewed = create<{ viewed: Record<string, string> }>()(
+  persist((): { viewed: Record<string, string> } => ({ viewed: {} }), { name: "atelier.work.viewed", version: 1 }),
+);
+const MOST_VIEWED = 2000;
+const view = (key: string, look: string | null) => useViewed.setState(({ viewed: { [key]: _, ...rest } }) => ({
+  viewed: Object.fromEntries(Object.entries(look === null ? rest : { ...rest, [key]: look }).slice(-MOST_VIEWED)),
+}));
+const looks = (file: ChangedFile) => `${file.status} ${file.added} ${file.removed} ${file.edited ?? ""}`;
 
 /** What changed in one repository, read again whenever files may have changed. */
 export function useChanges(space: string, repo: string, scope: Scope, on = true) {
@@ -48,6 +61,8 @@ export function ChangesPane({ space, repo, scope = "uncommitted", path, stamp, t
   const list = useRef<HTMLDivElement>(null);
   const files = turn?.files ?? live?.changes?.files;
   const count = files?.length ?? 0;
+  const from = `${space}\n${repo}\n${turn?.after ?? scope}\n`;
+  const read = useViewed((s) => (files ?? []).filter((file) => s.viewed[from + file.path] === looks(file)).length);
 
   useEffect(() => {
     if (!path || !count) return;
@@ -61,7 +76,7 @@ export function ChangesPane({ space, repo, scope = "uncommitted", path, stamp, t
         <span className="min-w-0 flex-1 truncate">
           {turn ? turn.title : SCOPES[scope]}
           {repo && !turn && <span className="text-muted-foreground"> in {repo}</span>}
-          {files && <span className="text-muted-foreground"> · {count} file{count === 1 ? "" : "s"}</span>}
+          {files && <span className="text-muted-foreground"> · {count} file{count === 1 ? "" : "s"}{read > 0 && `, ${read === count ? "all" : read} viewed`}</span>}
         </span>
         <IconButton label="Leave out changes in spaces" aria-pressed={!whitespace}
           onClick={() => usePrefs.setState({ whitespace: !whitespace })}><Space /></IconButton>
@@ -73,7 +88,7 @@ export function ChangesPane({ space, repo, scope = "uncommitted", path, stamp, t
         {!files && !live?.error && <p role="status" className="p-4 text-body text-muted-foreground">Reading changes…</p>}
         {files && !count && <p className="p-4 text-body text-muted-foreground">Nothing has changed.</p>}
         {files?.map((file) => (
-          <FileDiff key={file.path} file={file} space={space} repo={repo} scope={scope}
+          <FileDiff key={file.path} id={from + file.path} file={file} space={space} repo={repo} scope={scope}
             before={turn?.before} after={turn?.after} sideBySide={sideBySide} whitespace={whitespace} />
         ))}
       </div>
@@ -83,12 +98,19 @@ export function ChangesPane({ space, repo, scope = "uncommitted", path, stamp, t
 
 const STATUS: Record<string, string> = { A: "New", D: "Deleted", R: "Renamed", M: "Changed", "?": "New", U: "Conflict" };
 
-const FileDiff = memo(function FileDiff({ file, space, repo, scope, before, after, sideBySide, whitespace }: {
-  file: ChangedFile; space: string; repo: string; scope: Scope; before?: string; after?: string; sideBySide: boolean; whitespace: boolean;
+const FileDiff = memo(function FileDiff({ id, file, space, repo, scope, before, after, sideBySide, whitespace }: {
+  id: string; file: ChangedFile; space: string; repo: string; scope: Scope; before?: string; after?: string; sideBySide: boolean; whitespace: boolean;
 }) {
   const box = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
-  const [opened, setOpened] = useState(true);
+  const viewed = useViewed((s) => s.viewed[id] === looks(file));
+  const [opened, setOpened] = useState(!viewed);
+  // One that changed after it was viewed opens again.
+  const was = useRef(viewed);
+  useEffect(() => {
+    if (was.current && !viewed) setOpened(true);
+    was.current = viewed;
+  }, [viewed]);
   const [patch, setPatch] = useState<string>();
   const [error, setError] = useState("");
   const inSpace = repo && repo !== "." ? `${repo}/${file.path}` : file.path;
@@ -132,6 +154,16 @@ const FileDiff = memo(function FileDiff({ file, space, repo, scope, before, afte
           )}
           <Counts added={file.added} removed={file.removed} />
         </button>
+        <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-1.5 text-label text-muted-foreground hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-2.5">
+          <input type="checkbox" checked={viewed} aria-label={`Viewed ${file.path}`} className="accent-primary"
+            onChange={(e) => {
+              setOpened(!e.target.checked);
+              view(id, e.target.checked ? looks(file) : null);
+              // What comes after it would otherwise jump up past the reader.
+              if (e.target.checked) box.current?.scrollIntoView({ block: "nearest" });
+            }} />
+          <span className="max-sm:hidden">Viewed</span>
+        </label>
         {!before && scope === "uncommitted" && (
           <IconButton label="Discard these changes" onClick={() => void discard(space, repo, file)}><Undo2 /></IconButton>
         )}
@@ -139,7 +171,11 @@ const FileDiff = memo(function FileDiff({ file, space, repo, scope, before, afte
           <IconButton label="Open file" onClick={() => openFile(space, inSpace)}><FileSymlink /></IconButton>
         )}
       </header>
-      {opened && (error ? (
+      {/* A click with the key of shortcuts follows a name, as in the editor. */}
+      {opened && <div onClick={(e) => {
+        const name = (e.target as HTMLElement).closest("code") && nameAt(e);
+        if (name) void follow(space, name, inSpace, 0);
+      }}>{error ? (
         <p role="alert" className="px-3 py-2 text-body text-destructive">{error}</p>
       ) : patch === undefined ? (
         <div className="h-24" />
@@ -150,7 +186,7 @@ const FileDiff = memo(function FileDiff({ file, space, repo, scope, before, afte
             <div className="px-3 py-2"><Picture src={api.raw(space, inSpace, String(file.edited ?? ""))} alt={file.path} className="max-h-80" /></div>
           )}
         </>
-      ))}
+      )}</div>}
     </section>
   );
 });

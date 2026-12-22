@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
-import { Eye, MessageSquarePlus, Save } from "lucide-react";
+import { Eye, Locate, MessageSquarePlus, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/services/client";
 import { tellAgent } from "./actions";
 import { api, reason, type FileText } from "./api";
 import { filesChanged, useData } from "./data";
-import { goToLine, makeEditor } from "./editor";
+import { followAt, goToLine, makeEditor } from "./editor";
 import { Markdown } from "./Markdown";
+import { follow } from "./Places";
 import { Shown, shownAs } from "./Shown";
 import { IconButton, isTouch } from "./ui";
 
@@ -103,10 +104,11 @@ export default function FilePane({ space, path, line, stamp, visible }: {
       parent: host.current, text: unsaved.get(key)?.text ?? saved.current.text, path,
       onChange: (now) => mark(now.state.doc.toString()),
       onSave: () => void save(),
+      onFollow: (word, at) => void follow(space, word, path, at),
     });
     view.current = editor;
     return () => { editor.destroy(); view.current = null; };
-  }, [readable, path, key, save, mark]);
+  }, [readable, space, path, key, save, mark]);
   useEffect(() => {
     if (readable && line && view.current) {
       goToLine(view.current, line);
@@ -154,6 +156,10 @@ export default function FilePane({ space, path, line, stamp, visible }: {
         {(kind || MARKDOWN.test(path)) && (
           <IconButton label="Preview" aria-pressed={preview} onClick={() => setPreview(!preview)}><Eye /></IconButton>
         )}
+        <IconButton label="Where is this name defined?" shortcut="F12" disabled={preview} onClick={() => {
+          const editor = view.current;
+          if (editor && !followAt(editor, editor.state.selection.main.head, (word, at) => void follow(space, word, path, at))) toast("Put the cursor in a name first");
+        }}><Locate /></IconButton>
         <IconButton label="Ask the agent about the selected lines" onClick={ask}><MessageSquarePlus /></IconButton>
         <IconButton label="Save" shortcut="Mod+S" disabled={!dirty} onClick={() => void save()}><Save /></IconButton>
       </div>

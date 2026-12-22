@@ -204,7 +204,7 @@ export function SearchPanel({ space }: { space: string }) {
   );
 }
 
-function Hit({ text, query }: { text: string; query: string }) {
+export function Hit({ text, query }: { text: string; query: string }) {
   const line = text.trimStart();
   const at = line.toLowerCase().indexOf(query.toLowerCase());
   if (at < 0) return <span className="truncate">{line}</span>;

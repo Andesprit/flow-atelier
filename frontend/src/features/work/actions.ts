@@ -325,6 +325,23 @@ export async function showSession(session: Session, where?: Where) {
   open(session.space, viewOf(session), where);
 }
 
+/** Let the agent begin anew, with the skills and settings it finds then. The conversation stays. */
+export async function restart(flow: string) {
+  if (await act(api.restart(flow).then(() => true))) toast("The agent starts again with your next message");
+}
+
+/** Go on with a flow in another folder, or in a new worktree. */
+export async function moveFlow(session: Session, space: string | null, files: boolean) {
+  const work = act(api.moveChat(session.id, space, files));
+  toast.promise(work, { loading: "Moving the flow…" });
+  const moved = await work;
+  if (!moved) return;
+  await loadSpaces();
+  filesChanged();
+  useLayout.getState().edit(session.space, (desk) => closeView(desk, (view) => sameView(view, viewOf(session))));
+  open(moved.space, viewOf(moved));
+}
+
 export async function rename(session: Session, title: string) {
   await act<unknown>(
     session.kind === "agent" ? api.changeChat(session.id, { title })

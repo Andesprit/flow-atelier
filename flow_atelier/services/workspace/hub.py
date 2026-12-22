@@ -534,6 +534,30 @@ class Workspace:
                     self._dirty.add(one.id)
                     one._refresh()
 
+    async def move(self, session: AgentSession, space: str | None, files: bool) -> None:
+        """Go on with a chat in another folder, or in a new worktree.
+
+        :param files: copy what the chat's folder has and the other one does not.
+        :raises WorkspaceError: when both folders changed the same lines, or the chat's earlier
+            files are in another repository.
+        """
+        if session.turn is not None:
+            raise WorkspaceError("Stop the agent before you move this flow")
+        old = Path(session.space)
+        if space is None:
+            space = (await self.add_worktree(str(old), task=session.title or "", here=True))["path"]
+        there = await self.spaces.resolve(space)
+        if there == old:
+            return
+        if (old / ".git").exists():
+            await git.check_same(there, old)
+            if files:
+                self.check_quiet(str(there))
+                await git.bring(there, old)
+        trees = [tree for project in await self.spaces.view() for tree in project["worktrees"]]
+        await session.move(str(there), next(
+            (t["branch"] or t["name"] for t in trees if t["path"] == str(there)), there.name))
+
     async def delete_with_worktrees(self, session_id: str) -> None:
         """Delete a chat and its subflows, and the worktrees that nothing else works in."""
         session = self.chat(session_id)

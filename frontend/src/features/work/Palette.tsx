@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { FileText, Folder, FolderGit2, MessageSquare, SquareTerminal, Workflow } from "lucide-react";
+import { Archive, FileText, Folder, FolderGit2, MessageSquare, PencilLine, SquareTerminal, Workflow } from "lucide-react";
 import { DialogOverlay, DialogPortal } from "@/components/ui/dialog";
 import { PHONE } from "@/hooks/useIsMobile";
-import { openChat, openFile, openWorkflow, showSession } from "./actions";
+import { openChat, openFile, openWorkflow, rename, showSession } from "./actions";
 import { api } from "./api";
 import { useData, useFiles, useWorkflows } from "./data";
 import { goTo } from "./Find";
 import { best } from "./fuzzy";
 import { useLayout } from "./layout";
+import { useSessionItems } from "./SessionMenu";
 import { useWork } from "./store";
 import { fileName, folderOf, keys, StateIcon } from "./ui";
 
@@ -21,12 +22,13 @@ export interface Command {
   run: () => void;
 }
 
-/** Find and do anything by name. `files` looks only for files. */
-export function Palette({ mode, onClose, commands, space }: {
+/** Find and do anything by name. `files` looks only for files, and `flow` is the one in view. */
+export function Palette({ mode, onClose, commands, space, flow = null }: {
   mode: "all" | "files" | null;
   onClose: () => void;
   commands: Command[];
   space: string | null;
+  flow?: string | null;
 }) {
   return (
     <DialogPrimitive.Root open={mode !== null} onOpenChange={(next) => !next && onClose()}>
@@ -38,15 +40,17 @@ export function Palette({ mode, onClose, commands, space }: {
           className="fixed left-1/2 top-[12vh] z-modal flex max-h-[70vh] max-lg:top-[calc(env(safe-area-inset-top)+0.5rem)] max-lg:max-h-[calc(var(--visible-height,100dvh)-env(safe-area-inset-top)-1rem)] w-[calc(100vw-1rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-md border border-border-strong bg-card shadow-2xl outline-none"
         >
           <DialogPrimitive.Title className="sr-only">{mode === "files" ? "Open a file" : "Find anything"}</DialogPrimitive.Title>
-          {mode && <Search mode={mode} commands={commands} space={space} onClose={onClose} />}
+          {mode && <Search mode={mode} commands={commands} space={space} flow={flow} onClose={onClose} />}
         </DialogPrimitive.Content>
       </DialogPortal>
     </DialogPrimitive.Root>
   );
 }
 
-function Search({ mode, commands, space, onClose }: {
-  mode: "all" | "files"; commands: Command[]; space: string | null; onClose: () => void;
+const RENAME = "Rename this flow";
+
+function Search({ mode, commands, space, flow, onClose }: {
+  mode: "all" | "files"; commands: Command[]; space: string | null; flow: string | null; onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
@@ -54,6 +58,12 @@ function Search({ mode, commands, space, onClose }: {
   const spaces = useData((s) => s.spaces);
   const files = useFiles(space ?? "")?.files;
   const workflows = useWorkflows(space ?? "");
+  const inView = sessions.find((s) => s.id === flow);
+  const { items } = useSessionItems(inView, sessions.filter((s) => flow && s.parent === flow).length);
+  const ofFlow = items.flatMap((item): Command[] => !item || item.label === "Rename" ? [] : [{
+    id: `flow ${item.label}`, name: item.label, hint: item.hint ?? "This flow", icon: item.icon, run: item.onSelect,
+  }]);
+  const named = inView && /^rename (?:this flow )?(?:to )?(.+)/i.exec(query)?.[1].trim();
 
   const others = useMemo((): Command[] => {
     if (mode === "files") return [];
@@ -70,6 +80,9 @@ function Search({ mode, commands, space, onClose }: {
       ...(workflows ?? []).filter((w) => !w.error).map(({ name, description }): Command => ({
         id: `workflow ${name}`, name: `Run ${name}`, hint: description, icon: <Workflow />,
         run: () => void openWorkflow(space!, name),
+      })),
+      ...sessions.filter((s) => s.archived && !s.parent).map((session): Command => ({
+        id: session.id, name: session.title, hint: "In the archive", icon: <Archive />, run: () => showSession(session),
       })),
       ...(spaces ?? []).flatMap((s): Command[] => [
         { id: s.path, name: named(s.name), hint: "Folder", icon: <Folder />, run: () => go(s.path) },
@@ -95,18 +108,21 @@ function Search({ mode, commands, space, onClose }: {
       id: `file ${path}`, name: fileName(path), hint: folderOf(path), icon: <FileText />, run: () => openFile(space!, path),
     });
     if (mode === "files") return best(files ?? [], query, (path) => path, 50).map(asFile);
-    const named = best(others, query, (c) => c.name, 40);
+    if (inView && named) return [{ id: RENAME, name: `Rename this flow to “${named}”`, icon: <PencilLine />, run: () => void rename(inView, named) }];
+    const about = inView ? [{ id: RENAME, name: RENAME, hint: "Then write its new name", icon: <PencilLine />, run: () => {} }, ...ofFlow] : [];
+    const matches = best([...others, ...about], query, (c) => c.name, 40);
     const chats = said.flatMap(({ session: id, item, text }): Command[] => {
       const session = sessions.find((s) => s.id === id);
-      return !session || named.some((c) => c.id === id) ? []
+      return !session || matches.some((c) => c.id === id) ? []
         : [{ id: `said ${id}`, name: session.title, hint: text, icon: <MessageSquare />, run: () => { showSession(session); goTo(id, item, query.trim()); } }];
     });
-    return query.trim().length > 1 ? [...named, ...chats, ...best(files ?? [], query, (path) => path, 15).map(asFile)] : named;
-  }, [mode, others, files, query, space, said, sessions]);
+    return query.trim().length > 1 ? [...matches, ...chats, ...best(files ?? [], query, (path) => path, 15).map(asFile)] : matches;
+  }, [mode, others, files, query, space, said, sessions, flow]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setPicked(0), [query]);
 
   const run = (command?: Command) => {
     if (!command) return;
+    if (command.name === RENAME) return setQuery("Rename ");
     onClose();
     command.run();
   };

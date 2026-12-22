@@ -1,14 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
-  AppWindow, Archive, ArrowDown, ArrowUp, BellRing, Bot, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, Keyboard, MessageSquareDashed, MessageSquarePlus, PanelLeft,
-  PencilLine, Play, Plus, Power, Rows2, Search, Settings, ShieldCheck, Smartphone, Square, SquareArrowOutUpRight, SquareTerminal, Undo2, Workflow, X,
+  AppWindow, ArrowDown, ArrowUp, BellRing, Bot, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, Keyboard, MessageSquareDashed, MessageSquarePlus, PanelLeft,
+  PencilLine, Play, Plus, Power, RotateCw, Rows2, Search, Settings, ShieldCheck, Smartphone, Square, SquareArrowOutUpRight, SquareTerminal, Undo2, Workflow, X,
 } from "lucide-react";
 import { HERE } from "@/config/env";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { cn } from "@/lib/cn";
-import { act, archive, open, openChat, openLoose, openTerminal, runAction, showSession } from "./actions";
+import { act, open, openChat, openLoose, openTerminal, restart, runAction, showSession } from "./actions";
 import { api } from "./api";
 import { nextWaiting, useAttention } from "./attention";
 import { ChangesPanel } from "./ChangesPanel";
@@ -24,8 +24,10 @@ import {
 import { isMac, pressed, useKeys, writes } from "./keys";
 import { keep } from "./last";
 import { LaterDialogs, showPlans } from "./Later";
+import { MoveDialog } from "./Move";
 import { Palette, type Command } from "./Palette";
 import { PastDialog, showPast } from "./Past";
+import { PlacesDialog } from "./Places";
 import { reopen, shut, splitHere, Start, TabPanes, useViewName } from "./Panes";
 import { OpenHeader, useFlowLink, usePhoneRoute, useVisibleHeight } from "./Phone";
 import { DeleteDialog } from "./SessionMenu";
@@ -140,7 +142,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         { id: "effort", name: "Choose the effort", shortcut: "Alt+E", icon: <Bot />, run: () => choose(flow, "thought_level") },
         { id: "level", name: "Choose what the agent may do", shortcut: "Alt+P", icon: <ShieldCheck />, run: () => choose(flow, "level") },
         { id: "stop", name: "Stop the agent", shortcut: "Mod+.", icon: <Square />, run: () => { if (["working", "blocked"].includes(session(flow)?.state ?? "")) void act(api.stop(flow)); } },
-        { id: "archive", name: "Put this flow in the archive", icon: <Archive />, run: () => { const one = session(flow); if (one) void archive(one, true); } },
+        { id: "restart", name: "Start the agent again", hint: "It reads its skills and settings anew", icon: <RotateCw />, run: () => void restart(flow) },
       ] : []),
       ...(phone ? [] : [
         { id: "right", name: "Split to the right", shortcut: "Mod+\\", icon: <Columns2 />, run: here((s) => splitHere(s, "row")) },
@@ -187,9 +189,9 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
 
   const dialogs = (
     <>
-      <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} />
+      <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} flow={flow} />
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
-      <LaterDialogs /><DeleteDialog /><PastDialog /><IssuesDialog /><SnoozeDialog /><SettingsDialog />
+      <LaterDialogs /><DeleteDialog /><MoveDialog /><PastDialog /><PlacesDialog /><IssuesDialog /><SnoozeDialog /><SettingsDialog />
       <ShortcutsDialog commands={commands} />
       {pairing && <Suspense fallback={null}><PhoneDialog onClose={() => setPairing(false)} /></Suspense>}
     </>

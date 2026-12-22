@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import type { ChangedFile, Scope } from "./types";
 
 /** What a pane shows. `ref` names the chat, terminal, file or run. */
@@ -197,6 +197,12 @@ export function stepPane(desk: Desk, step: 1 | -1): Desk {
   return focusPane(desk, tab.id, all[(at + step + all.length) % all.length].id);
 }
 
+const OWN = "atelier-flow-";
+
+/** Open a flow in a small window, to keep beside other work. */
+export const openWindow = (flow: string) =>
+  window.open(`/work/flow/${encodeURIComponent(flow)}`, OWN + flow, "popup,width=560,height=860");
+
 export type SidePanel = "files" | "changes" | "search";
 
 interface LayoutState {
@@ -241,7 +247,11 @@ export const useLayout = create<LayoutState>()(
             : [...s.folded, space],
         })),
     }),
-    { name: "atelier.work.layout", version: 1 },
+    {
+      name: "atelier.work.layout", version: 1,
+      // A flow in a window of its own leaves the tabs of the others alone.
+      storage: createJSONStorage(() => (window.name.startsWith(OWN) ? sessionStorage : localStorage)),
+    },
   ),
 );
 

@@ -3,11 +3,12 @@ import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { act } from "./actions";
 import { api, reason, type AgentTools } from "./api";
+import { AGENT_BROWSER } from "./BrowserPane";
 import { IconButton } from "./ui";
 
 /** What many people want their agents to have, as far as they do not have it yet. */
 const READY = [
-  { name: "playwright", text: "npx @playwright/mcp@latest --headless --isolated", about: "A browser: agents open pages, click, and look at what they build" },
+  { name: "playwright", text: AGENT_BROWSER, about: "A browser: agents open pages, click, and look at what they build" },
   { name: "context7", text: "npx -y @upstash/context7-mcp", about: "The current documentation of libraries" },
 ];
 

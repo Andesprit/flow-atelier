@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { toast } from "sonner";
-import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, ClipboardCopy, CopyPlus, PencilLine, Pin, PinOff, Split, Trash2 } from "lucide-react";
+import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, ClipboardCopy, CopyPlus, FolderInput, PencilLine, PictureInPicture2, Pin, PinOff, Split, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -9,10 +9,12 @@ import {
 import { act, archive, closeSession, copyChat, deleteFlow, pin, rename, sideFlow, wake, workflowOf } from "./actions";
 import { api } from "./api";
 import { useData } from "./data";
+import { openWindow } from "./layout";
+import { askMove } from "./Move";
 import { askSnooze } from "./Snooze";
 import { useWork } from "./store";
 import type { Session, Worktree } from "./types";
-import { copyText, RenameBox, type MenuItem } from "./ui";
+import { copyText, isTouch, RenameBox, type MenuItem } from "./ui";
 
 /** The worktrees made here that a flow and its subflows work in, and nothing else does. */
 function ownWorktrees(session: Session): Worktree[] {
@@ -87,6 +89,10 @@ export function useSessionItems(session: Session | undefined, flows = 0): {
     items.push({ label: "Make a copy", icon: <CopyPlus />, onSelect: () => void copyChat(session.space, session.id) });
     items.push({ label: "Copy as text", icon: <ClipboardCopy />, onSelect: () => void copyWords(session.id) });
   }
+  if (session.kind === "agent" && !session.archived && !["working", "blocked"].includes(session.state)) {
+    items.push({ label: "Move to another folder", icon: <FolderInput />, onSelect: () => askMove(session) });
+  }
+  if (lasts && !isTouch()) items.push({ label: "Open in its own window", icon: <PictureInPicture2 />, onSelect: () => openWindow(session.id) });
   if (lasts && !session.archived && !session.parent) {
     items.push({
       label: session.pinned ? "Unpin" : "Pin to the top", icon: session.pinned ? <PinOff /> : <Pin />,

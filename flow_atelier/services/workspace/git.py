@@ -493,6 +493,14 @@ async def _put_back(root: Path, target: str, files: dict[str, str]) -> list[str]
     return changed
 
 
+async def check_same(root: Path, other: Path) -> None:
+    """Refuse two folders that are not checkouts of one repository."""
+    folders = [await run(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+               for path in (root, other)]
+    if folders[0] != folders[1]:
+        raise WorkspaceError("These two folders are not copies of the same repository")
+
+
 async def bring(root: Path, source: Path) -> tuple[str, list[str]]:
     """Put the work of another checkout of the same repository in this one's files.
 
@@ -502,10 +510,7 @@ async def bring(root: Path, source: Path) -> tuple[str, list[str]]:
     :returns: a snapshot of the files as they were, and the paths that changed.
     :raises WorkspaceError: when the two sides do not fit together.
     """
-    folders = [await run(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
-               for path in (root, source)]
-    if folders[0] != folders[1]:
-        raise WorkspaceError("These two folders are not copies of the same repository")
+    await check_same(root, source)
     theirs = (await run(source, "rev-parse", "HEAD")).strip()
     base = (await run(root, "merge-base", "HEAD", theirs)).strip()
     now = await snapshot(root, "refs/atelier/brought")

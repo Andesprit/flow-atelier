@@ -195,9 +195,13 @@ async def changes(root: Path, scope: str = "uncommitted") -> dict[str, Any]:
     :param root: the checkout.
     :param scope: ``uncommitted``, or ``branch`` for everything since the base branch.
     """
-    status = await run(
-        root, "status", "--porcelain=v2", "--branch", "-z", "-uall",
-        env={"GIT_OPTIONAL_LOCKS": "0"},
+    async def between() -> list[dict[str, Any]]:
+        return await changed_between(root, await compare_ref(root, scope))
+
+    status, base, files = await asyncio.gather(
+        run(root, "status", "--porcelain=v2", "--branch", "-z", "-uall",
+            env={"GIT_OPTIONAL_LOCKS": "0"}),
+        base_branch(root), between(),
     )
     branch: dict[str, Any] = {"name": None, "upstream": None, "ahead": 0, "behind": 0}
     untracked = []
@@ -215,23 +219,23 @@ async def changes(root: Path, scope: str = "uncommitted") -> dict[str, Any]:
             untracked.append(field[2:])
         elif field.startswith("u "):
             conflicts.add(field.split(" ", 10)[10])
-    base = await base_branch(root)
-    files = await changed_between(root, await compare_ref(root, scope))
     known = {file["path"] for file in files}
     for file in files:
         if file["path"] in conflicts:
             file["status"] = "U"
     # A nested repository shows up as one untracked folder; it has its own changes.
-    files += [
-        {"path": path, "old_path": None, "status": "?", "added": _lines(root / path),
-         "removed": 0}
-        for path in untracked if path not in known and not path.endswith("/")
-    ]
+    new = [path for path in untracked if path not in known and not path.endswith("/")]
+
+    def read() -> None:
+        files.extend({"path": path, "old_path": None, "status": "?",
+                      "added": _lines(root / path), "removed": 0} for path in new)
+        for file in files:
+            # Lets the page read a diff again only when its file was written.
+            with suppress(OSError):
+                file["edited"] = os.lstat(root / file["path"]).st_mtime
+
+    await asyncio.to_thread(read)
     files.sort(key=lambda file: file["path"])
-    for file in files:
-        # Lets the page read a diff again only when its file was written.
-        with suppress(OSError):
-            file["edited"] = os.lstat(root / file["path"]).st_mtime
     return {"branch": branch, "base": base, "files": files}
 
 

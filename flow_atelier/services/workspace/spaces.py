@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 from contextlib import suppress
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,8 @@ from flow_atelier.services.workspace.git import WorkspaceError
 FILE_LIMIT = 40_000
 TEXT_LIMIT = 2_000_000
 SEARCH_LIMIT = 300
+# Repositories asked at the same time, in a folder that holds many.
+AT_ONCE = 8
 # Folders never worth listing in a project without git.
 SKIPPED = {"node_modules", ".git", ".venv", "venv", "__pycache__", "dist", "build", "target"}
 
@@ -204,23 +207,33 @@ async def _tracked(root: Path) -> list[str]:
     return [p for p in text.split("\0") if p and not p.endswith("/")]
 
 
+def _walk(root: Path) -> tuple[list[str], list[str]]:
+    """Return the files outside any repository, and the repositories."""
+    files: list[str] = []
+    found: list[str] = []
+    for folder, folders, names in os.walk(root):
+        here = "" if folder == str(root) else Path(folder).relative_to(root).as_posix() + "/"
+        if here and (".git" in folders or ".git" in names):
+            folders.clear()
+            found.append(here)
+        else:
+            folders[:] = [f for f in folders if f not in SKIPPED and not f.startswith(".")]
+            files += [here + n for n in names if n != ".DS_Store"]
+        if len(files) > FILE_LIMIT:
+            break
+    return files, found
+
+
 async def list_files(root: Path) -> dict[str, Any]:
     """List a folder's files, leaving out what each repository ignores."""
-    files: list[str] = []
     if (root / ".git").exists():
         files = await _tracked(root)
     else:
-        for folder, folders, names in os.walk(root):
-            here = Path(folder)
-            prefix = "" if here == root else here.relative_to(root).as_posix() + "/"
-            if prefix and (here / ".git").exists():
-                folders.clear()
-                files += [prefix + p for p in await _tracked(here)]
-            else:
-                folders[:] = [f for f in folders if f not in SKIPPED and not f.startswith(".")]
-                files += [prefix + n for n in names if n != ".DS_Store"]
-            if len(files) > FILE_LIMIT:
-                break
+        files, found = await asyncio.to_thread(_walk, root)
+        for some in batched(found, AT_ONCE, strict=False):
+            listed = await asyncio.gather(*(_tracked(root / name) for name in some))
+            for name, inside in zip(some, listed, strict=True):
+                files += [name + p for p in inside]
     files.sort()
     return {"files": files[:FILE_LIMIT], "truncated": len(files) > FILE_LIMIT}
 
@@ -290,17 +303,18 @@ async def search(root: Path, query: str) -> dict[str, Any]:
     :returns: up to :data:`SEARCH_LIMIT` matching lines.
     """
     hits: list[dict[str, Any]] = []
-    for name in repositories(root):
-        text = await git.run(
+    for some in batched(await asyncio.to_thread(repositories, root), AT_ONCE, strict=False):
+        texts = await asyncio.gather(*(git.run(
             root / name, "grep", "--untracked", "-I", "-n", "-i", "-F", "-z", "--no-color",
             "-e", query, ok=(0, 1),
-        )
-        for line in text.split("\n"):
-            if line.count("\0") < 2:
-                continue
-            path, number, content = line.split("\0", 2)
-            hits.append({"path": f"{name}/{path}" if name else path, "line": int(number),
-                         "text": content.strip()[:300]})
-            if len(hits) >= SEARCH_LIMIT:
-                return {"hits": hits, "truncated": True}
+        ) for name in some))
+        for name, text in zip(some, texts, strict=True):
+            for line in text.split("\n"):
+                if line.count("\0") < 2:
+                    continue
+                path, number, content = line.split("\0", 2)
+                hits.append({"path": f"{name}/{path}" if name else path, "line": int(number),
+                             "text": content.strip()[:300]})
+                if len(hits) >= SEARCH_LIMIT:
+                    return {"hits": hits, "truncated": True}
     return {"hits": hits, "truncated": False}

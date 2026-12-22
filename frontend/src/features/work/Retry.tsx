@@ -1,12 +1,13 @@
+import { useState } from "react";
 import { LogIn, Play, RotateCw } from "lucide-react";
 import { toast } from "sonner";
-import { act, know, open, setDraft, type Draft } from "./actions";
+import { act, addDraft, know, open, type Draft } from "./actions";
 import { api } from "./api";
 import { CONTINUE } from "./Later";
 import { whole } from "./store";
 import type { Item, NoticeItem, UserItem } from "./types";
 
-const link = "mr-4 mt-1.5 inline-flex items-center gap-1.5 rounded-sm text-primary hover:underline pointer-coarse:min-h-11";
+const link = "mr-4 mt-1.5 inline-flex items-center gap-1.5 rounded-sm text-primary hover:underline disabled:opacity-60 pointer-coarse:min-h-11";
 
 export const again = ({ text, images, attached, inputs, about }: UserItem): Draft => ({ text, images, attached, inputs, about });
 
@@ -25,7 +26,7 @@ async function sendAgain(chat: string, item: UserItem) {
   if (!full || !(await act(api.cutChat(chat, item.id, false)))) return;
   const { text, files, images, attached, inputs, about } = full;
   const message = { text, files, images, attached, inputs, about: about?.map((flow) => flow.id) };
-  if (!(await act(api.sendMessage(chat, message).then(() => true)))) setDraft(chat, again(full));
+  if (!(await act(api.sendMessage(chat, message).then(() => true)))) addDraft(chat, again(full));
 }
 
 async function signIn(space: string, chat: string, way: string) {
@@ -42,6 +43,12 @@ export function Retry({ notice, message, chat, space, stopped }: {
   /** The turn ended before the agent was ready. */
   stopped: boolean;
 }) {
+  const [busy, setBusy] = useState(false);
+  const go = async (work: Promise<unknown>) => {
+    setBusy(true);
+    await work;
+    setBusy(false);
+  };
   return (
     <span className="block">
       {notice.ways?.map((way) => (
@@ -50,12 +57,12 @@ export function Retry({ notice, message, chat, space, stopped }: {
         </button>
       ))}
       {message && (
-        <button type="button" className={link} onClick={() => void sendAgain(chat, message)}>
+        <button type="button" className={link} disabled={busy} onClick={() => void go(sendAgain(chat, message))}>
           <RotateCw className="size-3.5" /> Send the message again
         </button>
       )}
       {!message && stopped && notice.resets === undefined && (
-        <button type="button" className={link} onClick={() => void act(api.sendMessage(chat, { text: CONTINUE }))}>
+        <button type="button" className={link} disabled={busy} onClick={() => void go(act(api.sendMessage(chat, { text: CONTINUE })))}>
           <Play className="size-3.5" /> Continue
         </button>
       )}

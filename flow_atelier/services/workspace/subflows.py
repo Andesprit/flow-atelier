@@ -129,6 +129,8 @@ class Subflows:
         self.hub = hub
         # Subflows an agent waits for in this moment: they answer there, not by a message.
         self._awaited: Counter[str] = Counter()
+        # Subflows that are being made, by the flow at the top.
+        self._making: Counter[str] = Counter()
 
     # --- The tree ---------------------------------------------------------------------
 
@@ -184,13 +186,24 @@ class Subflows:
                           agent: str = "", model: str = "", worktree: bool = False,
                           workflow: str = "", inputs: dict[str, str] | None = None) -> str:
         root, depth = self._root(caller)
-        family = self.under(root)
         if depth >= DEPTH:
             raise WorkspaceError("A subflow this deep cannot start its own. Do the work here.")
-        if sum(s.turn is not None for s in family) >= RUNNING:
-            raise WorkspaceError(f"{RUNNING} subflows already work. Wait for one to end.")
-        if len(family) >= TOTAL:
+        self._check_room(root)
+        if len(self.under(root)) + self._making[root.id] >= TOTAL:
             raise WorkspaceError(f"This flow already started {TOTAL} subflows. Do the rest here.")
+        self._making[root.id] += 1  # A model often starts several at once.
+        try:
+            return await self._make(caller, task, title, agent, model, worktree, workflow, inputs)
+        finally:
+            self._making[root.id] -= 1
+
+    def _check_room(self, root: AgentSession) -> None:
+        working = sum(s.turn is not None for s in self.under(root))
+        if working + self._making[root.id] >= RUNNING:
+            raise WorkspaceError(f"{RUNNING} subflows already work. Wait for one to end.")
+
+    async def _make(self, caller: AgentSession, task: str, title: str, agent: str, model: str,
+                    worktree: bool, workflow: str, inputs: dict[str, str] | None) -> str:
         message: dict[str, Any] = {"text": task}
         if workflow:
             if caller.level == "plan":
@@ -254,6 +267,8 @@ class Subflows:
             raise WorkspaceError("A workflow takes no messages. Start it again in its place.")
         if child.archived:
             raise WorkspaceError("The person put this subflow away")
+        if child.turn is None:
+            self._check_room(self._root(caller)[0])
         child.owes = True
         id = child.send({"text": message})
         if now and any(waiting["id"] == id for waiting in child.queue):
@@ -307,7 +322,7 @@ class Subflows:
             await self._until_over(flows, one, gone)
             if not await gone():
                 for child in flows:
-                    over = child.turn is None and not child.held
+                    over = self._over(child)
                     if over:
                         child.owes = False
                         caller.untell(child.id)
@@ -315,17 +330,21 @@ class Subflows:
         finally:
             self._awaited.subtract(s.id for s in flows)
             for child in flows:
-                if child.turn is None and not child.held:
+                if self._over(child):
                     self.rested(child)
         return "\n\n".join(told)
 
     @staticmethod
-    async def _until_over(flows: list[AgentSession], one: bool, gone: Callable[[], Any]) -> None:
+    def _over(child: AgentSession) -> bool:
+        return child.turn is None and not child.held and not child.between
+
+    async def _until_over(self, flows: list[AgentSession], one: bool,
+                          gone: Callable[[], Any]) -> None:
         """Wait until all these flows end, or one, or one needs the person."""
         until = time.monotonic() + WAIT_SECONDS
         blocked = {s.id for s in flows if s.state == "blocked"}
         while left := max(0.0, until - time.monotonic()):
-            going = [s for s in flows if s.turn is not None or s.held]
+            going = [s for s in flows if not self._over(s)]
             if not going or (one and len(going) < len(flows)) or any(
                 s.state == "blocked" and s.id not in blocked for s in going
             ):
@@ -375,7 +394,7 @@ class Subflows:
 
         :param agents: who gets it, each with the model and other options picked for it.
         """
-        if parent.items or parent.turn is not None:
+        if parent.items or parent.turn is not None or self._making[parent.id]:
             raise WorkspaceError("Ask several agents in a new flow. They do not know this one.")
         if not 2 <= len(agents) <= SEVERAL:
             raise WorkspaceError(f"Choose between 2 and {SEVERAL} agents")
@@ -383,6 +402,14 @@ class Subflows:
             if harness.startswith(WORKFLOW):
                 raise WorkspaceError("Only agents can get the same message, not workflows")
             self.hub.usable(harness)
+        self._making[parent.id] += len(agents)
+        try:
+            await self._ask_each(parent, message, agents)
+        finally:
+            self._making[parent.id] -= len(agents)
+
+    async def _ask_each(self, parent: AgentSession, message: dict[str, Any],
+                        agents: list[tuple[str, dict[str, str]]]) -> None:
         folders = [parent.space] * len(agents)
         if parent.level != "plan":
             if not (Path(parent.space) / ".git").exists():
@@ -499,11 +526,14 @@ class Subflows:
 
     # --- Together with the flow they belong to ---------------------------------------------------
 
-    async def stop(self, session: AgentSession) -> None:
-        """Stop a flow and the subflows its agent waits for."""
-        family = [s for s in self.under(session) if s.owes]
+    async def stop(self, session: AgentSession, every: bool = False) -> None:
+        """Stop a flow and the subflows that work for it.
+
+        :param every: also those the person went on with alone.
+        """
+        family = [s for s in self.under(session) if every or s.owes or s.trial]
         for child in family:
-            child.owes = False
+            child.owes = child.trial = False
         await asyncio.gather(*(s.stop() for s in (session, *family)))
 
     def catch_up(self) -> None:

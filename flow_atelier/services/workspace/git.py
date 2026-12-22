@@ -431,16 +431,25 @@ async def restore(root: Path, target: str, paths: list[str] | None = None,
     text = await run(root, "diff", "--name-status", "--no-renames", "-z", target, now)
     wanted = None if paths is None else set(paths)
     files = {f["path"]: f["status"] for f in _names(text) if wanted is None or f["path"] in wanted}
+    # Git ignores these now, such as a file with keys, so no snapshot has what they hold.
+    for path in await _ignored(root, [p for p, status in files.items()
+                                      if status == "D" and os.path.lexists(root / p)]):
+        files.pop(path, None)
     # The old ignore rules come back first: they say which of the new files to leave alone.
     rules = {p: status for p, status in files.items() if Path(p).name == ".gitignore"}
     done = await _put_back(root, target, rules)
     rest = {p: status for p, status in files.items() if p not in rules}
-    if made := [p for p, status in rest.items() if status == "A"]:
-        ignored = await run(root, "check-ignore", "--no-index", "-z", "--stdin",
-                            data="\0".join(made), ok=(0, 1))
-        for path in ignored.split("\0")[:-1]:
-            rest.pop(path, None)
+    for path in await _ignored(root, [p for p, status in rest.items() if status == "A"]):
+        rest.pop(path, None)
     return done + await _put_back(root, target, rest)
+
+
+async def _ignored(root: Path, paths: list[str]) -> list[str]:
+    """Return those of ``paths`` that the ignore rules name, as they are now."""
+    if not paths:
+        return []
+    return (await run(root, "check-ignore", "--no-index", "-z", "--stdin",
+                      data="\0".join(paths), ok=(0, 1))).split("\0")[:-1]
 
 
 async def _put_back(root: Path, target: str, files: dict[str, str]) -> list[str]:
@@ -463,7 +472,13 @@ async def _put_back(root: Path, target: str, files: dict[str, str]) -> list[str]
                 if parent == root:
                     break
                 parent.rmdir()
-    back = [p for p, status in files.items() if status != "A"]
+    back = []
+    for path, status in files.items():
+        if status in ("D", "T") and (root / path).is_dir() and not (root / path).is_symlink():
+            # Git would delete all that is in it.
+            failed.append(f"{path}: a folder has this name now")
+        elif status != "A":
+            back.append(path)
     if back:
         try:
             await run(root, "restore", f"--source={target}", "--worktree", *LISTED,
@@ -573,14 +588,19 @@ async def _check_branch(root: Path, branch: str) -> None:
         raise WorkspaceError(f"{branch!r} is not a valid branch name") from None
 
 
+def worktree_path(folder: Path, branch: str) -> Path:
+    """Return where a branch is checked out in a folder for worktrees."""
+    slug = "".join(c if c.isalnum() or c in "._-" else "-" for c in branch).strip(".-")
+    return folder / (slug or "worktree")
+
+
 async def add_worktree(root: Path, folder: Path, branch: str, base: str | None) -> Path:
     """Check out ``branch`` in its own folder, creating it from ``base`` when new.
 
     :returns: the new checkout.
     """
     await _check_branch(root, branch)
-    slug = "".join(c if c.isalnum() or c in "._-" else "-" for c in branch).strip(".-")
-    path = folder / (slug or "worktree")
+    path = worktree_path(folder, branch)
     if path.exists():
         raise WorkspaceError(f"{path} already exists")
     folder.mkdir(parents=True, exist_ok=True)

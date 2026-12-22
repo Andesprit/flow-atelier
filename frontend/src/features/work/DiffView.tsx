@@ -63,7 +63,9 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
   const diff = useMemo(() => parseDiff(patch), [patch]);
   const [all, setAll] = useState(false);
   const [colours, setColours] = useState<Colours>();
-  const [commenting, setCommenting] = useState<DiffLine | null>(null);
+  // By its number, so that it stays when the file changes around it.
+  const [commenting, setCommenting] = useState<{ old: number | null; new: number | null; text: string } | null>(null);
+  const isAt = (line: DiffLine) => !!commenting && (line.new ? line.new === commenting.new : line.old === commenting.old && !commenting.new);
 
   const total = diff.hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0);
   const shown = useMemo(() => {
@@ -96,7 +98,7 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
         tabIndex={-1}
         aria-label={`Comment on line ${value}`}
         title="Comment to the agent"
-        onClick={() => setCommenting(commenting === line ? null : line)}
+        onClick={() => setCommenting(isAt(line) ? null : { old: line.old, new: line.new, text: "" })}
         className={cn("select-none px-2 text-right text-muted-foreground/70 hover:bg-primary hover:text-primary-foreground", tone)}
       >
         {value}
@@ -104,8 +106,10 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
     );
   };
   const form = (line: DiffLine | null) =>
-    line && commenting === line && onComment && (
+    line && commenting && isAt(line) && onComment && (
       <CommentBox
+        text={commenting.text}
+        onText={(text) => setCommenting({ ...commenting, text })}
         onCancel={() => setCommenting(null)}
         onSend={(comment) => {
           setCommenting(null);
@@ -157,7 +161,7 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
                     {line.kind === "add" ? "+" : line.kind === "del" ? "−" : ""}
                   </span>
                   <code className={cn("whitespace-pre pr-4", TONE[line.kind])}>{text(line)}</code>
-                  {commenting === line && <div className="col-span-4">{form(line)}</div>}
+                  {isAt(line) && <div className="col-span-4">{form(line)}</div>}
                 </Fragment>
               ))}
             </div>
@@ -173,8 +177,9 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
   );
 });
 
-function CommentBox({ onSend, onCancel }: { onSend: (text: string) => void; onCancel: () => void }) {
-  const [text, setText] = useState("");
+function CommentBox({ text, onText, onSend, onCancel }: {
+  text: string; onText: (text: string) => void; onSend: (text: string) => void; onCancel: () => void;
+}) {
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => box.current?.focus(), []);
   return (
@@ -186,7 +191,7 @@ function CommentBox({ onSend, onCancel }: { onSend: (text: string) => void; onCa
         ref={box}
         rows={2}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => onText(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Escape") onCancel();

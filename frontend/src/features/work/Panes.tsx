@@ -95,21 +95,21 @@ export function reopen() {
 }
 
 /** Close a pane. A shell that waits for a command ends; a running program stays in the sidebar. */
-export async function shut(space: string, pane: Pane) {
+export async function shut(space: string, pane: Pane): Promise<boolean> {
   const { view } = pane;
   if (view.kind === "file") {
     const { unsaved } = await import("./FilePane");
     const key = `${space}\n${view.ref}`;
-    if (unsaved.has(key) && !window.confirm(`Close ${view.ref} without saving?`)) return;
+    if (unsaved.has(key) && !window.confirm(`Close ${view.ref} without saving?`)) return false;
     unsaved.delete(key);
   }
   useLayout.getState().edit(space, (desk) => closePane(desk, pane.id));
   if (view.kind !== "start") closed.push({ space, view });
-  if (view.kind !== "terminal") return;
-  const session = useWork.getState().sessions.find((s) => s.id === view.ref);
+  const session = view.kind === "terminal" && useWork.getState().sessions.find((s) => s.id === view.ref);
   if (session && (session.state === "idle" || session.state === "ended") && !session.agent) {
     void api.closeTerminal(session.id).catch(() => {});
   }
+  return true;
 }
 
 export const TabPanes = memo(function TabPanes({ tab, space, visible, single }: {

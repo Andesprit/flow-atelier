@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { create } from "zustand";
 import { MessageCircleQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,7 +9,7 @@ import { api } from "./api";
 import { Markdown } from "./Markdown";
 import { Output, StepBody } from "./Steps";
 import type { AskItem, ChatDetail, FormField, FormItem, FormValue, Item, ToolItem } from "./types";
-import { isTouch } from "./ui";
+import { isTouch, isWriting } from "./ui";
 
 /** What an agent waits for, the first asked first. */
 export const waiting = (items: Item[]) =>
@@ -45,6 +46,17 @@ function numberKey(event: KeyboardEvent): number | null {
 
 const ORDER = { allow_once: 0, allow_always: 1, reject_once: 2, reject_always: 3 };
 
+/** Give a new question the keys, unless they belong to a text that someone is writing. */
+function useFocus(box: RefObject<HTMLElement | null>, focused: boolean, inner?: string) {
+  useEffect(() => {
+    if (!focused || isWriting()) return;
+    ((inner && box.current?.querySelector<HTMLElement>(inner)) || box.current)?.focus({ preventScroll: true });
+  }, [box, focused, inner]);
+}
+
+/** Answers that are not sent yet, by question, for when its pane is closed or drawn again. */
+const useGiven = create<Record<string, Record<string, FormValue>>>(() => ({}));
+
 /** The agent waits for permission. Number keys answer while the message box is empty. */
 function Ask({ ask, more, items, session, focused, from }: {
   ask: AskItem; more: number; items: Item[]; session: string; focused: boolean; from?: string;
@@ -55,7 +67,7 @@ function Ask({ ask, more, items, session, focused, from }: {
   // Agents that put the whole command in the title do not send it again.
   const command = tool?.command ?? (ask.toolKind === "execute" ? ask.title : undefined);
   const options = [...ask.options].sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
-  useEffect(() => { if (focused) box.current?.focus({ preventScroll: true }); }, [focused]);
+  useFocus(box, focused);
   const answer = async (option: string) => {
     setSent(true);
     if (!(await act(api.answer(session, ask.id, option).then(() => true)))) setSent(false);
@@ -99,7 +111,7 @@ function Held({ chat, focused, from }: { chat: ChatDetail; focused: boolean; fro
   const box = useRef<HTMLDivElement>(null);
   const [sent, setSent] = useState(false);
   const message = chat.queue[0];
-  useEffect(() => { if (focused) box.current?.focus({ preventScroll: true }); }, [focused]);
+  useFocus(box, focused);
   if (!message) return null;
   const decide = async (run: boolean) => {
     setSent(true);
@@ -137,7 +149,7 @@ function Page({ form, url, more, session, focused, from }: {
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [sent, setSent] = useState(false);
-  useEffect(() => { if (focused) box.current?.focus({ preventScroll: true }); }, [focused]);
+  useFocus(box, focused);
   const send = async (answer: [string, FormValue][]) => {
     setSent(true);
     if (!(await act(api.fillForm(session, form.id, answer).then(() => true)))) setSent(false);
@@ -168,22 +180,21 @@ function Form({ form, more, session, focused, from }: {
 }) {
   const box = useRef<HTMLFormElement>(null);
   const [sent, setSent] = useState(false);
-  const [values, setValues] = useState<Record<string, FormValue>>(() =>
-    Object.fromEntries(form.fields.flatMap((field) => (field.default === null ? [] : [[field.id, field.default]]))));
+  const usual = useMemo((): Record<string, FormValue> =>
+    Object.fromEntries(form.fields.flatMap((field) => (field.default === null ? [] : [[field.id, field.default]]))), [form.fields]);
+  const values = useGiven((s) => s[form.id]) ?? usual;
   const questions = form.fields.filter((field) => !field.of);
   const noteOf = (field: FormField) => form.fields.find((other) => other.of === field.id);
   const [only] = questions;
   const quick = questions.length === 1 && only.type === "choice" && !only.options.some((option) => option.preview);
-  useEffect(() => {
-    if (!focused) return;
-    // On a phone a field in focus would open the keyboard over the question.
-    (quick || isTouch() ? box.current : box.current?.querySelector<HTMLElement>("input, textarea") ?? box.current)?.focus({ preventScroll: true });
-  }, [focused, quick]);
+  // On a phone a field in focus would open the keyboard over the question.
+  useFocus(box, focused, quick || isTouch() ? undefined : "input, textarea");
 
   const send = async (answer: Record<string, FormValue>) => {
     setSent(true);
     const given = Object.entries(answer).filter(([, value]) => filled(value));
-    if (!(await act(api.fillForm(session, form.id, given).then(() => true)))) setSent(false);
+    if (await act(api.fillForm(session, form.id, given).then(() => true))) useGiven.setState(({ [form.id]: _, ...rest }) => rest, true);
+    else setSent(false);
   };
   const set = (field: FormField, value: FormValue) => {
     const next = { ...values, [field.id]: value };
@@ -191,7 +202,7 @@ function Form({ form, more, session, focused, from }: {
     const note = noteOf(field);
     if (note && field.type === "choice") delete next[note.id];
     if (field.of && form.fields.find((f) => f.id === field.of)?.type === "choice" && value) delete next[field.of];
-    setValues(next);
+    useGiven.setState({ [form.id]: next });
     if (quick && field === only) void send(next);
   };
   const open = questions.filter((field) => field.required && !filled(values[field.id]) && !filled(values[noteOf(field)?.id ?? ""]));

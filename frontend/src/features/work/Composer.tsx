@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import {
-  act, clearSent, closeSession, loadAgents, nameFlow, newChat, open, openChat, setDraft, sideFlow, spaceName, stash, unstash, useDraft,
+  act, addDraft, clearSent, closeSession, loadAgents, nameFlow, newChat, open, openChat, setDraft, sideFlow, spaceName, stash, unstash, useDraft,
   useDrafts, usePrefs, useStash, WORKFLOW, workflowOf,
 } from "./actions";
 import { api, type Message } from "./api";
@@ -243,7 +243,7 @@ export function Composer({ chat, fresh, focused }: {
     if (next < 0 || next > sent.length || (recalled.current === 0 && draft.text)) return false;
     recalled.current = next;
     const text = next ? sent[sent.length - next].text : "";
-    nextCaret.current = text.length;
+    if (text !== draft.text) nextCaret.current = text.length;
     setDraft(chat.id, { text });
     return true;
   }
@@ -578,19 +578,11 @@ function MoreOptions({ chat, options }: { chat: ChatDetail; options: AgentOption
 
 /** Messages waiting for the current turn to end. */
 export function Queue({ chat }: { chat: ChatDetail }) {
-  const draft = useDraft(chat.id);
   if (!chat.queue.length || chat.held) return null;
   const edit = async (id: string) => {
     const message = await act(api.unqueue(chat.id, id));
     if (!message) return;
-    // Keep what is being written.
-    setDraft(chat.id, {
-      text: [message.text, draft.text].filter(Boolean).join("\n\n"),
-      images: [...(message.images ?? []), ...draft.images],
-      attached: [...(message.attached ?? []), ...(draft.attached ?? [])],
-      about: [...(message.about ?? []), ...(draft.about ?? [])],
-      inputs: { ...draft.inputs, ...message.inputs },
-    });
+    addDraft(chat.id, message);
   };
   return (
     <div className="mb-2 rounded-sm border border-border bg-card/60 p-1">

@@ -49,6 +49,7 @@ class Later:
         self.hub = hub
         self.path = hub.atelier.settings.global_atelier_dir / "later.json"
         self.plans: list[dict[str, Any]] = []
+        self._sending: set[str] = set()
 
     def load(self) -> None:
         """Read the saved plans."""
@@ -146,9 +147,13 @@ class Later:
         message: dict[str, Any] = plan["message"]
         return message
 
-    def forget(self, chat: str) -> None:
-        """Drop the plans of a flow that is deleted."""
-        kept = [plan for plan in self.plans if plan["chat"] != chat]
+    def forget(self, chat: str, own: bool = False) -> None:
+        """Drop the plans of a flow that is deleted.
+
+        :param own: only those its agent made for itself.
+        """
+        kept = [plan for plan in self.plans
+                if plan["chat"] != chat or (own and not plan.get("by"))]
         if len(kept) < len(self.plans):
             self.plans = kept
             self._changed()
@@ -166,6 +171,9 @@ class Later:
 
     async def run(self, plan: dict[str, Any]) -> None:
         """Send a planned message now. One that does not repeat is done then."""
+        if plan["id"] in self._sending:  # Such as a second click.
+            return
+        self._sending.add(plan["id"])
         last = self.hub.agents.get(plan["flow"] or "")
         try:
             if last is not None and (
@@ -181,10 +189,12 @@ class Later:
             plan["ran"], plan["error"] = time.time(), None
             if not plan["every"] and plan in self.plans:
                 self.plans.remove(plan)
+        finally:
+            self._sending.discard(plan["id"])
         self._changed()
 
     async def _send(self, plan: dict[str, Any]) -> str:
-        message = {**plan["message"], "plan": plan["id"]}
+        message = {**plan["message"], "plan": plan["id"], "by": plan.get("by")}
         if plan["chat"]:
             chat = self.hub.chat(plan["chat"])
             await self.hub.back(chat)

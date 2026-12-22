@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, ChevronDown, ChevronRight, Folder, FolderGit2, ListTodo, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { act, agentToUse, archive, newChat, open, openLoose, setDraft, startIn, useDraft, usePrefs, workflowOf } from "./actions";
+import { act, addDraft, agentToUse, archive, newChat, open, openLoose, setDraft, startIn, useDraft, usePrefs, workflowOf } from "./actions";
 import { api } from "./api";
 import { Asks, waiting } from "./Asks";
 import { Composer, LEVEL_NAMES, Queue } from "./Composer";
@@ -96,7 +96,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
         <RequestStrip request={request} space={space} repo="" className="mb-2 rounded-sm border border-border bg-card/60 py-1 pl-3 pr-1" onChange={read}
           minds={detail.minds === request.number} onMinds={(minds) => void act(api.changeChat(detail.id, { minds }))}
           onDone={() => void archive(detail, true)}
-          onFix={working ? undefined : (text) => void act(api.sendMessage(detail.id, { text }))} />
+          onFix={working ? undefined : (text) => api.sendMessage(detail.id, { text })} />
       )}
       <Queue chat={detail} />
       <PlannedHere chat={detail} />
@@ -188,7 +188,7 @@ function Failed({ run, chat }: { run: RunItem; chat: ChatDetail }) {
   };
   const fix = async () => {
     if (workflowOf(chat.harness)) await api.changeChat(chat.id, { harness: await agentToUse() });
-    setDraft(chat.id, { text: FIX });
+    addDraft(chat.id, { text: FIX });
   };
   return (
     <div className="mb-2 flex flex-wrap items-center gap-2 rounded-sm border border-border bg-card/60 py-1.5 pl-3 pr-1.5 text-body">

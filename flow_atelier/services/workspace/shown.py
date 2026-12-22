@@ -99,6 +99,7 @@ def _answer(file: Path, kind: str, headers: dict[str, str], asked: Mapping[str, 
 class _Key:
     root: Path
     device: str | None
+    client: str | None
     until: float
 
 
@@ -108,17 +109,18 @@ class Previews:
     def __init__(self) -> None:
         self._keys: dict[str, _Key] = {}
 
-    def open(self, root: Path, file: Path, device: str | None) -> str:
+    def open(self, root: Path, file: Path, device: str | None, client: str | None) -> str:
         """Return the address of a page.
 
         :param root: the folder the page may load its other files from.
         :param file: the page.
         :param device: the paired phone that asks, if one does.
+        :param client: the network address it asks from.
         """
         if file.suffix.lower() not in PAGES:
             raise WorkspaceError(f"{file.name} is not a web page")
         key = secrets.token_urlsafe(32)
-        self._keys[key] = _Key(root, device, time.time() + KEY_SECONDS)
+        self._keys[key] = _Key(root, device, client, time.time() + KEY_SECONDS)
         for old in list(self._keys)[:-KEYS]:
             del self._keys[old]
         return f"{PAGE}{key}/{quote(file.relative_to(root).as_posix())}"
@@ -129,14 +131,18 @@ class Previews:
             raise LookupError("This preview is over. Open it again.")
         return found
 
-    def device(self, path: str) -> str | None:
-        """Return the paired phone that opened the preview an address belongs to, if any."""
+    def device(self, path: str, client: str | None) -> str | None:
+        """Return the paired phone that opened the preview an address belongs to, if any.
+
+        :param client: who asks now. The page itself knows its key, and can tell it to others.
+        """
         if not path.startswith(PAGE):
             return None
         try:
-            return self._find(path[len(PAGE):].partition("/")[0]).device
+            found = self._find(path[len(PAGE):].partition("/")[0])
         except LookupError:
             return None
+        return found.device if found.client == client else None
 
     def answer(self, key: str, name: str, asked: Mapping[str, str]) -> Response:
         """Return a page, or a file that a page is made of."""

@@ -72,6 +72,7 @@ export function Follow({ children, header, footer, reset }: {
 /** Say that a result was looked at, once the page really shows it. */
 export function useSeen(id: string, visible: boolean) {
   const state = useWork((s) => s.sessions.find((x) => x.id === id)?.state);
+  const link = useWork((s) => s.link);  // It is not heard while the connection is away.
   const unread = visible && (state === "done" || state === "failed");
   useEffect(() => {
     if (!unread) return;
@@ -79,5 +80,5 @@ export function useSeen(id: string, visible: boolean) {
     seen();
     document.addEventListener("visibilitychange", seen);
     return () => document.removeEventListener("visibilitychange", seen);
-  }, [id, unread]);
+  }, [id, unread, link]);
 }

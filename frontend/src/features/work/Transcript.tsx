@@ -5,7 +5,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import { act, addTo, copyChat, nameFlow, newChat, open, setDraft, showSession, workflowOf, type Draft } from "./actions";
+import { act, addDraft, addTo, copyChat, nameFlow, newChat, open, setDraft, showSession, workflowOf, type Draft } from "./actions";
 import { readAloud, useAloud } from "./aloud";
 import { api } from "./api";
 import { Answered } from "./Asks";
@@ -48,7 +48,7 @@ function GoBack({ item, session, space, previous, opened, onClose }: {
   };
   const here = async (draft: Draft) => {
     if (!(await act(api.cutChat(session, item.id, files)))) return;
-    setDraft(session, draft);
+    addDraft(session, draft);
     if (files) filesChanged();
   };
   const apart = async (draft: Draft) => {
@@ -245,11 +245,11 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
   const begin = at < 0 ? Math.max(0, all.length - PAGE) : at;
   const shown = all.slice(begin);
   const top = useRef<HTMLButtonElement>(null);
-  const kept = useRef<number | null>(null);
+  const kept = useRef<{ area: Element; left: number } | null>(null);
   const back = () => {
     if (!begin) return more(session);
     const area = scrollerOf(top.current!);
-    kept.current = area.scrollHeight - area.scrollTop;
+    kept.current = { area, left: area.scrollHeight - area.scrollTop };
     setFirst(all[Math.max(0, begin - PAGE)].id);
   };
   const latest = useRef(back);
@@ -257,9 +257,9 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
   const rest = begin > 0 || earlier > 0;
   useLayoutEffect(() => {
     // What was on screen stays there when older messages come above it.
-    if (kept.current === null || !top.current) return;
-    const area = scrollerOf(top.current);
-    area.scrollTop = area.scrollHeight - kept.current;
+    if (!kept.current) return;
+    const { area, left } = kept.current;
+    area.scrollTop = area.scrollHeight - left;
     kept.current = null;
   }, [begin, all]);
   useEffect(() => {

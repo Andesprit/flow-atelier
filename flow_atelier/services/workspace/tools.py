@@ -12,6 +12,7 @@ import os
 import re
 import shlex
 import shutil
+import sys
 import tomllib
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -109,7 +110,9 @@ def parsed(text: str) -> dict[str, dict[str, Any]]:
             found = {_of_command(given) if given.strip() else _named_after(found["url"]): found}
     else:
         try:
-            words = shlex.split(text)
+            # A path on Windows has backslashes, which would be taken as escapes.
+            words = [word.strip('"') for word in shlex.split(text, posix=False)] \
+                if sys.platform == "win32" else shlex.split(text)
         except ValueError as exc:
             raise WorkspaceError(f"This command cannot be read: {exc}") from exc
         env = {}

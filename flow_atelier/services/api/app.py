@@ -37,7 +37,7 @@ from flow_atelier.services.api.base import (
     origin_permitted,
     require_token,
 )
-from flow_atelier.services.api.phone import DEVICE, Phone
+from flow_atelier.services.api.phone import DEVICE, Phone, from_elsewhere
 from flow_atelier.services.api.run_inputs import RunInputs
 from flow_atelier.services.api.server_runs import ServerRuns
 from flow_atelier.services.api.sites import Sites
@@ -210,7 +210,7 @@ class OriginGuardMiddleware:
             return
         headers = Headers(scope=scope)
         # A page in a sandbox has no origin. The key in its address is what lets it in.
-        if scope["path"].startswith(PAGE) or origin_permitted(
+        if scope["path"].startswith(PAGE) or not from_elsewhere(headers) and origin_permitted(
                 headers.get("origin"), headers.get("host", ""), self.cors_origins):
             await self.app(scope, receive, send)
             return
@@ -300,6 +300,7 @@ class FastApiServer(ApiServerBase):
         # Over the air, unlike on this computer, a smaller answer is a faster one.
         phone.app = Zipped(app, minimum_size=1000, compresslevel=5)
         phone.previewed = app.state.workspace.previews.device
+        phone.forgotten = WebPush(atelier.settings.global_atelier_dir).forget
         app.state.sites = Sites(phone)
         app.state.at_login = AtLogin(atelier.settings.global_atelier_dir, Path.cwd())
 

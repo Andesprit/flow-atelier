@@ -12,6 +12,12 @@ import type { SessionState } from "./types";
 
 export { isMac, keys };
 
+/** Whether the person is writing somewhere, so that nothing may take the keys from them. */
+export function isWriting(): boolean {
+  const at = document.activeElement;
+  return !!(at as HTMLTextAreaElement | null)?.value || !!at?.closest(".xterm, [contenteditable=true]");
+}
+
 /** True on a phone or tablet, where a finger does the work and the keyboard covers half of the screen. */
 export const isTouch = () => window.matchMedia("(pointer: coarse)").matches;
 

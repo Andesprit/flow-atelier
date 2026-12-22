@@ -155,7 +155,7 @@ export const api = {
   issues: (space: string) => get<Issue[]>("/work/issues", { space }),
   /** Get the branch of a pull request in a worktree of its own. */
   checkOut: (space: string, number: number) =>
-    send<{ path: string; branch: string }>("POST", "/work/pull-request/open", { space, number }),
+    send<{ path: string; branch: string; stranger: boolean; runs: string[] }>("POST", "/work/pull-request/open", { space, number }),
   pullRequest: (space: string, repo: string) =>
     get<{ pullRequest: PullRequest | null }>("/work/pull-request", { space, repo }),
   mergePullRequest: (space: string, repo: string, method: "squash" | "merge" | "rebase", head: string, wait: boolean) =>

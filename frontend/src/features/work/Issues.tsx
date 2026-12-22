@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { create } from "zustand";
 import { CircleDot, GitPullRequest } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { act, newChat, open, setDraft } from "./actions";
+import { act, newChat, open, openFile, setDraft } from "./actions";
 import { api, reason } from "./api";
 import { loadSpaces, placeOf, useData } from "./data";
 import type { Issue } from "./types";
@@ -37,6 +38,8 @@ function Issues({ space, onClose }: { space: string; onClose: () => void }) {
   const [failed, setFailed] = useState("");
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(0);
+  // A stranger's pull request that could run something as soon as an agent starts there.
+  const [doubt, setDoubt] = useState<{ number: number; path: string; runs: string[] }>();
   useEffect(() => { api.issues(space).then(setFound, (error) => setFailed(reason(error))); }, [space]);
 
   const start = async (folder: string, text: string) => {
@@ -52,9 +55,36 @@ function Issues({ space, onClose }: { space: string; onClose: () => void }) {
     const tree = await act(api.checkOut(space, one.number));
     if (!tree) return setBusy(0);
     await loadSpaces();
+    if (tree.runs.length) {
+      setBusy(0);
+      return setDoubt({ number: one.number, ...tree });
+    }
+    if (tree.stranger) toast("It comes from somebody else's copy, so the commands that get a worktree ready did not run. You can start them with Run a command.", { duration: 10_000 });
     await start(tree.path, "");
   };
   const wanted = query.trim().toLowerCase().replace(/^#/, "");
+  if (doubt) {
+    const look = (path: string) => { onClose(); openFile(doubt.path, path); };
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>Look at this first</DialogTitle>
+          <DialogDescription>
+            Pull request #{doubt.number} comes from somebody else, and it changes files that an agent can run without asking as soon as it starts. Read them before you start a flow with them.
+          </DialogDescription>
+        </DialogHeader>
+        <ul className="max-h-[40vh] overflow-y-auto text-body">
+          {doubt.runs.map((path) => (
+            <li key={path}><button type="button" onClick={() => look(path)} className="min-h-9 break-all text-left text-primary hover:underline pointer-coarse:min-h-11">{path}</button></li>
+          ))}
+        </ul>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onClose}>Not now</Button>
+          <Button type="button" variant="outline" disabled={!!busy} onClick={() => { setBusy(doubt.number); void start(doubt.path, ""); }}>Start a flow anyway</Button>
+        </DialogFooter>
+      </>
+    );
+  }
   const shown = found?.filter((one) => `${one.number} ${one.title}`.toLowerCase().includes(wanted));
   return (
     <>

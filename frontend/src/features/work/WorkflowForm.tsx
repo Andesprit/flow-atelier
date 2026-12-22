@@ -6,6 +6,7 @@ import { api, reason } from "./api";
 import { useData } from "./data";
 import { doneBy } from "./RunThread";
 import type { WorkflowInfo } from "./types";
+import { isTouch } from "./ui";
 
 const useInfo = (space: string, name: string) => useData((s) => s.workflows[space])?.find((w) => w.name === name);
 
@@ -54,7 +55,7 @@ export function Fields({ info, draft, chat, all, onSubmit }: {
           <textarea id={`${id}-${input.name}`} rows={1} value={draft.inputs?.[input.name] ?? ""} placeholder={input.default || input.about} title={input.about}
             onChange={(e) => setDraft(chat, { inputs: { ...draft.inputs, [input.name]: e.target.value } })}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); onSubmit(); }
+              if (e.key === "Enter" && !e.shiftKey && !isTouch() && !e.nativeEvent.isComposing) { e.preventDefault(); onSubmit(); }
             }}
             className="field-sizing-content max-h-40 min-h-7 min-w-0 flex-1 resize-none rounded-sm bg-transparent px-1.5 py-1 text-sm outline-none focus:bg-muted pointer-coarse:min-h-10" />
         </div>

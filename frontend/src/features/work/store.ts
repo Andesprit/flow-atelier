@@ -226,6 +226,7 @@ export function watch(id: string): () => void {
       return;
     }
     watched.delete(id);
+    asked.delete(id);
     tell("unwatch", id);
     useWork.setState((state) => {
       const { [id]: _, ...chats } = state.chats;

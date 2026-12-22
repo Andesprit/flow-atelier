@@ -254,6 +254,8 @@ class AgentSession(_ProbeClient):
         self.note: str | None = None
         self.connecting = False
         self.closed = False
+        # Its turn was stopped for a message that begins the next one in a moment.
+        self.between = False
         self.replays = False  # It began elsewhere, and its agent tells here what was said.
         self._stopping = False
         self.sign_ins: list[Any] = []  # The ways to sign in that the agent offers.
@@ -286,6 +288,11 @@ class AgentSession(_ProbeClient):
     def workflow(self) -> str | None:
         """The workflow that answers here, or ``None`` when an agent does."""
         return self.harness.removeprefix(WORKFLOW) if self.harness.startswith(WORKFLOW) else None
+
+    @property
+    def used(self) -> bool:
+        """Whether it holds anything worth keeping."""
+        return bool(self.items or self.title or self.minds)
 
     @property
     def runs(self) -> list[str]:
@@ -613,6 +620,9 @@ class AgentSession(_ProbeClient):
             self.options = [{**o, "current": value} if o["id"] == option else o
                             for o in self.options]
             self._refresh()
+        if self._signing is not None and not self._signing.done():
+            self.picked[option] = value  # Nobody can say more before the person is signed in.
+            return
         await self.connect()
         known = next((o for o in self.options if o["id"] == option), None)
         if known is None or value not in {c["value"] for c in known["choices"]}:
@@ -706,8 +716,8 @@ class AgentSession(_ProbeClient):
         self.updated_at = time.time()
         if not self.title:
             self.title = _title(message["text"], self.workflow)
-        about = {"about": message["about"]} if message.get("about") else {}
-        user = self._add("user", id=message["id"], text=message["text"], **about,
+        more = {name: message[name] for name in ("about", "by") if message.get(name)}
+        user = self._add("user", id=message["id"], text=message["text"], **more,
                          files=message.get("files", []), to=self.harness,
                          attached=message.get("attached", []),
                          inputs=message.get("inputs") or {},
@@ -837,10 +847,13 @@ class AgentSession(_ProbeClient):
         self.unseen = end["reason"] != "cancelled" and not (self.owes or self.trial)
         # After a stop or an error the person decides whether the rest still applies. A stop
         # may also come when the agent is done and only its changes are being listed.
-        self.paused = bool(self.queue) and (
-            self._stopping or self.closed or end["reason"] in ("failed", "cancelled")
+        self.paused = bool(self.queue) and not self.between and (
+            self.paused or self._stopping or self.closed
+            or end["reason"] in ("failed", "cancelled")
         )
-        if self.queue and not self.paused:
+        if self.between:
+            self._refresh()
+        elif self.queue and not self.paused:
             self._begin(self.queue.pop(0))
         else:
             self._refresh()
@@ -1000,6 +1013,8 @@ class AgentSession(_ProbeClient):
 
     async def stop(self) -> None:
         """Stop the current turn. Waiting messages stay in the queue."""
+        if self._signing is not None:  # The turn may be waiting for it.
+            self._signing.cancel()
         turn = self.turn
         if turn is None:
             return
@@ -1025,15 +1040,13 @@ class AgentSession(_ProbeClient):
         """Stop the current turn and send this waiting message next."""
         message = self._waiting(message_id)
         self.queue.remove(message)
-        waiting, self.queue = self.queue, []
-        await self.stop()
-        self.queue = [*waiting, *self.queue]
-        self.paused = False
-        if self.turn is None:
-            self._begin(message)
-        else:
-            self.queue.insert(0, message)
-            self._refresh()
+        self.queue.insert(0, message)
+        self.between = True
+        try:
+            await self.stop()
+        finally:
+            self.between = False
+        self.resume_queue()
 
     def resume_queue(self) -> None:
         """Send the messages that were held back after a stop, an error or a restart."""
@@ -1145,12 +1158,15 @@ class AgentSession(_ProbeClient):
             "id": uuid4().hex, "space": self.space, "harness": self.harness, "level": self.level,
             "title": _title(f"{self.title or 'New flow'} (copy)"), "named": True,
             "picked": dict(self.picked), "items": copy.deepcopy(self.items[:end]),
+            "tree": self.tree,
         }
 
     async def switch(self, harness: str, executor: AcpHarnessExecutor | None) -> None:
         """Continue the conversation with another agent, or with a workflow."""
         if self.turn is not None:
             raise WorkspaceError("Stop the agent before changing it")
+        if self._signing is not None:
+            self._signing.cancel()
         async with self._lock:
             await self._disconnect()
         if self.agent_session:
@@ -1168,8 +1184,6 @@ class AgentSession(_ProbeClient):
     async def halt(self) -> None:
         """Stop the turn and the agent's process. The next message starts it again."""
         await self.stop()
-        if self._signing is not None:
-            self._signing.cancel()
         async with self._lock:
             await self._disconnect()
 
@@ -1320,7 +1334,7 @@ class AgentSession(_ProbeClient):
                 fields["within"] = within
         if name := _flow_tool(update):
             fields |= {"title": _FLOW_TOOL_TITLES.get(name, name), "tool": "flow", "name": name}
-        elif item and item["tool"] == "flow":
+        elif item and item["tool"] == "flow" and not _tool_name(update):
             fields.pop("title", None)
             fields.pop("tool", None)
         # Codex and Claude send a command's output beside the call, as it is printed.
@@ -1516,12 +1530,20 @@ def _within(update: Any) -> str | None:
     return f"tool-{parent}" if isinstance(parent, str) else None
 
 
+def _tool_name(update: Any) -> str | None:
+    """Return the name Claude gives a tool, which nothing the agent writes can change."""
+    meta = (update.field_meta or {}).get("claudeCode")
+    name = meta.get("toolName") if isinstance(meta, dict) else None
+    return name if isinstance(name, str) else None
+
+
 def _flow_tool(update: Any) -> str | None:
     """Return the name of the flow tool a call uses, or ``None`` for any other call."""
-    meta, raw = (update.field_meta or {}).get("claudeCode"), update.raw_input
-    name = meta.get("toolName") if isinstance(meta, dict) else None
-    if isinstance(name, str) and name.startswith(f"mcp__{FLOW_TOOLS}__"):
-        return name.removeprefix(f"mcp__{FLOW_TOOLS}__")
+    raw = update.raw_input
+    if name := _tool_name(update):
+        # What the tool was given says nothing: the agent wrote that.
+        found = name.removeprefix(f"mcp__{FLOW_TOOLS}__")
+        return found if found != name else None
     if isinstance(raw, dict) and raw.get("server") == FLOW_TOOLS:  # Codex.
         return str(raw.get("tool"))
     return None

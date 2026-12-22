@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { act, addTo, chatFor, newChat, openNamed, showSession } from "./actions";
 import { api } from "./api";
 import { useWork } from "./store";
-import { IconButton } from "./ui";
+import { IconButton, isTouch } from "./ui";
 
 /** Something a person pointed at in a page. The page itself tells this. */
 export interface Pointed {
@@ -84,7 +84,7 @@ export function PointedAt({ what, site, space, onDone, onClose }: {
         onChange={(e) => setSaid(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Escape") onClose();
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && said.trim()) { e.preventDefault(); void give(true); }
+          if (e.key === "Enter" && !e.shiftKey && !isTouch() && !e.nativeEvent.isComposing && said.trim()) { e.preventDefault(); void give(true); }
         }}
         className="block w-full resize-none rounded-sm border border-border-strong bg-background px-2.5 py-1.5 text-sm outline-none focus-visible:border-primary pointer-coarse:text-base" />
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">

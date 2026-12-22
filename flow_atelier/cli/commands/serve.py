@@ -6,6 +6,7 @@ import http.client
 import json
 import logging
 import os
+import re
 import sys
 import time
 import webbrowser
@@ -68,13 +69,23 @@ class _IdleClock:
         return 0.0 if self.open else time.monotonic() - self.last
 
 
-def _listed_by_running(host: str, port: int, token: str) -> bool:
+class _WithoutTokens(logging.Filter):
+    """Takes the access token out of the addresses that uvicorn logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                re.sub(r"([?&]token=)[^&\s]+", r"\1***", arg) if isinstance(arg, str) else arg
+                for arg in record.args)
+        return True
+
+
+def _listed_by_running(host: str, port: int) -> bool:
     """Whether another Atelier server has the port; it then lists this folder too."""
     connection = http.client.HTTPConnection(host, port, timeout=10)
     try:
         connection.request("POST", "/work/spaces", json.dumps({"path": str(Path.cwd())}), {
             "Content-Type": "application/json",
-            **({"Authorization": f"Bearer {token}"} if token else {}),
         })
         with connection.getresponse() as response:
             return response.status == 200 and "path" in json.loads(response.read(10_000))
@@ -166,7 +177,8 @@ def serve_cmd(
         begin(at_login, host, port)
 
     settings = AtelierSettings()
-    if port and taken(host, port) and _listed_by_running(host, port, settings.api_token):
+    # With a token nobody is asked: any program can have the port, and would learn it.
+    if port and not settings.api_token and taken(host, port) and _listed_by_running(host, port):
         console.print(f"Atelier already runs at [bold]http://{host}:{port}[/bold]. "
                       "This folder is in its list now.")
         if open_browser:
@@ -337,7 +349,7 @@ def serve_cmd(
 
         api_app.router.lifespan_context = _lifespan
 
-    clock = api_app.state.phone.app = _IdleClock(api_app)
+    clock = api_app.state.phone.app.app = _IdleClock(api_app)
     config = uvicorn.Config(
         clock,
         host=host,
@@ -346,6 +358,8 @@ def serve_cmd(
         lifespan="on",
         timeout_graceful_shutdown=1 if exit_with_stdin else None,
     )
+    for name in ("uvicorn.access", "uvicorn.error"):
+        logging.getLogger(name).addFilter(_WithoutTokens())
     server = uvicorn.Server(config)
     # A request that waits for something ends early, or it would hold up the stop.
     api_app.state.stopping = lambda: server.should_exit

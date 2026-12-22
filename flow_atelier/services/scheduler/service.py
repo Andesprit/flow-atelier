@@ -99,6 +99,15 @@ def _log_path(store_dir: Path, service: str = "scheduler") -> Path:
     return store_dir.resolve() / f"{service}.log"
 
 
+def _make_log(store_dir: Path, service: str) -> Path:
+    """Return the output file, made so that only this user can read it."""
+    log = _log_path(store_dir, service)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    os.close(os.open(log, os.O_CREAT | os.O_WRONLY, 0o600))
+    log.chmod(0o600)  # One that an earlier version made.
+    return log
+
+
 class Launchd:
     """A launchd agent in ``~/Library/LaunchAgents`` that starts at login."""
 
@@ -122,8 +131,7 @@ class Launchd:
     def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path,
                 start: bool = True) -> None:
         """Write the agent, then load it so it starts now, unless told not to, and at login."""
-        log = _log_path(store_dir, self.kind)
-        log.parent.mkdir(parents=True, exist_ok=True)
+        log = _make_log(store_dir, self.kind)
         self.definition.parent.mkdir(parents=True, exist_ok=True)
         self.definition.write_bytes(plistlib.dumps({
             "Label": self.label,
@@ -320,7 +328,7 @@ class TaskScheduler:
     def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path,
                 start: bool = True) -> None:
         """Register the task, replacing an earlier one, and start it now, unless told not to."""
-        _log_path(store_dir, self.kind).parent.mkdir(parents=True, exist_ok=True)
+        _make_log(store_dir, self.kind)
         if start:
             self._stop()
         with tempfile.TemporaryDirectory() as tmp:

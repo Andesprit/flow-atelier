@@ -17,6 +17,7 @@ from uuid import uuid4
 from flow_atelier.services.executor.login_files import replace_private
 from flow_atelier.services.workspace.agents import AgentSession
 from flow_atelier.services.workspace.git import WorkspaceError
+from flow_atelier.services.workspace.requests import WAKES, wakes
 from flow_atelier.services.workspace.shown import MEDIA, PAGES, file_name
 
 if TYPE_CHECKING:
@@ -39,7 +40,7 @@ class Person:
     def __init__(self, hub: Workspace) -> None:
         self.hub = hub
         self.secrets = hub.folder / "secrets"
-        self._asking: dict[tuple[str, str], asyncio.Task[str]] = {}
+        self._asking: dict[tuple[str, str, str], asyncio.Task[str]] = {}
 
     async def show(self, caller: AgentSession, path: str = "", html: str = "",
                    title: str = "") -> str:
@@ -76,7 +77,11 @@ class Person:
             raise WorkspaceError("Name the secret with letters, digits, - and _, such as API_KEY")
         if caller.turn is None:
             raise WorkspaceError("Ask while you work on a message")
-        which = (caller.id, name)
+        # What was asked in an earlier turn was settled when that one ended.
+        turn = next(item["id"] for item in reversed(caller.items) if item["kind"] == "user")
+        for old in [k for k in self._asking if k[0] == caller.id and k[1] != turn]:
+            del self._asking[old]
+        which = (caller.id, turn, name)
         asking = self._asking.get(which)
         if asking is None:
             asking = self._asking[which] = asyncio.create_task(self._ask(caller, name, why))
@@ -127,6 +132,9 @@ class Person:
         mine = [p for p in self.hub.later.plans if p["chat"] == caller.id and p.get("by")]
         if len(mine) >= PLANNED:
             raise WorkspaceError(f"You have {PLANNED} messages planned already")
+        if wakes(caller) >= WAKES:
+            raise WorkspaceError(f"You went on {WAKES} times without a word from the person. Say "
+                                 "where things are and end your turn; they decide what is next.")
         at = time.time() + minutes * 60
         now = time.strftime("%H:%M")
         text = f"(The agent planned this at {now}, as a note to itself.)\n\n{message.strip()}"

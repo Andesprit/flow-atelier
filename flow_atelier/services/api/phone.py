@@ -78,11 +78,25 @@ def serve_beside(app: ASGIApp, door: socket.socket) -> tuple[uvicorn.Server, asy
     return server, asyncio.create_task(server.serve(sockets=[door]))
 
 
+def from_elsewhere(headers: Headers) -> bool:
+    """Return whether another site's page asks, in a way that names no origin.
+
+    Such a page can load any address as a picture or in a frame. It cannot read
+    the answer, but the server would do the work. A person who follows a link
+    from another site opens a page of their own, which is fine.
+    """
+    return (
+        not headers.get("origin")
+        and headers.get("sec-fetch-site") in ("cross-site", "same-site")
+        and headers.get("sec-fetch-dest") != "document"
+    )
+
+
 def own_page(headers: Headers) -> bool:
     """Whether a request comes from a page of this server, or from no page."""
     origin = headers.get("origin")
-    return not origin or urlsplit(origin).netloc in (
-        headers.get("host"), headers.get("x-forwarded-host"))
+    return not from_elsewhere(headers) and (not origin or urlsplit(origin).netloc in (
+        headers.get("host"), headers.get("x-forwarded-host")))
 
 
 class Phone:
@@ -96,7 +110,9 @@ class Phone:
         self.app: ASGIApp | None = None
         # Says which device opened the preview that an address belongs to. A page in a
         # sandbox sends no cookies.
-        self.previewed: Callable[[str], str | None] = lambda path: None
+        self.previewed: Callable[[str, str | None], str | None] = lambda path, client: None
+        # Told which device was unpaired.
+        self.forgotten: Callable[[str], None] = lambda id: None
         self.on = False
         self.port: int | None = None
         self.devices: dict[str, dict[str, Any]] = {}
@@ -212,6 +228,7 @@ class Phone:
         """Unpair a device and end what it has open."""
         if self.devices.pop(id, None):
             self._save()
+            self.forgotten(id)
         self._drop(id)
 
     def _drop(self, id: str) -> None:
@@ -250,7 +267,9 @@ class Phone:
         """Let a paired device through to the server, and show anyone else the pairing page."""
         assert self.app is not None
         headers = Headers(scope=scope)
-        if scope["type"] == "http" and (opener := self.previewed(scope["path"])) in self.devices:
+        client = (scope.get("client") or [None])[0]
+        if scope["type"] == "http" and (
+                opener := self.previewed(scope["path"], client)) in self.devices:
             scope[DEVICE] = opener
             return await self.app(scope, receive, send)
         if not own_page(headers):

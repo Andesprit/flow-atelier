@@ -89,6 +89,17 @@ def to_fix(request: dict[str, Any]) -> str | None:
     )
 
 
+def wakes(chat: AgentSession) -> int:
+    """Count the turns that began by themselves since the person last wrote."""
+    count = 0
+    for item in reversed(chat.items):
+        if item["kind"] == "user":
+            if not item.get("flows") and not item.get("by"):
+                break
+            count += bool(item.get("by") or any(one.get("url") for one in item["flows"]))
+    return count
+
+
 class Requests:
     """The pull requests of the open folders.
 
@@ -134,17 +145,18 @@ class Requests:
             raise both[1]
         return sorted(found, key=lambda one: one["at"], reverse=True)
 
-    async def branch(self, root: Path, number: int) -> str:
-        """Return the name of the branch a pull request comes from.
+    async def branch(self, root: Path, number: int) -> tuple[str, bool]:
+        """Return the branch a pull request comes from, and whether somebody else's copy has it.
 
-        One in somebody else's copy gets their name before it, as it may be called like one here.
+        Such a branch gets their name before it, as it may be called like one here.
         """
         text = await git.run(root, "pr", "view", str(number), "--json",
                              "headRefName,isCrossRepository,headRepositoryOwner", program="gh")
         found = json.loads(text)
         owner = (found.get("headRepositoryOwner") or {}).get("login")
         name = str(found["headRefName"])
-        return f"{owner}/{name}" if found["isCrossRepository"] and owner else name
+        theirs = bool(found["isCrossRepository"])
+        return f"{owner}/{name}" if theirs and owner else name, theirs
 
     async def view(self, root: Path) -> dict[str, Any] | None:
         """Describe the pull request of a folder's branch, or return ``None``."""
@@ -240,7 +252,7 @@ class Requests:
                 continue
             orders.append(self._said(who, one, request))
         if orders:
-            if self._wakes(chat) >= WAKES:
+            if wakes(chat) >= WAKES:
                 chat.minds = None
                 return self._note(chat, f"{name} has news again, after {WAKES} rounds without a "
                                         "word from you. The agent stopped looking after it.")
@@ -267,17 +279,6 @@ class Requests:
             f"\n\nRead the comments on single lines with `gh api "
             f"repos/{{owner}}/{{repo}}/pulls/{number}/comments`. Do what they ask for, or say "
             "why not. Push what you change.")
-
-    @staticmethod
-    def _wakes(chat: AgentSession) -> int:
-        """Count the turns that began by themselves since the person last wrote."""
-        count = 0
-        for item in reversed(chat.items):
-            if item["kind"] == "user":
-                if not item.get("flows"):
-                    break
-                count += any(source.get("url") for source in item["flows"])
-        return count
 
     def _note(self, chat: AgentSession, text: str) -> None:
         chat._add("notice", text=text, tone="info")

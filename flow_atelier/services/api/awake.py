@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 import os
 import shutil
 import sys
 from collections.abc import Callable
+
+logger = logging.getLogger(__name__)
 
 LOOK_SECONDS = 15
 
@@ -20,16 +24,27 @@ async def stay_awake(how: Callable[[], str | None]) -> None:
 
     :param how: ``-i`` keeps the computer awake, ``-s`` only on mains power, ``None`` lets it sleep.
     """
-    have, holder = None, None
+    have: str | None = None
+    holder: asyncio.subprocess.Process | None = None
+
+    def let_go() -> None:
+        if holder:
+            with contextlib.suppress(ProcessLookupError):  # Somebody else ended it.
+                holder.terminate()
+
     try:
         while True:
+            if holder and holder.returncode is not None:
+                have = holder = None
             if have != (want := how()):
-                now = await asyncio.create_subprocess_exec(
-                    "caffeinate", want, "-w", str(os.getpid())) if want else None
-                if holder:
-                    holder.terminate()
-                have, holder = want, now
+                try:
+                    now = await asyncio.create_subprocess_exec(
+                        "caffeinate", want, "-w", str(os.getpid())) if want else None
+                except OSError as exc:
+                    logger.warning("could not keep this computer awake: %s", exc)
+                else:
+                    let_go()
+                    have, holder = want, now
             await asyncio.sleep(LOOK_SECONDS)
     finally:
-        if holder:
-            holder.terminate()
+        let_go()

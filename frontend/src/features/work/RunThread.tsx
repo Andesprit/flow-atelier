@@ -13,7 +13,7 @@ import type { InputRequest } from "./runs";
 import { blocks, Fold, Output, plural, StepBody, Steps } from "./Steps";
 import { RUN, useWork, watch, type Transcript } from "./store";
 import type { Item, RequestItem, RunDetail, RunEndItem, RunItem, RunStatus, StepItem } from "./types";
-import { Clock, IconButton, isTouch, took } from "./ui";
+import { Clock, IconButton, isTouch, isWriting, took } from "./ui";
 
 const STATES: Record<StepItem["state"], { label: string; icon: typeof Circle; tone: string }> = {
   pending: { label: "Not started", icon: Circle, tone: "text-muted-foreground/40" },
@@ -229,28 +229,34 @@ export function Requests({ flow, focused }: { flow: string; focused: boolean }) 
   );
 }
 
+/** Answers that are not sent yet, by question, for when its pane is closed or drawn again. */
+const given = new Map<string, Record<string, string>>();
+
 function Request({ request, focused }: { request: InputRequest; focused: boolean }) {
   const card = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const { approval, kind, fields } = request;
   const yesNo = approval && fields.length > 0;
   useEffect(() => {
-    if (!focused) return;
+    if (!focused || isWriting()) return;
     ((isTouch() ? null : card.current?.querySelector<HTMLElement>("textarea, input")) ?? card.current)?.focus({ preventScroll: true });
   }, [focused]);
   const send = async (body: Parameters<typeof api.answerRun>[2]) => {
     setBusy(true);
     // The card goes when the server says the question is answered.
-    if (!(await act(api.answerRun(request.flowId, request.requestId, body).then(() => true)))) setBusy(false);
+    if (await act(api.answerRun(request.flowId, request.requestId, body).then(() => true))) given.delete(request.requestId);
+    else setBusy(false);
   };
   const decide = (answer: "yes" | "no") => void send({ answers: { [fields[0].name]: answer } });
+  const read = (form: HTMLFormElement) => Object.fromEntries(new FormData(form)) as Record<string, string>;
+  const was = given.get(request.requestId);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
+    const values = read(event.currentTarget);
     void send(kind === "question" ? { answer: values.answer } : { answers: values });
   };
   return (
-    <form ref={card} tabIndex={-1} onSubmit={submit} aria-label={`${request.task} needs you`}
+    <form ref={card} tabIndex={-1} onSubmit={submit} aria-label={`${request.task} needs you`} onChange={(e) => given.set(request.requestId, read(e.currentTarget))}
       onKeyDown={(e) => {
         const answer = ({ 1: "yes", 2: "no" } as const)[e.key as "1" | "2"];
         if (yesNo && answer && !busy && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); decide(answer); }
@@ -269,16 +275,16 @@ function Request({ request, focused }: { request: InputRequest; focused: boolean
       ) : (
         <>
           {kind === "question" ? (
-            <textarea name="answer" required rows={3} aria-label="Answer" placeholder="Your answer"
+            <textarea name="answer" defaultValue={was?.answer} required rows={3} aria-label="Answer" placeholder="Your answer"
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
+                if (e.key === "Enter" && !e.shiftKey && !isTouch() && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
               }}
               className="resize-y rounded-sm border border-border-strong bg-background p-2 text-sm outline-none focus:border-primary" />
           ) : fields.map((field) => (
             <label key={field.name} className="grid gap-1 text-body">
               {field.name}
               {field.description && <span className="text-label text-muted-foreground">{field.description}</span>}
-              <Input name={field.name} />
+              <Input name={field.name} defaultValue={was?.[field.name]} />
             </label>
           ))}
           <div><Button type="submit" size="sm" disabled={busy}>{busy ? "Sending…" : "Send"}</Button></div>

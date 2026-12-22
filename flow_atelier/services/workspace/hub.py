@@ -208,11 +208,12 @@ class Workspace:
 
     async def _keep(self) -> None:
         """Every few seconds, save changed chats, send planned messages and stop idle agents."""
-        tidy = 0.0
+        tidy, sending = 0.0, None
         while True:
             await asyncio.sleep(SAVE_SECONDS)
             self.save()
-            await self.later.due()
+            if sending is None or sending.done():  # Making a worktree can take minutes.
+                sending = self._spawn(self.later.due())
             for session in self.agents.values():
                 if session.snoozed and session.snoozed <= time.time():
                     self.wake(session)
@@ -225,7 +226,7 @@ class Workspace:
                 if time.monotonic() - session.last_used < REST_SECONDS:
                     continue
                 with suppress(Exception):
-                    if session.items or session.title or session.id in watched:
+                    if session.used or session.id in watched:
                         await session.rest()
                     else:  # Opened and never used.
                         await self.delete_chat(session.id)
@@ -235,7 +236,7 @@ class Workspace:
         self.offers.save()
         dirty, self._dirty = self._dirty, set()
         for session in (self.agents[id] for id in dirty if id in self.agents):
-            if not session.items and not session.title:
+            if not session.used:
                 continue
             try:
                 replace_private(self.folder / f"{session.id}.json",
@@ -496,6 +497,8 @@ class Workspace:
         """Move a chat and its subflows into the archive, or back to the list."""
         for one in (session, *self.subflows.under(session)):
             one.archived = archived
+            if archived:
+                self.later.forget(one.id, own=True)
             one._refresh()
         if archived and self.spaces.settings["tidy_worktrees"]:
             self._spawn(self._tidy_worktrees({
@@ -560,11 +563,16 @@ class Workspace:
         self.person.forget(session_id)
         for id in session.attached - self.attached_ids():
             shutil.rmtree(self.attached / id, ignore_errors=True)
-        root = Path(session.space)
+        root = self._repository(session)
         if (root / ".git").exists():
             with suppress(WorkspaceError):
                 await git.drop_snapshots(root, session.refs)
         self._gone(session_id)
+
+    @staticmethod
+    def _repository(session: AgentSession) -> Path:
+        """Return a folder of the repository that has a chat's snapshots."""
+        return Path(session.tree["project"] if session.tree else session.space)
 
     async def cut_chat(self, session_id: str, message_id: str, files: bool) -> dict[str, Any]:
         """Take a message and all after it out of a chat, and return it to write again."""
@@ -591,7 +599,7 @@ class Workspace:
             for item in session.items for name in ("snapshot", "before", "after") if item.get(name)
         }
         if kept:
-            await git.keep_snapshots(Path(session.space), kept)
+            await git.keep_snapshots(self._repository(session), kept)
         self.agents[session.id] = session
         self._changed(session)
         return session
@@ -726,28 +734,38 @@ class Workspace:
         """
         root = await self.spaces.repo(space)
         main = Path((await git.worktrees(root))[0]["path"])
+        folder = self.spaces.worktree_dir / main.name
         if not branch:
             taken = set(await git.branches(root))
             branch = wanted = branch_name(task)
             number = 2
-            while branch in taken:
+            # Another project may have the same name, and so the same place for its worktrees.
+            while branch in taken or git.worktree_path(folder, branch).exists():
                 branch, number = f"{wanted}-{number}", number + 1
-        path = await git.add_worktree(main, self.spaces.worktree_dir / main.name, branch,
+        path = await git.add_worktree(main, folder, branch,
                                       await head(root) if here else base)
         await self._ready(main, path)
         return {"path": str(path), "branch": branch}
 
-    async def open_request(self, space: str, number: int) -> dict[str, str]:
-        """Check out the branch of a pull request in its own folder, or find where it is."""
+    async def open_request(self, space: str, number: int) -> dict[str, Any]:
+        """Check out the branch of a pull request in its own folder, or find where it is.
+
+        From somebody else's copy it may hold anything, so nothing of it runs by itself.
+
+        :returns: the ``path``, the ``branch``, whether it is from a ``stranger``, and the files
+            of it that agents ``run`` when they start.
+        """
         root = await self.spaces.repo(space)
         trees = await git.worktrees(root)
         main = Path(trees[0]["path"])
         path = self.spaces.worktree_dir / main.name / f"pr-{number}"
-        name = await self.requests.branch(root, number)
+        name, stranger = await self.requests.branch(root, number)
         for tree in trees:
             if tree["branch"] == name or Path(tree["path"]) == path.resolve():
                 await self.spaces.view()
-                return {"path": str(Path(tree["path"]).resolve()), "branch": tree["branch"] or name}
+                there = Path(tree["path"]).resolve()
+                return {"path": str(there), "branch": tree["branch"] or name, "stranger": stranger,
+                        "runs": await self._started_by_agents(root, there) if stranger else []}
         if path.exists():
             raise WorkspaceError(f"{path} already exists")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -758,8 +776,20 @@ class Workspace:
         except BaseException:
             await git.run(root, "worktree", "remove", "--force", str(path))
             raise
-        await self._ready(main, path.resolve())
-        return {"path": str(path.resolve()), "branch": name}
+        if not stranger:
+            await self._ready(main, path.resolve())
+        await self.spaces.view()
+        return {"path": str(path.resolve()), "branch": name, "stranger": stranger,
+                "runs": await self._started_by_agents(root, path) if stranger else []}
+
+    @staticmethod
+    async def _started_by_agents(root: Path, path: Path) -> list[str]:
+        """Return the files changed in a worktree that can hold commands an agent runs unasked."""
+        try:
+            text = await git.run(path, "diff", "--name-only", "-z", f"{await head(root)}...HEAD")
+        except WorkspaceError:  # The two have no commit in common.
+            text = await git.run(path, "ls-files", "-z")
+        return [name for name in text.split("\0") if _AGENT_FILES.search(name)]
 
     async def _ready(self, main: Path, path: Path) -> None:
         """Run the commands that get a new worktree ready."""
@@ -767,7 +797,11 @@ class Workspace:
         actions = next((f["actions"] for f in folders if f["path"] == str(main.resolve())), [])
         for action in actions:
             if action.get("setup"):
-                terminal = await self.new_terminal(str(path), action["command"])
+                try:
+                    terminal = await self.new_terminal(str(path), action["command"])
+                except WorkspaceError as exc:  # Windows has no terminals here. The folder is good.
+                    logger.warning("%s did not run in %s: %s", action["name"], path, exc)
+                    continue
                 terminal.name = action["name"]
                 self._changed(terminal)
 
@@ -796,6 +830,9 @@ class Workspace:
 
 
 _BRANCH = re.compile(r"[^a-z0-9]+")
+# Hooks, tool servers and settings that agents read from the folder they work in.
+_AGENT_FILES = re.compile(
+    r"(^|/)(\.(claude|codex|gemini|cursor|opencode|agents)/|\.mcp\.json$|opencode\.jsonc?$)")
 
 
 def branch_name(text: str) -> str:

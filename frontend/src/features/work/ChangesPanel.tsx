@@ -29,7 +29,7 @@ export function ChangesPanel({ space }: { space: string }) {
   useEffect(() => { setRepo(""); setLeft(new Set()); }, [space]);
 
   const changes = state?.changes;
-  if (state?.error) return <p role="alert" className="p-3 text-body text-destructive">{state.error}</p>;
+  if (state?.error && !changes) return <p role="alert" className="p-3 text-body text-destructive">{state.error}</p>;
   if (!changes) return <p role="status" className="p-3 text-body text-muted-foreground">Reading changes…</p>;
   if (!changes.repos.length) {
     return <p className="p-3 text-body text-muted-foreground">This folder is not a git repository, so there are no changes to show.</p>;
@@ -203,7 +203,7 @@ function Commit({ space, changes, files, writes }: {
         )}
       </div>
       {request ? (
-        <RequestStrip request={request} space={space} repo={repo} onChange={readRequest} onFix={(text) => void tellAgent(space, text)} />
+        <RequestStrip request={request} space={space} repo={repo} onChange={readRequest} onFix={(text) => tellAgent(space, text)} />
       ) : branch?.upstream && branch.name !== changes.base?.replace(/^[^/]+\//, "") && (
         <button type="button" onClick={() => setAsking(true)} className="flex min-h-7 items-center gap-2 rounded-sm text-left text-label text-primary hover:underline">
           <GitPullRequest className="size-3.5" /> Open a pull request

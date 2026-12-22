@@ -46,7 +46,7 @@ export function RequestStrip({ request, space, repo, minds, onMinds, onFix, onDo
   request: PullRequest; space: string; repo: string;
   /** A flow looks after it. Without `onMinds`, no flow is here to do so. */
   minds?: boolean; onMinds?: (on: boolean) => void;
-  onFix?: (text: string) => void;
+  onFix?: (text: string) => Promise<unknown>;
   /** Puts the flow away once the pull request is merged. */
   onDone?: () => void;
   onChange: () => void;
@@ -55,9 +55,9 @@ export function RequestStrip({ request, space, repo, minds, onMinds, onFix, onDo
   const [busy, setBusy] = useState(false);
   const opened = request.state === "OPEN";
   const wait = request.checks.some((check) => check.state === "running");
-  const go = async (work: Promise<unknown>, said: string) => {
+  const go = async (work: Promise<unknown>, said?: string) => {
     setBusy(true);
-    if (await act(work.then(() => true))) { toast.success(said); onChange(); }
+    if (await act(work.then(() => true)) && said) { toast.success(said); onChange(); }
     setBusy(false);
   };
   const merge = (method: "squash" | "merge" | "rebase", name: string) => {
@@ -78,7 +78,7 @@ export function RequestStrip({ request, space, repo, minds, onMinds, onFix, onDo
           {request.conflicts && <span className="px-1.5 text-destructive">Conflicts</span>}
           {request.review && <span className={cn("px-1.5", request.review === "changes" ? "text-warning" : request.review === "approved" ? "text-ok" : "text-muted-foreground")}>{REVIEWS[request.review]}</span>}
           <Checks checks={request.checks} />
-          {request.fix && onFix && <button type="button" className={cn(button, "text-primary")} onClick={() => onFix(request.fix!)}><Bot /> Fix it</button>}
+          {request.fix && onFix && <button type="button" className={cn(button, "text-primary")} disabled={busy} onClick={() => void go(onFix(request.fix!))}><Bot /> Fix it</button>}
           {onMinds && (
             <IconButton label={minds ? "The agent looks after this pull request. Stop that" : "Let the agent look after it: fix failed checks and answer reviews"}
               aria-pressed={!!minds} onClick={() => onMinds(!minds)} className={cn(minds && "text-primary!")}><Eye /></IconButton>

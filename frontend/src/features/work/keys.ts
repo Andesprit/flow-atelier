@@ -33,10 +33,13 @@ export function pressed(event: KeyboardEvent): string | undefined {
   return [mod && "Mod", altKey && "Alt", shiftKey && "Shift", NAMES[code] ?? code.replace(/^(Key|Digit)/, "")].filter(Boolean).join("+");
 }
 
-/** On many keyboards, Option writes characters such as @ and #. Those belong to the text. */
+/** On many keyboards, Option writes characters such as @, # and €. Those belong to the text. */
 export function writes(event: KeyboardEvent): boolean {
-  const target = event.target as HTMLElement;
-  return event.altKey && /^[!-/:-@[-`{-~]$/.test(event.key) && !!target.closest?.("input, textarea, [contenteditable=true]");
+  const field = (event.target as HTMLElement).closest?.<HTMLTextAreaElement>("input, textarea, [contenteditable=true]");
+  if (!event.altKey || !field) return false;
+  // The first half of an ñ or an á. In an empty box it is more likely a shortcut, such as Alt+N.
+  if (event.key === "Dead") return !!(field.value ?? field.textContent);
+  return /^[!-/:-@[-`{-~€]$/.test(event.key);
 }
 
 /** Keys that a page cannot have, or that Atelier needs where they are. */

@@ -359,7 +359,8 @@ async def open_preview(body: Preview, request: Request, work: Work) -> dict[str,
     else:
         root = await work.spaces.resolve(body.space)
         file = await work.spaces.file(body.space, body.path)
-    return {"address": work.previews.open(root, file, request.scope.get(DEVICE))}
+    return {"address": work.previews.open(root, file, request.scope.get(DEVICE),
+                                          request.client and request.client.host)}
 
 
 @previews.get(shown.PAGE + "{key}/{name:path}")
@@ -395,7 +396,7 @@ async def move_file(body: MoveFile, work: Work) -> Response:
 
 @router.delete("/file", status_code=204)
 async def delete_file(space: str, path: str, work: Work) -> Response:
-    spaces.delete_file(await work.spaces.file(space, path))
+    await asyncio.to_thread(spaces.delete_file, await work.spaces.file(space, path))
     return Response(status_code=204)
 
 
@@ -643,7 +644,7 @@ class RequestNumber(Body):
 
 
 @router.post("/pull-request/open")
-async def open_pull_request(body: RequestNumber, work: Work) -> dict[str, str]:
+async def open_pull_request(body: RequestNumber, work: Work) -> dict[str, Any]:
     """Check out the branch of a pull request in a worktree of its own."""
     return await work.open_request(body.space, body.number)
 
@@ -804,7 +805,7 @@ async def change_chat(chat_id: str, body: ChatChange, work: Work) -> dict[str, A
         chat.title, chat.named = body.title.strip() or chat.title, True
     if body.archived is not None:
         if body.archived:
-            await work.subflows.stop(chat)
+            await work.subflows.stop(chat, every=True)
         work.put_away(chat, body.archived)
     if body.pinned is not None:
         chat.pinned = body.pinned

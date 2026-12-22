@@ -618,7 +618,7 @@ def test_the_archive_takes_the_clean_worktrees_when_asked(serve, project):
     id, clean, _ = flow_in_a_worktree(client, project, "All is committed")
     client.patch(f"/work/chats/{id}", json={"archived": True})
     for _ in range(100):
-        if not clean.exists():
+        if flow_of(client, id)["was"]:
             break
         time.sleep(0.05)
     assert not clean.exists() and flow_of(client, id)["was"] == str(project)

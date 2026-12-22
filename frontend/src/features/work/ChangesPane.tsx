@@ -28,8 +28,9 @@ export function useChanges(space: string, repo: string, scope: Scope, on = true)
       api.changes(space, repo, scope).then(
         // The same answer keeps its identity, so nothing below it redraws.
         (changes) => active && setState((was) =>
-          was?.key === key && JSON.stringify(was.changes) === JSON.stringify(changes) ? was : { key, changes }),
-        (error) => active && setState({ key, error: reason(error) }),
+          was?.key === key && !was.error && JSON.stringify(was.changes) === JSON.stringify(changes) ? was : { key, changes }),
+        // What was read before stays: someone may be writing about it.
+        (error) => active && setState((was) => ({ key, changes: was?.key === key ? was.changes : undefined, error: reason(error) })),
       );
     };
     read();
@@ -68,7 +69,7 @@ export function ChangesPane({ space, repo, scope = "uncommitted", path, stamp, t
           onClick={() => usePrefs.setState({ sideBySide: !sideBySide })}><Columns2 /></IconButton>
       </div>
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto">
-        {live?.error && <p role="alert" className="p-4 text-body text-destructive">{live.error}</p>}
+        {live?.error && !files && <p role="alert" className="p-4 text-body text-destructive">{live.error}</p>}
         {!files && !live?.error && <p role="status" className="p-4 text-body text-muted-foreground">Reading changes…</p>}
         {files && !count && <p className="p-4 text-body text-muted-foreground">Nothing has changed.</p>}
         {files?.map((file) => (

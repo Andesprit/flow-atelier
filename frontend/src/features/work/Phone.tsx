@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   AppWindow, ArrowLeft, Bell, BellOff, ChevronDown, EllipsisVertical, Files, FolderPlus, GitCompare, History, Kanban, List,
@@ -90,12 +90,25 @@ export function useFlowLink() {
   const navigate = useNavigate();
   const wanted = /^\/work\/flow\/(.+)$/.exec(pathname)?.[1];
   const known = useWork((s) => s.listed);
+  // One that began while the phone slept comes with the next list.
+  const [late, setLate] = useState("");
+  const session = useWork((s) => (late ? s.sessions.find((one) => one.id === late) : undefined));
   useEffect(() => {
     if (!wanted || !known) return;
-    const session = useWork.getState().sessions.find((s) => s.id === decodeURIComponent(wanted));
     navigate(LIST, { replace: true });
-    if (session) showSession(session);
+    setLate(decodeURIComponent(wanted));
   }, [wanted, known, navigate]);
+  useEffect(() => {
+    if (!late) return;
+    if (session) {
+      setLate("");
+      return void showSession(session);
+    }
+    const forget = () => setLate("");
+    const timer = setTimeout(forget, 20_000);
+    const stop = useOpened.subscribe(forget);  // The person went on with something else.
+    return () => { clearTimeout(timer); stop(); };
+  }, [late, session]);
   // A tap on a notice, while this page is open already.
   useEffect(() => {
     const notices = navigator.serviceWorker;
@@ -243,7 +256,7 @@ export function OpenHeader({ space, desk, onPanel, commands }: {
         null,
         { label: "Close this", hint: "It stays in the list", icon: <X />, onSelect: () => {
           const pane = focusedPane(space);
-          if (pane) void shut(space, pane).then(back);
+          if (pane) void shut(space, pane).then((done) => { if (done) back(); });
         } },
       ]}>
         <IconButton label="More"><EllipsisVertical /></IconButton>

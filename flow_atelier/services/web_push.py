@@ -44,6 +44,9 @@ class WebPush:
                 CREATE TABLE IF NOT EXISTS device_status (
                     endpoint TEXT PRIMARY KEY REFERENCES devices ON DELETE CASCADE,
                     origin TEXT, last_error TEXT);
+                CREATE TABLE IF NOT EXISTS phones (
+                    endpoint TEXT PRIMARY KEY REFERENCES devices ON DELETE CASCADE,
+                    phone TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS notices (
                     flow TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, finished REAL NOT NULL);
                 CREATE INDEX IF NOT EXISTS notice_finished ON notices(finished);
@@ -70,7 +73,12 @@ class WebPush:
             key.public_key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
         )
 
-    def subscribe(self, endpoint: str, keys: dict[str, str], origin: str | None) -> None:
+    def subscribe(self, endpoint: str, keys: dict[str, str], origin: str | None,
+                  phone: str | None = None) -> None:
+        """Send notices to a browser from now on.
+
+        :param phone: the paired phone it is on, if any.
+        """
         with self.connect() as db:
             db.execute(
                 "INSERT INTO devices VALUES (?, ?, ?) ON CONFLICT(endpoint) DO UPDATE "
@@ -83,6 +91,16 @@ class WebPush:
                 "ON CONFLICT(endpoint) DO UPDATE SET origin=excluded.origin",
                 (endpoint, origin),
             )
+            db.execute("DELETE FROM phones WHERE endpoint=?", (endpoint,))
+            if phone:
+                db.execute("INSERT INTO phones VALUES (?, ?)", (endpoint, phone))
+
+    def forget(self, phone: str) -> None:
+        """Send nothing more to a phone that was unpaired."""
+        if self.path.exists():
+            with self.connect() as db:
+                db.execute("DELETE FROM devices WHERE endpoint IN "
+                           "(SELECT endpoint FROM phones WHERE phone=?)", (phone,))
 
     def last_error(self, endpoint: str) -> str | None:
         with self.connect() as db:

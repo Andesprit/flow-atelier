@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   AppWindow, Archive, ArrowDown, ArrowUp, BellRing, Bot, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, Keyboard, MessageSquareDashed, MessageSquarePlus, PanelLeft,
   PencilLine, Play, Plus, Power, Rows2, Search, Settings, ShieldCheck, Smartphone, Square, SquareArrowOutUpRight, SquareTerminal, Undo2, Workflow, X,
@@ -68,9 +68,16 @@ export default function Workspace() {
   }, [working]);
 
   const place = placeOf(spaces, chosen);
+  const lost = read && !!spaces?.length && !place;
   useEffect(() => {
-    if (read && spaces?.length && !place) useLayout.getState().setSpace(spaces[0].path);
-  }, [spaces, read, place]);
+    if (!lost) return;
+    let here = true;
+    // It may be newer than the list, such as a worktree that an agent just made.
+    void loadSpaces().then((found) => {
+      if (here && found.length && !useData.getState().error && !placeOf(found, chosen)) useLayout.getState().setSpace(found[0].path);
+    });
+    return () => { here = false; };
+  }, [lost, chosen]);
   useEffect(() => {
     const leave = () => {
       if (document.hidden && read && useWork.getState().link === "open") keep({ sessions: useWork.getState().sessions, spaces });
@@ -92,11 +99,13 @@ export default function Workspace() {
 function Shell({ space, phone, lost, refused }: { space: string | null; phone: boolean; lost: boolean; refused: string }) {
   const { sidebar, panel, sideWidth, panelWidth, setPanel, toggleSidebar, edit } = useLayout();
   const desk = useLayout((s) => (space ? s.desks[space] : undefined)) ?? EMPTY;
-  const [drawer, setDrawer] = useState<SidePanel | null>(null);
   const [palette, setPalette] = useState<"all" | "files" | null>(null);
   const [adding, setAdding] = useState(false);
   const [pairing, setPairing] = useState(false);
   const navigate = useNavigate();
+  // A step in the history, so that Back closes it, and comes back to it from what was opened there.
+  const { pathname, state } = useLocation();
+  const drawer = (phone && (state as { drawer?: SidePanel } | null)?.drawer) || null;
   // On a phone the list of flows and what is open are two screens.
   const listed = usePhoneRoute(phone);
   useFlowLink();
@@ -107,9 +116,9 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
   const flow = view?.kind === "chat" ? view.ref : null;
 
   const showPanel = useCallback((name: SidePanel) => {
-    if (phone) setDrawer(name);
+    if (phone) navigate(pathname, { state: { ...state, drawer: name } });
     else setPanel(useLayout.getState().panel === name ? null : name);
-  }, [phone, setPanel]);
+  }, [phone, setPanel, navigate, pathname, state]);
   const editors = useEditors();
   const actions = useFolder(space)?.actions;
   const commands = useMemo((): Command[] => {
@@ -169,10 +178,6 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       : name === "files" ? <FilesPanel space={space} active={view?.kind === "file" ? view.ref : undefined} />
       : name === "changes" ? <ChangesPanel space={space} />
       : <SearchPanel space={space} />;
-  // On a phone the drawer gives way to what was chosen in it.
-  const focus = tab?.focus;
-  const stamp = view && "stamp" in view ? view.stamp : undefined;
-  useEffect(() => setDrawer(null), [focus, stamp]);
 
   const trouble = (lost || refused) && (
     <p role="status" className="shrink-0 border-b border-warning bg-card px-3 py-1.5 text-body">
@@ -186,6 +191,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
       <LaterDialogs /><DeleteDialog /><PastDialog /><IssuesDialog /><SnoozeDialog /><SettingsDialog />
       <ShortcutsDialog commands={commands} />
+      {pairing && <Suspense fallback={null}><PhoneDialog onClose={() => setPairing(false)} /></Suspense>}
     </>
   );
 
@@ -204,7 +210,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         <div hidden={listed} className="flex min-h-0 flex-1 flex-col">
           <Stage space={space} active={desk.active} phone shown={!listed} />
         </div>
-        <Sheet open={drawer !== null} onOpenChange={(next) => !next && setDrawer(null)}>
+        <Sheet open={drawer !== null} onOpenChange={(next) => !next && navigate(-1)}>
           <SheetContent side="right" aria-describedby={undefined} className="w-[92%] pt-11 sm:max-w-sm">
             <SheetTitle className="sr-only">{PANELS.find((p) => p.id === drawer)?.name ?? ""}</SheetTitle>
             {panelBody(drawer)}
@@ -252,7 +258,6 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         </aside>
       )}
       {dialogs}
-      {pairing && <Suspense fallback={null}><PhoneDialog onClose={() => setPairing(false)} /></Suspense>}
     </div>
   );
 }

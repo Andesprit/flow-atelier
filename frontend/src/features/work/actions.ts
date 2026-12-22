@@ -53,6 +53,11 @@ export interface Draft {
 }
 const NOTHING: Draft = { text: "", images: [] };
 
+/** Take over what another tab of the browser writes to a store, so that neither undoes the other. */
+function share(store: { persist: { getOptions: () => { name?: string }; rehydrate: () => unknown } }) {
+  window.addEventListener("storage", ({ key }) => { if (key === store.persist.getOptions().name) void store.persist.rehydrate(); });
+}
+
 /** Messages being written, kept when a tab closes or the page reloads. */
 export const useDrafts = create<{ drafts: Record<string, Draft> }>()(
   persist((): { drafts: Record<string, Draft> } => ({ drafts: {} }), {
@@ -63,8 +68,13 @@ export const useDrafts = create<{ drafts: Record<string, Draft> }>()(
         Object.entries(drafts).map(([id, draft]) => [id, { ...draft, images: [] }]),
       ),
     }),
+    merge: (stored, now) => ({
+      drafts: Object.fromEntries(Object.entries((stored as typeof now | undefined)?.drafts ?? {}).map(([id, draft]) =>
+        [id, { ...draft, images: now.drafts[id]?.images ?? [] }])),
+    }),
   }),
 );
+share(useDrafts);
 
 export const useDraft = (id: string): Draft => useDrafts((s) => s.drafts[id]) ?? NOTHING;
 
@@ -72,6 +82,18 @@ export function setDraft(id: string, change: Partial<Draft> | null) {
   useDrafts.setState(({ drafts }) => {
     const { [id]: was = NOTHING, ...rest } = drafts;
     return { drafts: change ? { ...rest, [id]: { ...was, ...change } } : rest };
+  });
+}
+
+/** Put a message in the box to change it, before what is written there now. */
+export function addDraft(id: string, draft: Partial<Draft>) {
+  const was = useDrafts.getState().drafts[id] ?? NOTHING;
+  setDraft(id, {
+    text: [draft.text?.trimEnd(), was.text].filter(Boolean).join("\n\n"),
+    images: [...(draft.images ?? []), ...was.images],
+    attached: [...(draft.attached ?? []), ...(was.attached ?? [])],
+    about: [...(draft.about ?? []), ...(was.about ?? [])],
+    inputs: { ...was.inputs, ...draft.inputs },
   });
 }
 
@@ -93,18 +115,38 @@ export function clearSent(id: string, sent: Draft): Draft | null {
 /** How a message names a flow. */
 export const nameFlow = (title: string) => `@“${title.replace(/[“”]/g, "'")}”`;
 
+interface Aside {
+  at: number;
+  draft: Draft;
+  /** Its pictures as files, which take their place once the page was closed. */
+  files?: Attached[];
+}
+
 /** Messages put aside to write later. */
-export const useStash = create<{ stashed: { at: number; draft: Draft }[] }>()(
-  persist((): { stashed: { at: number; draft: Draft }[] } => ({ stashed: [] }), {
+export const useStash = create<{ stashed: Aside[] }>()(
+  persist((): { stashed: Aside[] } => ({ stashed: [] }), {
     name: "atelier.work.stash", version: 1,
-    partialize: ({ stashed }) => ({ stashed: stashed.map(({ at, draft }) => ({ at, draft: { ...draft, images: [] } })) }),
+    partialize: ({ stashed }) => ({
+      stashed: stashed.map(({ at, draft, files = [] }) => ({ at, draft: { ...draft, images: [], attached: [...(draft.attached ?? []), ...files] } })),
+    }),
+    merge: (stored, now) => ({
+      stashed: ((stored as typeof now | undefined)?.stashed ?? []).map((one) =>
+        now.stashed.find((own) => own.at === one.at && own.draft.images.length) ?? one),
+    }),
   }),
 );
+share(useStash);
 
 /** Put a message aside, to write another first. */
 export function stash(id: string, draft: Draft) {
-  useStash.setState(({ stashed }) => ({ stashed: [{ at: Date.now(), draft }, ...stashed].slice(0, 50) }));
+  const at = Date.now();
+  useStash.setState(({ stashed }) => ({ stashed: [{ at, draft }, ...stashed].slice(0, 50) }));
   setDraft(id, null);
+  if (!draft.images.length) return;
+  void act(Promise.all(draft.images.map(async ({ mime, data }, index) => {
+    const bytes = Uint8Array.from(atob(data), (one) => one.charCodeAt(0));
+    return api.attach(new File([bytes], `picture-${index + 1}.${mime.split("/")[1]}`, { type: mime }));
+  })).then((files) => useStash.setState(({ stashed }) => ({ stashed: stashed.map((one) => (one.at === at ? { ...one, files } : one)) }))));
 }
 
 /** Go on with a message that was put aside, after what is written now. */
@@ -114,14 +156,8 @@ export function unstash(id: string, at: number) {
   if (!found) return;
   useStash.setState({ stashed: stashed.filter((one) => one !== found) });
   const was = useDrafts.getState().drafts[id] ?? NOTHING;
-  const { draft } = found;
-  setDraft(id, {
-    ...draft,
-    text: [was.text.trimEnd(), draft.text].filter(Boolean).join("\n\n"),
-    images: [...was.images, ...draft.images],
-    attached: [...(was.attached ?? []), ...(draft.attached ?? [])],
-    about: [...(was.about ?? []), ...(draft.about ?? [])],
-  });
+  setDraft(id, found.draft);
+  addDraft(id, was);
 }
 
 let harnesses: Promise<Harness[]> | undefined;
@@ -284,6 +320,8 @@ export async function showSession(session: Session, where?: Where) {
     toast.promise(back, { loading: "Its worktree was deleted. Making it again…" });
     if (!(await back)) return;
   }
+  // Such as a worktree that an agent just made.
+  if (!placeOf(useData.getState().spaces, session.space)) await loadSpaces();
   open(session.space, viewOf(session), where);
 }
 

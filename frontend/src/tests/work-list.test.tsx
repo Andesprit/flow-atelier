@@ -15,7 +15,7 @@ import { nextWaiting } from "@/features/work/attention";
 import { useWork } from "@/features/work/store";
 import type { ChatDetail, Session } from "@/features/work/types";
 
-const calls = vi.hoisted(() => ({ list: [] as unknown[][] }));
+const calls = vi.hoisted(() => ({ list: [] as unknown[][], runs: [] as string[] }));
 vi.mock("@/features/work/api", () => ({
   reason: String,
   api: new Proxy({}, { get: (_, name: string) => (...args: unknown[]) => {
@@ -29,7 +29,7 @@ vi.mock("@/features/work/api", () => ({
       : name === "settings" ? { archiveAfter: 14, keepAwake: true, canStayAwake: true }
       : name === "changeSettings" ? { archiveAfter: null, keepAwake: true, canStayAwake: true, ...args[0] as object }
       : name === "issues" ? [{ number: 7, title: "It rounds up", kind: "issue" }, { number: 9, title: "Round half up", kind: "pr" }]
-      : name === "checkOut" ? { path: "/trees/pr-9", branch: "round" }
+      : name === "checkOut" ? { path: "/trees/pr-9", branch: "round", stranger: calls.runs.length > 0, runs: calls.runs }
       : name === "newChat" ? { id: "new", kind: "agent", state: "idle", title: "New flow", ...args[0] as object }
       : name === "spaces" ? { spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], suggested: [] }
       : name === "agents" ? [{ id: "codex", available: true, installed: true }]
@@ -131,6 +131,16 @@ describe("the list of flows", () => {
     await pick("Review");
     await waitFor(() => expect(useDrafts.getState().drafts.new?.text).toMatch(/^Review pull request #9/));
     expect(called("checkOut")).toHaveLength(1);
+
+    calls.runs = [".claude/settings.json"];
+    calls.list = [];
+    await pick(/Round half up/);
+    fireEvent.click(await screen.findByRole("button", { name: ".claude/settings.json" }));
+    await waitFor(() => expect(useLayout.getState().space).toBe("/trees/pr-9"));
+    expect(called("newChat")).toEqual([]);
+    await pick(/Round half up/);
+    fireEvent.click(await screen.findByRole("button", { name: "Start a flow anyway" }));
+    await waitFor(() => expect(called("newChat")).toHaveLength(1));
   });
 
   it("changes the settings of the workspace", async () => {

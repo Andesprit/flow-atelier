@@ -23,6 +23,7 @@ Script schema::
         "reload_fails": null | "session not found",
         "replay": ["text an earlier turn said", {"user": "what the person said"}],
         "past": null | [{"id": "old-1", "title": "...", "cwd": null | "/elsewhere"}],
+        "quota": null | {"pools": [...]},  // the answer to quota/status
         "resumed_turns": null | [{"chunks": ["restored session answer"]}],
         "turns": [
             {
@@ -82,6 +83,7 @@ from typing import Any
 
 import acp
 from acp.exceptions import RequestError
+from acp.router import Route
 from acp.schema import (
     AgentCapabilities,
     AgentMessageChunk,
@@ -137,6 +139,7 @@ class FakeAgent:
         replay: list[str | dict[str, str]] | None = None,
         resumed_turns: list[dict[str, Any]] | None = None,
         past: list[dict[str, Any]] | None = None,
+        quota: dict[str, Any] | None = None,
     ) -> None:
         """Initialize the fake agent with a scripted turn list.
 
@@ -158,6 +161,7 @@ class FakeAgent:
         :param reload_fails: when set, continuing a session raises with this message.
         :param replay: message chunks ``load_session`` replays before answering.
         :param past: what ``session/list`` answers with; ``None`` advertises no such method.
+        :param quota: what ``quota/status`` answers with; ``None`` serves no such method.
         """
         self._turns = list(turns)
         self._resumed_turns = resumed_turns
@@ -172,6 +176,7 @@ class FakeAgent:
         self._reload_fails = reload_fails
         self._replay = replay or []
         self._past = past
+        self._quota = quota
         self._conn: acp.Client | None = None
 
     def _log(self, event: str, **fields: Any) -> None:
@@ -199,6 +204,16 @@ class FakeAgent:
         :param conn: the ACP client connection bound by the runtime.
         """
         self._conn = conn
+        if self._quota is not None:
+            conn._conn._handler.add_route(Route("quota/status", self._quota_status, "request"))
+
+    async def _quota_status(self, params) -> dict:
+        """Say what is left of the plan, a tenth less each time."""
+        answer = json.loads(json.dumps(self._quota))
+        for pool in self._quota["pools"]:
+            for meter in pool["meters"]:
+                meter["usedPercent"] += 10
+        return answer
 
     async def initialize(
         self, protocol_version: int, client_capabilities=None, client_info=None, **kwargs
@@ -646,6 +661,7 @@ async def _main() -> None:
         replay=script.get("replay"),
         resumed_turns=script.get("resumed_turns"),
         past=script.get("past"),
+        quota=script.get("quota"),
     )
     # `session/set_model` is unstable in ACP; the real adapters serve it, so
     # the fake must opt in to be routed the request at all.

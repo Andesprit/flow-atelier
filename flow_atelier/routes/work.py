@@ -122,6 +122,19 @@ async def change_settings(body: Settings, work: Work) -> dict[str, Any]:
     return await read_settings(work)
 
 
+@router.get("/limits")
+async def read_limits(work: Work) -> list[dict[str, Any]]:
+    """Return what is left of the plans of the agents, as far as they told."""
+    return work.quotas.view()
+
+
+@router.post("/limits")
+async def look_at_limits(work: Work) -> list[dict[str, Any]]:
+    """Ask the agents the person has used what is left of their plans."""
+    await work.quotas.look()
+    return work.quotas.view()
+
+
 class Pasted(Body):
     text: str = Field(min_length=1, max_length=50_000)
 

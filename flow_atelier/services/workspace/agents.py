@@ -227,6 +227,10 @@ class AgentSession(_ProbeClient):
         self.others: Callable[[AgentSession, str], str] = lambda _, id: ""
         # Keeps a picture that a step made, and says how to find it.
         self.keep: Callable[[str, bytes], dict[str, str]] | None = None
+        # Told when the agent runs and has nothing else to answer. ``plan`` is what it said
+        # of the limits of the person's plan.
+        self.ready: Callable[[AgentSession], None] = lambda _: None
+        self.plan: Callable[[str], list[dict[str, Any]]] = lambda _: []
         self.equipped = False  # This session's agent has the flow tools.
         self.options: list[dict[str, Any]] = []
         self.commands: list[dict[str, str]] = []
@@ -325,7 +329,7 @@ class AgentSession(_ProbeClient):
             "images": self.images, "usage": self.usage, "queue": self.queue,
             "paused": self.paused, "held": self.held, "connecting": self.connecting,
             "minds": self.minds and self.minds["number"],
-            "note": self.note,
+            "note": self.note, "plan": self.plan(self.harness),
         }
 
     def part(self, begin: str | None = None, end: str | None = None) -> dict[str, Any]:
@@ -460,6 +464,7 @@ class AgentSession(_ProbeClient):
                 logger.info("could not set %s to %s: %s", option, value, exc)
                 self.picked.pop(option)
         await self._enter_level()
+        self.ready(self)
 
     async def _continue(self, caps: Any) -> Any:
         """Reopen the agent's own session, or return ``None`` when it cannot."""
@@ -782,6 +787,8 @@ class AgentSession(_ProbeClient):
         self.updated_at = time.time()
         self.last_used = time.monotonic()
         self.outcome = "failed" if end["reason"] == "failed" else "idle"
+        if self._session is not None:
+            self.ready(self)
         # The end of a subflow is news for the agent that waits for it, not for the person.
         self.unseen = end["reason"] != "cancelled" and not (self.owes or self.trial)
         # After a stop or an error the person decides whether the rest still applies. A stop

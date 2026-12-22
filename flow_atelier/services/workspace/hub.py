@@ -26,6 +26,7 @@ from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.later import Later
 from flow_atelier.services.workspace.notices import Notices
 from flow_atelier.services.workspace.past import Past
+from flow_atelier.services.workspace.quota import Quotas
 from flow_atelier.services.workspace.requests import Requests
 from flow_atelier.services.workspace.shown import PICTURES, Previews
 from flow_atelier.services.workspace.spaces import Spaces
@@ -126,6 +127,7 @@ class Workspace:
         self.past = Past(self)
         self.tools = ToolServers(global_dir)
         self.previews = Previews()
+        self.quotas = Quotas(self)
         # Where this server answers on this computer, once it does. Agents get tools from it.
         self.address: str | None = None
         # The models and other choices each agent offered the last time it started.
@@ -345,6 +347,7 @@ class Workspace:
                 continue
             seen[command] = name
             found.append({"id": name, "available": executor.is_available()[0],
+                          "plan": self.quotas.of(name),
                           "favourite": name in FAVOURITES
                           or name in self.atelier.settings.harnesses})
         return found
@@ -356,6 +359,8 @@ class Workspace:
         session.rested = self.subflows.rested
         session.others = self.subflows.told_of
         session.keep = self._keep_picture
+        session.ready = self.quotas.soon
+        session.plan = self.quotas.of
         return session
 
     def by_key(self, key: str) -> AgentSession | None:

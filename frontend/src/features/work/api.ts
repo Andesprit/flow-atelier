@@ -1,5 +1,5 @@
 import { BASE_URL, fetchJson } from "@/services/client";
-import type { Attached, ChangedFile, Changes, CommitInfo, Every, FolderAction, FormValue, Harness, Issue, Item, Level, QueuedMessage, Scope, Session, Space, WorkflowInfo } from "./types";
+import type { Attached, ChangedFile, Changes, CommitInfo, Every, FolderAction, FormValue, Harness, Issue, Item, Level, PlanLimit, QueuedMessage, Scope, Session, Space, WorkflowInfo } from "./types";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 
@@ -53,6 +53,9 @@ export interface PastTalk {
   updatedAt: number | null;
 }
 
+/** What an agent told of the person's plan, and when. */
+export interface Limits { harness: string; at: number; limits: PlanLimit[] }
+
 /** A server that runs in one of the person's folders. */
 export interface Site { port: number; name: string; folder: string; space: string }
 
@@ -81,6 +84,9 @@ export const api = {
     send<{ path: string }>("POST", "/work/clone", { address, folder }),
   saveActions: (space: string, actions: FolderAction[]) =>
     send<void>("PUT", "/work/actions", { space, actions }),
+  limits: () => get<Limits[]>("/work/limits"),
+  /** Asks the agents, which can take a while. It uses nothing of the plans. */
+  lookAtLimits: () => send<Limits[]>("POST", "/work/limits"),
   settings: () => get<WorkSettings>("/work/settings"),
   changeSettings: (change: Partial<WorkSettings>) => send<WorkSettings>("PATCH", "/work/settings", change),
   tools: () => get<AgentTools>("/work/tools"),

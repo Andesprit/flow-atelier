@@ -19,6 +19,7 @@ import { useWork } from "./store";
 import { Others, type Other } from "./Tries";
 import type { ChatDetail, Harness, Level, Named, UserItem, WorkflowInfo } from "./types";
 import { ago, fileName, folderOf, IconButton, isMac, isTouch, keys, Menu, type MenuItem } from "./ui";
+import { Meter, short } from "./Meter";
 import { Effects, EffectsMenu, Fields, missing, useReview } from "./WorkflowForm";
 
 export const LEVEL_NAMES: Record<Level, { name: string; hint: string }> = {
@@ -408,7 +409,7 @@ export function Composer({ chat, fresh, focused }: {
               </button>
             </Menu>
           )}
-          {!small && <Pickers chat={chat} working={working} workflows={workflows ?? []} agents={agents} />}
+          {!small && <Pickers chat={chat} working={working} workflows={workflows ?? []} agents={agents} onLook={() => loadAgents(true).then(setAgents, () => {})} />}
           {canAskMore && <Others chat={chat} agents={agents} chosen={others} onChange={setOthers} apart={chat.level !== "plan"} className={picker} />}
           {info?.inputs?.some((input) => input.name !== info.main && input.default !== null) && (
             <button type="button" aria-pressed={options} onClick={() => setOptions(!options)} className={cn(picker, "aria-pressed:bg-muted aria-pressed:text-foreground")}>
@@ -473,26 +474,30 @@ export function Composer({ chat, fresh, focused }: {
   );
 }
 
-function Pickers({ chat, working, workflows, agents }: { chat: ChatDetail; working: boolean; workflows: WorkflowInfo[]; agents: Harness[] }) {
+function Pickers({ chat, working, workflows, agents, onLook }: {
+  chat: ChatDetail; working: boolean; workflows: WorkflowInfo[]; agents: Harness[];
+  /** Someone wants to choose an agent. */
+  onLook: () => void;
+}) {
   const level = chat.level ?? "ask";
-  const usage = chat.usage;
-  const full = usage?.size ? Math.round((usage.used / usage.size) * 100) : null;
-  const plans = (usage?.plan ?? []).map((limit) => `Your plan for ${limit.name}: ${limit.used === null ? limit.status.replace("_", " ") : `${Math.round(limit.used * 100)}% used`}.\n`).join("");
   const workflow = workflowOf(chat.harness);
   const change = (harness: string) => {
     if (harness !== chat.harness) void act(api.changeChat(chat.id, { harness }));
   };
-  const ready = agents.filter((agent) => agent.available);
-  const answers: (MenuItem | null)[] = [...ready, ...agents.filter((agent) => !agent.available)].map((agent) => ({
+  // Those the person works with come first. There are dozens of others.
+  const used = new Set(useWork.getState().sessions.map((session) => session.harness));
+  const first = agents.filter((agent) => agent.available && (used.has(agent.id) || (agent.favourite && !used.size)));
+  const others = agents.filter((agent) => !first.includes(agent)).sort((a, b) => Number(b.available) - Number(a.available));
+  const answers: (MenuItem | null)[] = [...first, ...others].map((agent) => ({
     label: agent.id,
     icon: <Bot />,
-    hint: agent.available ? undefined : "Not installed",
+    hint: agent.available ? agent.plan?.length ? agent.plan.map(short).join(" · ") : undefined : "Not installed",
     disabled: !agent.available || working,
     checked: agent.id === chat.harness,
     onSelect: () => { usePrefs.setState({ harness: agent.id }); change(agent.id); },
   }));
   if (workflows.length) {
-    answers.splice(ready.length, 0, null, ...workflows.map((w): MenuItem => ({
+    answers.splice(first.length, 0, null, ...workflows.map((w): MenuItem => ({
       label: w.name,
       icon: <Workflow />,
       hint: w.error ? "Its file has a mistake" : w.description?.split("\n")[0],
@@ -500,10 +505,10 @@ function Pickers({ chat, working, workflows, agents }: { chat: ChatDetail; worki
       checked: w.name === workflow,
       onSelect: () => change(WORKFLOW + w.name),
     })), null);
-  }
+  } else if (first.length && others.length) answers.splice(first.length, 0, null);
   return (
     <>
-      <Menu label="Who answers" heading="An agent or a workflow" items={answers}>
+      <Menu label="Who answers" heading="An agent or a workflow" items={answers} onOpen={onLook}>
         <button type="button" aria-label={`Answers: ${workflow ?? chat.harness}`} className={cn(picker, "text-foreground")}>
           {workflow && <Workflow />}<span className="truncate">{workflow ?? chat.harness}</span><ChevronDown />
         </button>
@@ -540,12 +545,7 @@ function Pickers({ chat, working, workflows, agents }: { chat: ChatDetail; worki
           <span className="truncate">{LEVEL_NAMES[level].name}{chat.note && " *"}</span><ChevronDown />
         </button>
       </Menu>}
-      {full !== null && (
-        <span className={cn("px-1.5 text-label tabular-nums text-muted-foreground", full > 80 && "text-warning")}
-          title={`${plans}${usage!.used.toLocaleString()} of ${usage!.size.toLocaleString()} tokens of this agent's memory are in use${usage!.cost ? `. Cost so far: ${usage!.cost.toFixed(2)}` : ""}`}>
-          {full}% full
-        </span>
-      )}
+      {!workflow && <Meter chat={chat} className={picker} />}
     </>
   );
 }

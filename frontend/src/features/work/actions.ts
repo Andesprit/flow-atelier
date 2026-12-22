@@ -125,7 +125,9 @@ export function unstash(id: string, at: number) {
 }
 
 let harnesses: Promise<Harness[]> | undefined;
-export function loadAgents(): Promise<Harness[]> {
+/** The agents here. `again` asks for what is left of their plans now. */
+export function loadAgents(again = false): Promise<Harness[]> {
+  if (again) harnesses = undefined;
   harnesses ??= api.agents().catch((error) => {
     harnesses = undefined;
     throw error;

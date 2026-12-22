@@ -6,6 +6,7 @@ import { HERE } from "@/config/env";
 import { act } from "./actions";
 import { api, type WorkSettings } from "./api";
 import { AtLogin } from "./AtLogin";
+import { Plans } from "./Meter";
 import { Tools } from "./Tools";
 
 const DAYS = [3, 7, 14, 30];
@@ -47,6 +48,7 @@ export default function Settings({ onClose }: { onClose: () => void }) {
                 <option value="">Never</option>
               </select>
             </label>
+            <Plans />
             <Tools />
           </div>
         )}

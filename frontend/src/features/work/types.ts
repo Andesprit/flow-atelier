@@ -336,6 +336,8 @@ export interface ChatDetail extends Session {
   commands: { name: string; description: string }[];
   images: boolean;
   usage: { used: number; size: number; cost: number | null; plan?: PlanLimit[] } | null;
+  /** The limits of the person's plan with this agent, when it tells them. */
+  plan?: PlanLimit[];
   queue: QueuedMessage[];
   paused: boolean;
   /** An agent started this workflow, and the person has to allow it. */
@@ -378,6 +380,8 @@ export interface WorkflowInfo {
 }
 
 export interface Harness {
+  /** The limits of the person's plan, once the agent told them. */
+  plan?: PlanLimit[];
   id: string;
   available: boolean;
   favourite: boolean;

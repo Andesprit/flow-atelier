@@ -34,7 +34,7 @@ export function EdgeTypePopup({ x, y, current, onSelect, onRemove, onClose }: Ed
         onContextMenu={(e) => { e.preventDefault(); onClose(); }}
       />
       <div
-        className="fixed z-50 flex flex-col rounded border border-border bg-card shadow-md"
+        className="fixed z-50 flex flex-col rounded-sm border border-border bg-card shadow-md"
         style={{ left: x, top: y }}
       >
         {OPTIONS.map((opt) => (
@@ -43,7 +43,7 @@ export function EdgeTypePopup({ x, y, current, onSelect, onRemove, onClose }: Ed
             type="button"
             onClick={() => onSelect(opt.value)}
             className={
-              "px-3 py-1.5 text-left font-mono text-mini uppercase tracking-[0.1em] transition-colors hover:bg-accent " +
+              "px-3 py-1.5 text-left text-mini font-medium first-letter:uppercase transition-colors hover:bg-accent " +
               (opt.value === current ? "text-primary font-bold" : "text-foreground")
             }
           >
@@ -53,9 +53,9 @@ export function EdgeTypePopup({ x, y, current, onSelect, onRemove, onClose }: Ed
         <button
           type="button"
           onClick={() => onRemove()}
-          className="border-t border-border px-3 py-1.5 text-left font-mono text-mini uppercase tracking-[0.1em] text-destructive transition-colors hover:bg-accent"
+          className="border-t border-border px-3 py-1.5 text-left text-mini font-medium text-destructive transition-colors hover:bg-accent"
         >
-          remove
+          Remove
         </button>
       </div>
     </>

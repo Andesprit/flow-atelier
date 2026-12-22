@@ -35,7 +35,7 @@ export function ConduitFlow({
   const { conduits } = useConduits();
   if (step === "conduit-select") {
     return (
-      <div className="max-h-80 overflow-auto border border-border">
+      <div className="max-h-80 overflow-auto rounded-md border border-border">
         {conduits.map((c, i) => (
           <button
             key={c.name}
@@ -55,7 +55,7 @@ export function ConduitFlow({
               </div>
               <div className="text-label text-muted-foreground">{c.description}</div>
             </div>
-            <span className="font-mono text-mini uppercase tracking-[0.14em] text-muted-foreground">
+            <span className="text-mini font-medium first-letter:uppercase text-muted-foreground">
               {c.tasks.length} tasks
             </span>
           </button>
@@ -71,10 +71,10 @@ export function ConduitFlow({
         selectedId={selectedProjectId}
         onChange={setSelectedProjectId}
       />
-      <div className="border-b border-border/60 pb-2 font-mono text-label uppercase tracking-[0.12em] text-primary">
-        run path
+      <div className="border-b border-border/60 pb-2 text-label font-medium text-muted-foreground">
+        Run path
       </div>
-      <FieldRow label="Working Directory" hint="execution path">
+      <FieldRow label="Working directory" hint="Execution path">
         <input
           value={runPath}
           onChange={(e) => setRunPath(e.target.value)}
@@ -84,8 +84,8 @@ export function ConduitFlow({
       </FieldRow>
       {Object.entries(conduit.inputs).length > 0 && (
         <>
-          <div className="border-b border-border/60 pb-2 font-mono text-label uppercase tracking-[0.12em] text-primary">
-            inputs
+          <div className="border-b border-border/60 pb-2 text-label font-medium text-muted-foreground">
+            Inputs
           </div>
           {Object.entries(conduit.inputs).map(([name, hint]) => (
             <FieldRow key={name} label={name} hint={inputHint(hint)}>

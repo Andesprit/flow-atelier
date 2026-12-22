@@ -156,7 +156,7 @@ export function Fold({ icon, title, end, children, start = false, tone }: {
 }
 
 export const Output = ({ children }: { children: string }) => (
-  <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-card p-2 font-mono text-label">{children}</pre>
+  <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/60 px-3 py-2.5 font-mono text-label">{children}</pre>
 );
 
 /** What a step did, in full. */
@@ -165,7 +165,7 @@ export function StepBody({ step }: { step: Pick<ToolItem, "patch" | "command" | 
     <div className="flex flex-col gap-1.5">
       {step.command && <Output>{`$ ${step.command}`}</Output>}
       {step.patch && (
-        <div className="max-h-[28rem] overflow-auto rounded-sm border border-border bg-card">
+        <div className="max-h-[28rem] overflow-auto rounded-md border border-border bg-card">
           <DiffView patch={step.patch} path={step.paths?.[0]?.path ?? step.title} />
         </div>
       )}

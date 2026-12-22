@@ -24,7 +24,12 @@ import { Tries } from "./Tries";
 import type { FlowItem, Item, Named, TurnEndItem, UserItem } from "./types";
 import { Counts, fileName, IconButton, took } from "./ui";
 
-const quoted = (titles: string[]) => titles.map((title) => `“${title}”`).join(" and ");
+/** Names in a sentence. Past `most` the rest is only counted. */
+const quoted = (titles: string[], most = Infinity) => {
+  const names = titles.map((title) => `“${title}”`);
+  if (names.length > most) names.splice(most - 1, Infinity, `${titles.length - most + 1} other flows`);
+  return names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+};
 
 const restoreFiles = async (session: string, message: string, beside: string[] = []) => {
   const others = beside.length ? ` What ${quoted(beside)} changed here since then is undone as well.` : "";
@@ -112,7 +117,7 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
       {named && item.to && (
         <p className="mb-1 flex items-center gap-1.5 text-label text-muted-foreground"><CornerDownRight className="size-3" /> To {workflowOf(item.to) ?? item.to}</p>
       )}
-      <div className="max-w-[85%] rounded-md bg-muted px-3.5 py-2.5">
+      <div className="max-w-[85%] rounded-lg bg-muted px-4 py-2.5">
         {item.images.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
             {item.images.map((image, index) => (item.held ? <span key={index} className="h-32 w-44 animate-pulse rounded-sm bg-border" />
@@ -127,7 +132,7 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
         )}
         {(item.text || !(inputs.length || item.attached?.length || item.images.length)) && (
           <>
-            <p className={cn("whitespace-pre-wrap break-words text-sm leading-relaxed", long && !all && "max-h-60 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]")}><Said text={item.text || "Run it"} about={item.about} /></p>
+            <p className={cn("whitespace-pre-wrap break-words text-read leading-relaxed", long && !all && "max-h-60 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]")}><Said text={item.text || "Run it"} about={item.about} /></p>
             {long && <button type="button" data-unfold={all ? undefined : ""} onClick={() => setAll(!all)} className="mt-1 text-label text-primary hover:underline pointer-coarse:min-h-11">{all ? "Show less" : "Show all of it"}</button>}
           </>
         )}
@@ -201,14 +206,14 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy }: {
         )}
       </p>
       {files.length > 0 && (
-        <div className="mt-2 rounded-sm border border-border">
+        <div className="mt-2 rounded-md border border-border bg-card">
           <div className="flex min-h-9 items-center gap-2 border-b border-border px-3 text-body">
             <span className="flex-1 font-medium">{plural(files.length, "file")} changed</span>
             <button type="button" className="rounded-sm px-2 py-1 text-primary hover:bg-muted" onClick={() => review()}>Review</button>
             <button type="button" disabled={busy} className="rounded-sm px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
               onClick={() => void restoreFiles(session, message, beside)}>Undo</button>
           </div>
-          {!!beside?.length && <p className="px-3 pt-2 text-label text-muted-foreground">{quoted(beside)} worked in this folder at the same time. Some of these changes may not be from this flow.</p>}
+          {!!beside?.length && <p className="px-3 pt-2 text-label text-muted-foreground">{quoted(beside, 3)} worked in this folder at the same time. Some of these changes may not be from this flow.</p>}
           <ul className="p-1">
             {shown.map((file) => (
               <li key={file.path}>
@@ -339,7 +344,7 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
             return <Answered key={item.id} form={item} />;
           case "assistant":
             return (
-              <div key={item.id} data-item={item.id} className="my-2 text-sm leading-relaxed">
+              <div key={item.id} data-item={item.id} className="my-2.5 text-read leading-relaxed">
                 <Markdown text={item.text} space={space} />
               </div>
             );
@@ -352,8 +357,8 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
           case "notice":
             return (
               <p key={item.id} role={item.tone === "error" ? "alert" : undefined}
-                className={cn("my-3 whitespace-pre-wrap break-words rounded-sm border px-3 py-2 text-body",
-                  item.tone === "error" ? "border-destructive/60 text-destructive" : "border-border text-muted-foreground")}>
+                className={cn("my-3 whitespace-pre-wrap break-words rounded-md px-3.5 py-2.5 text-body",
+                  item.tone === "error" ? "bg-destructive/10 text-destructive" : "bg-card text-muted-foreground")}>
                 {item.text}
                 {/* Only as the last thing said: later it would undo newer work too. */}
                 {item.snapshot && index === shown.length - 1 && (

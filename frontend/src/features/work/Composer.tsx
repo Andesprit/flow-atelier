@@ -372,7 +372,7 @@ export function Composer({ chat, fresh, focused, visible }: {
             const pane = list?.closest("[data-pane]");
             if (pane) list!.style.maxHeight = `${Math.max(88, Math.min(288, list!.parentElement!.getBoundingClientRect().top - pane.getBoundingClientRect().top - 8))}px`;
           }}
-          className="absolute inset-x-0 bottom-full z-dropdown mb-1 max-h-72 overflow-y-auto rounded-sm border border-border bg-card p-1 shadow-xl">
+          className="absolute inset-x-0 bottom-full z-dropdown mb-1 max-h-72 overflow-y-auto rounded-md border border-border bg-card p-1 shadow-xl">
           {choices.map((choice, index) => (
             <button key={choice.workflow ? `workflow:${choice.workflow}` : choice.flow?.id ?? choice.value} type="button" role="option" aria-selected={index === picked}
               ref={index === picked ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
@@ -394,7 +394,7 @@ export function Composer({ chat, fresh, focused, visible }: {
       {wrong && <p role="alert" className="mb-2 whitespace-pre-wrap break-words text-body text-destructive">{wrong}</p>}
       <div
         ref={card}
-        className={cn("rounded-md border border-border-strong bg-card transition-colors focus-within:border-primary", small && "flex items-center", over && "border-primary ring-1 ring-primary")}
+        className={cn("rounded-lg border border-border bg-card shadow-md transition-colors focus-within:border-border-strong", small && "flex items-center", over && "border-primary ring-1 ring-primary")}
         onFocus={() => setUsed(true)}
         onBlur={() => {
           if (fresh || !isTouch()) return;
@@ -441,7 +441,7 @@ export function Composer({ chat, fresh, focused, visible }: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           onFocus={() => void loadFiles(chat.space).catch(() => {})}
-          className={cn("block w-full resize-none bg-transparent px-3.5 text-sm leading-relaxed outline-none", small ? "min-w-0 flex-1 py-2.5" : "pb-1 pt-3")}
+          className={cn("block w-full resize-none bg-transparent px-4 text-read leading-relaxed outline-none", small ? "min-w-0 flex-1 py-2.5" : "pb-1 pt-3.5")}
         />}
         <div className={cn("flex flex-wrap items-center gap-x-0.5 gap-y-1", small ? "p-1" : "px-2 pb-2", !writes && "pt-2")}
           onClick={(e) => {
@@ -505,7 +505,7 @@ export function Composer({ chat, fresh, focused, visible }: {
               <button type="button" data-send aria-label={working ? "Send after this turn" : workflow ? `Run ${workflow}` : "Send"}
                 title={wants.length ? `Fill in ${wants.join(", ")} first` : working ? "Send after this turn" : workflow ? "Run (Enter)" : `Send (Enter). ${keys("Mod+Enter")} also ${fresh ? "opens another flow" : "goes to the next that needs you"}`}
                 disabled={!ready || busy} onClick={() => void submit()}
-                className="inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-sm bg-primary px-2 text-body text-primary-foreground hover:brightness-110 disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:min-w-11">
+                className="inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-sm bg-primary px-2 text-body text-primary-foreground transition-colors hover:brightness-110 disabled:bg-muted disabled:text-muted-foreground disabled:brightness-100 pointer-coarse:h-11 pointer-coarse:min-w-11">
                 {working ? <ListPlus className="size-4" /> : workflow ? <><Play className="size-3.5" /> Run</> : <ArrowUp className="size-4" />}
               </button>
             )}
@@ -637,7 +637,7 @@ export function Queue({ chat }: { chat: ChatDetail }) {
     addDraft(chat.id, message);
   };
   return (
-    <div className="mb-2 rounded-sm border border-border bg-card/60 p-1">
+    <div className="mb-2 rounded-md border border-border bg-card p-1">
       {chat.paused && (
         <div className="flex items-center gap-2 px-2 py-1 text-body text-muted-foreground">
           <span className="flex-1">Waiting messages are on hold.</span>

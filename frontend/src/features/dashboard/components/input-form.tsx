@@ -60,8 +60,8 @@ function ProjectForm({ conduit, onRun, onSchedule }: Props) {
         {/* The 140px label column was unconditional: at 390px it left 146px of
             width for a filesystem path. Labels stack above the field below sm. */}
         <div className="grid grid-cols-1 items-start gap-1 border-b border-border/50 py-4 sm:grid-cols-[140px_1fr] sm:gap-6">
-          <label htmlFor="run-path" className="flex items-center font-mono text-label uppercase tracking-[0.12em] text-foreground sm:h-11">
-            working directory
+          <label htmlFor="run-path" className="flex items-center text-label font-medium text-foreground sm:h-11">
+            Working directory
           </label>
           <div>
             <input
@@ -71,7 +71,7 @@ function ProjectForm({ conduit, onRun, onSchedule }: Props) {
               onBlur={e => { if (remember) persist(true, e.target.value); }}
               aria-invalid={!!errors.runPath}
               aria-describedby={errors.runPath ? "run-path-error" : undefined}
-              className="h-11 w-full border-0 border-b border-border-strong bg-transparent font-mono text-data text-foreground focus:border-primary"
+              className="h-11 w-full rounded-sm border border-border-strong bg-transparent px-3 font-mono text-data text-foreground focus:border-primary"
               placeholder="/path/to/project"
             />
             {scope && <label className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
@@ -98,7 +98,7 @@ function ProjectForm({ conduit, onRun, onSchedule }: Props) {
             className="grid grid-cols-1 items-start gap-1 border-b border-border/50 py-4 sm:grid-cols-[140px_1fr] sm:gap-6"
           >
             <div>
-              <label htmlFor={`input-${name}`} className="font-mono text-label uppercase tracking-[0.12em] text-foreground">
+              <label htmlFor={`input-${name}`} className="text-label font-medium text-foreground">
                 {name}
               </label>
               <div className="mt-1 text-label text-muted-foreground">
@@ -113,7 +113,7 @@ function ProjectForm({ conduit, onRun, onSchedule }: Props) {
                 onChange={(e) => setValues({ ...values, [name]: e.target.value })}
                 aria-invalid={!!errors[name]}
                 aria-describedby={errors[name] ? `input-${name}-error` : undefined}
-                className="h-11 w-full border-0 border-b border-border-strong bg-transparent font-mono text-data text-foreground focus:border-primary"
+                className="h-11 w-full rounded-sm border border-border-strong bg-transparent px-3 font-mono text-data text-foreground focus:border-primary"
                 placeholder={inputDefault(hint) ?? hintStr(hint)}
               />
               {errors[name] && <div id={`input-${name}-error`} className="mt-1 font-mono text-mini text-destructive">{errors[name]}</div>}
@@ -136,12 +136,12 @@ function ProjectForm({ conduit, onRun, onSchedule }: Props) {
             onClick={() => setSchedulerOpen(true)}
           >
             <Clock className="size-3.5" aria-hidden />
-            schedule
+            Schedule
           </Button>
         )}
         <Button type="submit" disabled={!!runPath.trim() && !preview.ready} data-testid="run-conduit">
           <Play className="size-3.5" aria-hidden />
-          run conduit
+          Run conduit
         </Button>
       </div>
 

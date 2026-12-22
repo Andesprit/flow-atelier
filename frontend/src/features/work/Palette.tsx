@@ -40,7 +40,7 @@ export function Palette({ mode, onClose, commands, space, flow = null }: {
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onCloseAutoFocus={(e) => e.preventDefault()}
-          className="fixed left-1/2 top-[12vh] z-modal flex max-h-[70vh] phone:top-[calc(env(safe-area-inset-top)+0.5rem)] phone:max-h-[calc(var(--visible-height,100dvh)-env(safe-area-inset-top)-1rem)] w-[calc(100vw-1rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-md border border-border-strong bg-card shadow-2xl outline-none"
+          className="fixed left-1/2 top-[12vh] z-modal flex max-h-[70vh] phone:top-[calc(env(safe-area-inset-top)+0.5rem)] phone:max-h-[calc(var(--visible-height,100dvh)-env(safe-area-inset-top)-1rem)] w-[calc(100vw-1rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-2xl outline-none"
         >
           <DialogPrimitive.Title className="sr-only">{mode === "files" ? "Open a file" : "Find anything"}</DialogPrimitive.Title>
           <Layer />

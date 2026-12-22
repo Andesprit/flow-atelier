@@ -136,7 +136,7 @@ export default function Dashboard() {
   };
 
   return (
-    <div data-route="dashboard" className="min-h-[calc(100dvh-3.5rem)]">
+    <div data-route="dashboard" className="min-h-full">
       <section
         data-testid="dashboard-main"
         className="px-4 py-6 lg:px-10 lg:py-10"
@@ -145,13 +145,13 @@ export default function Dashboard() {
             the fold to repeat what the active nav item already says. The
             wordmark in the top bar carries the brand voice now. */}
         <header className="mx-auto mb-6 flex max-w-[1280px] items-baseline justify-between gap-6 border-b border-border pb-4 lg:mb-8">
-          <h1 className="font-mono text-label uppercase tracking-[0.14em] text-foreground">
-            conduits and runs
+          <h1 className="font-display text-head text-foreground">
+            Conduits and runs
           </h1>
           <Link to="/launch" className="inline-flex min-h-11 items-center whitespace-nowrap font-mono text-label text-primary lg:hidden">
             Mobile launcher
           </Link>
-          <div className="font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">
+          <div className="text-label font-medium first-letter:uppercase text-muted-foreground">
             {/* An em dash, not 0: during a failure the count is unknown, and
                 "0 conduits" asserted something untrue. */}
             {loading ? "loading…" : error ? "— conduits" : `${conduits.length} conduits`}
@@ -160,7 +160,7 @@ export default function Dashboard() {
 
         {error ? (
           <div data-testid="dashboard-error" className="mx-auto max-w-[560px] py-20 text-center">
-            <div className="mb-3 font-mono text-label uppercase tracking-[0.12em] text-destructive">
+            <div className="mb-3 text-label font-medium first-letter:uppercase text-destructive">
               Can't reach the flow-atelier API
             </div>
             <div className="mb-6 text-body leading-relaxed text-muted-foreground">
@@ -168,15 +168,15 @@ export default function Dashboard() {
               that the server is running, then retry.
             </div>
             <details className="mb-6 text-left">
-              <summary className="cursor-pointer font-mono text-mini uppercase tracking-[0.12em] text-muted-foreground hover:text-foreground">
-                details
+              <summary className="cursor-pointer text-mini font-medium text-muted-foreground hover:text-foreground">
+                Details
               </summary>
               <p className="mt-2 font-mono text-mini leading-relaxed text-muted-foreground">
                 {error}
               </p>
             </details>
             <Button variant="outline" onClick={refresh}>
-              retry
+              Retry
             </Button>
           </div>
         ) : loading ? (

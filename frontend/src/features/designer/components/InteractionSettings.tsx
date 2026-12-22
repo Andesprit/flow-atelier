@@ -14,7 +14,7 @@ const modeLabels = {
 } as const;
 const questionModes = ["human", "supervisor", "hybrid"] as const;
 const permissionModes = ["approve_all", ...questionModes] as const;
-const labelClass = "text-micro tracking-[0.14em]";
+const labelClass = "text-micro";
 
 export function InteractionSettings({ value, onChange }: {
   value?: InteractionPolicy | null;
@@ -41,7 +41,7 @@ export function InteractionSettings({ value, onChange }: {
     <details className="group border-t border-border/60 px-4 py-3">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
         <span className="min-w-0">
-          <span className="block font-mono text-micro uppercase tracking-[0.14em] text-muted-foreground">interaction</span>
+          <span className="block text-micro font-medium text-muted-foreground">Interaction</span>
           <span className="mt-1 block text-mini text-foreground">
             {value ? <>
               <span className="block">Questions: {modeLabels[value.questions]}</span>

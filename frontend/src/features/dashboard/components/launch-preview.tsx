@@ -43,7 +43,7 @@ export function useLaunchPreview(conduit: Conduit | undefined, path: string, sch
   return {
     ready: !scope || !!data?.launchDigest,
     data,
-    panel: !scope ? null : <section aria-label="Review before launch" className="mt-4 space-y-2 rounded border border-border p-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+    panel: !scope ? null : <section aria-label="Review before launch" className="mt-4 space-y-2 rounded-md border border-border p-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">
       {current?.error ? <div role="alert" className="text-destructive">{current.error}</div> :
         !data ? <div role="status">{path.trim() ? "Checking the project…" : "Choose a working folder."}</div> :
         <>

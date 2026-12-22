@@ -261,11 +261,11 @@ export function Now() {
   if (!now.length) return null;
   return (
     <section aria-label="Now" className="mb-4">
-      <h2 className="px-2.5 pb-1 font-sans text-label text-muted-foreground">Now</h2>
-      <ul>
+      <h2 className="px-2 pb-1.5 font-sans text-label font-medium text-muted-foreground">Now</h2>
+      <ul className="rounded-lg border border-border bg-card p-1">
         {now.map((session) => (
           <li key={session.id}>
-            <button type="button" onClick={() => showSession(session)} className="flex min-h-15 w-full items-start gap-3 rounded-sm px-2.5 py-2 text-left active:bg-muted">
+            <button type="button" onClick={() => showSession(session)} className="flex min-h-15 w-full items-start gap-3 rounded-md px-2.5 py-2 text-left active:bg-muted">
               <span className="pt-1"><StateIcon state={session.state} ended={session.ended} terminal={session.kind === "terminal"} /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
@@ -297,7 +297,7 @@ export function OpenHeader({ space, desk, onPanel, commands }: {
   const { items, box } = useSessionItems(session);
   const back = () => goBack(() => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(LIST, { replace: true })));
   return (
-    <header className="flex h-13 shrink-0 items-center gap-0.5 border-b border-border bg-card/50 px-1">
+    <header className="flex h-13 shrink-0 items-center gap-0.5 border-b border-border px-1">
       <IconButton label="Back" onClick={back}><ArrowLeft /></IconButton>
       {box || (
         <Menu label="Open in this folder" heading={place?.name} className="w-72" items={[

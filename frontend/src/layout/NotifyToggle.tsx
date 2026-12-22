@@ -49,7 +49,7 @@ export function NotifyToggle({ className }: { className?: string }) {
       title={label}
       data-testid="notify-toggle"
       className={cn(
-        "inline-flex size-11 shrink-0 items-center justify-center rounded-sm border border-border text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary",
+        "inline-flex size-11 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:size-8 pointer-coarse:size-11 focus-visible:outline-2 focus-visible:outline-primary",
         on && "text-primary",
         className,
       )}

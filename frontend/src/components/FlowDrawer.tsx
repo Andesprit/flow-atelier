@@ -191,7 +191,7 @@ export function FlowDrawer({
               <div className="ml-auto flex items-center gap-2">
                 {hasLogs && (
                   <CopyButton
-                    label="copy logs"
+                    label="Copy logs"
                     getText={() => logsToText(logLines ?? [])}
                     testId="flow-drawer-copy-logs"
                   />
@@ -200,11 +200,11 @@ export function FlowDrawer({
                   <Button
                     variant="outline"
                     size="sm"
-                    className="font-mono text-micro"
+                    className="text-label"
                     onClick={onOpenPath}
                     data-testid="flow-drawer-open-path"
                   >
-                    open path
+                    Open path
                   </Button>
                 )}
               </div>
@@ -219,7 +219,7 @@ export function FlowDrawer({
                 {flowId}
               </span>
               <CopyButton
-                label="copy id"
+                label="Copy id"
                 getText={() => flowId}
                 testId="flow-drawer-copy-id"
               />
@@ -231,7 +231,7 @@ export function FlowDrawer({
                 className="shrink-0 text-primary underline-offset-2 hover:underline"
                 data-testid="flow-drawer-open-run"
               >
-                open run page
+                Open run page
               </a>
             </div>
           )}
@@ -305,7 +305,7 @@ export function FlowDrawer({
               }}
               className="text-muted-foreground hover:text-destructive"
             >
-              remove
+              Remove
             </Button>
           )}
           {onCancel && !hideCancel && (
@@ -318,7 +318,7 @@ export function FlowDrawer({
               }}
               className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
             >
-              cancel
+              Cancel
             </Button>
           )}
           {onRunAgain && (
@@ -330,9 +330,9 @@ export function FlowDrawer({
                 onClose();
               }}
               data-testid="drawer-run-again-button"
-              className="font-mono text-micro"
+              className="text-label"
             >
-              run again
+              Run again
             </Button>
           )}
           {onResume && (
@@ -346,7 +346,7 @@ export function FlowDrawer({
               data-testid="drawer-resume-button"
               className="border-primary/50 text-primary hover:bg-primary/10 hover:text-primary"
             >
-              resume
+              Resume
             </Button>
           )}
         </div>
@@ -374,8 +374,8 @@ function StartedWith({
 
   return (
     <section className="mb-4" data-testid="flow-drawer-started-with">
-      <div className="mb-2 font-mono text-mini uppercase tracking-[0.14em] text-muted-foreground">
-        started with
+      <div className="mb-2 text-mini font-medium text-muted-foreground">
+        Started with
       </div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 font-mono text-label">
         {runPath && (
@@ -448,8 +448,8 @@ function ExpandableTasks({
 
   return (
     <section className="mb-4">
-      <div className="mb-2 font-mono text-mini uppercase tracking-[0.14em] text-muted-foreground">
-        tasks
+      <div className="mb-2 text-mini font-medium text-muted-foreground">
+        Tasks
       </div>
       <ul className="space-y-0.5">
         {tasks.map((st) => {
@@ -543,7 +543,7 @@ function NestedConduitTasks({ childRun }: { childRun: LiveRun }) {
 
   return (
     <div className="ml-5 border-l border-primary/30 pl-3 pb-1">
-      <div className="mb-1 font-mono text-micro uppercase tracking-[0.12em] text-primary/70">
+      <div className="mb-1 text-micro font-medium first-letter:uppercase text-primary/70">
         {childRun.conduitName}
       </div>
       <ul className="space-y-0.5">
@@ -681,13 +681,13 @@ function LogsSection({
 
   return (
     <section className="mb-4">
-      <div className="mb-2 font-mono text-mini uppercase tracking-[0.14em] text-muted-foreground">
-        logs
+      <div className="mb-2 text-mini font-medium text-muted-foreground">
+        Logs
       </div>
       <LogLines
         lines={globalLines}
         testId="drawer-logs"
-        className="max-h-[260px] overflow-auto border border-border bg-background px-3 py-2 font-mono text-label leading-relaxed text-muted-foreground"
+        className="max-h-[260px] overflow-auto rounded-sm border border-border bg-background px-3 py-2 font-mono text-label leading-relaxed text-muted-foreground"
       />
       {startedAt && (
         <div className="mt-1 font-mono text-mini text-muted-foreground">
@@ -727,7 +727,7 @@ export function AgentInputSection({
 
   return (
     <section className="mb-4" data-testid="agent-input">
-      <div className="mb-2 font-mono text-mini uppercase tracking-[0.14em] text-primary">
+      <div className="mb-2 text-mini font-medium first-letter:uppercase text-primary">
         {agentInput.taskName
           ? `agent is waiting on you · ${agentInput.taskName}`
           : "agent is waiting on you"}
@@ -743,7 +743,7 @@ export function AgentInputSection({
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder="Type your reply…"
-          className="w-full resize-y border border-border bg-transparent p-2 font-mono text-label text-foreground focus:border-primary"
+          className="w-full resize-y rounded-sm border border-border bg-transparent p-2 font-mono text-label text-foreground focus:border-primary"
         />
         <Button
           type="submit"
@@ -751,7 +751,7 @@ export function AgentInputSection({
           className="w-full text-micro"
           data-testid="agent-input-submit"
         >
-          send reply
+          Send reply
         </Button>
       </form>
     </section>
@@ -806,7 +806,7 @@ export function HitlSection({
 
   return (
     <section className="mb-4">
-      <div className="mb-2 font-mono text-mini uppercase tracking-[0.14em] text-warning">
+      <div className="mb-2 text-mini font-medium first-letter:uppercase text-warning">
         {hitl.taskName
           ? `awaiting human input for task: ${hitl.taskName}`
           : "awaiting human input"}
@@ -816,7 +816,7 @@ export function HitlSection({
           {responses.map((r, i) => (
             <div
               key={i}
-              className="border border-border bg-background px-3 py-1.5 font-mono text-label text-foreground"
+              className="rounded-sm border border-border bg-background px-3 py-1.5 font-mono text-label text-foreground"
             >
               {r}
             </div>
@@ -831,7 +831,7 @@ export function HitlSection({
               <div key={f.name} className="space-y-1">
                 <label
                   htmlFor={`hitl-${f.name}`}
-                  className="block font-mono text-micro uppercase tracking-[0.12em] text-warning"
+                  className="block text-micro font-medium text-warning"
                 >
                   {f.name}
                 </label>
@@ -865,7 +865,7 @@ export function HitlSection({
           )}
           <div className="flex gap-1.5">
             <Button type="submit" size="sm" className="flex-1 text-micro">
-              resume
+              Resume
             </Button>
           </div>
         </form>

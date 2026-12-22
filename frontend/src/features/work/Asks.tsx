@@ -36,10 +36,10 @@ export function Asks({ chat, items, focused, from }: {
 const toComposer = (flow: string) => document.querySelector<HTMLElement>(`[data-composer="${flow}"] textarea`)?.focus();
 
 // It gives way when a phone's keyboard leaves little room.
-const card = "mb-2 overflow-y-auto rounded-md border border-warning bg-card p-3 outline-none";
+const card = "mb-2 overflow-y-auto rounded-lg border border-warning/50 bg-card p-4 shadow-md outline-none";
 /** The answers stay in view below a long question. */
-export const answers = "sticky -bottom-3 -mx-3 -mb-3 mt-1 flex flex-wrap items-center gap-2 border-t border-border bg-card p-3";
-const answerButton = "h-auto min-h-9 whitespace-normal py-1.5 text-left font-sans text-body normal-case tracking-normal pointer-coarse:min-h-11";
+export const answers = "sticky -bottom-4 -mx-4 -mb-4 mt-2 flex flex-wrap items-center gap-2 bg-card px-4 pb-4 pt-3";
+const answerButton = "h-auto min-h-9 whitespace-normal py-1.5 text-left text-body pointer-coarse:min-h-11";
 const From = ({ name }: { name?: string }) => (name ? <p className="mb-1.5 truncate text-label text-warning">{name}</p> : null);
 const More = ({ count }: { count: number }) => (
   count > 0 ? <p className="mt-2 text-label text-muted-foreground">{count} more after this one.</p> : null
@@ -359,7 +359,7 @@ export function Answered({ form }: { form: FormItem }) {
   if (form.url) {
     // What it says may hold a code that the page asks for next.
     return (
-      <p className="my-3 whitespace-pre-wrap break-words rounded-sm border border-border px-3 py-2 text-body">
+      <p className="my-3 whitespace-pre-wrap break-words rounded-md border border-border bg-card px-3.5 py-2.5 text-body">
         {form.text} {form.answer?.length
           ? <a href={form.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">Open the page again</a>
           : <span className="text-muted-foreground">You did not open the page.</span>}
@@ -373,7 +373,7 @@ export function Answered({ form }: { form: FormItem }) {
     return value === undefined ? "" : value === true ? "Yes" : value === false ? "No" : Array.isArray(value) ? value.map(name).join(", ") : name(value);
   };
   return (
-    <div className="my-3 flex gap-2.5 rounded-sm border border-border px-3 py-2 text-body">
+    <div className="my-3 flex gap-2.5 rounded-md border border-border bg-card px-3.5 py-2.5 text-body">
       <MessageCircleQuestion className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
       {!answers.size ? <p className="text-muted-foreground">You skipped the agent's questions.</p> : (
         <dl className="grid min-w-0 gap-1.5">

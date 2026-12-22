@@ -49,7 +49,7 @@ export function TaskCardRunning({ task: initialTask, selected, onClick, onCancel
       data-selected={selected || undefined}
       onClick={onClick}
       className={cn(
-        "group min-w-0 overflow-hidden cursor-pointer border bg-card px-3 py-2.5",
+        "group min-w-0 overflow-hidden cursor-pointer rounded-md border bg-card px-3 py-2.5",
         hitl ? "border-warning border-2 bg-warning/5" : "border-border",
         selected && "border-primary shadow-[0_0_0_1px_var(--color-primary)]",
       )}
@@ -65,18 +65,18 @@ export function TaskCardRunning({ task: initialTask, selected, onClick, onCancel
               onClick={(e) => { e.stopPropagation(); onCancel(); }}
               data-testid="cancel-button"
               aria-label="Cancel task"
-              className="flex h-6 items-center px-1 font-mono text-micro uppercase tracking-[0.12em] text-muted-foreground hover:text-destructive focus-visible:outline-2 focus-visible:outline-primary"
+              className="flex h-6 items-center px-1 text-micro font-medium text-muted-foreground hover:text-destructive focus-visible:outline-2 focus-visible:outline-primary"
             >
-              cancel
+              Cancel
             </button>
           )}
           {hitl ? (
-            <span className="shrink-0 font-mono text-micro uppercase tracking-[0.12em] text-warning">
-              waiting for review
+            <span className="shrink-0 text-micro font-medium text-warning">
+              Waiting for review
             </span>
           ) : (
             <span
-              className="shrink-0 font-mono text-micro uppercase tracking-[0.12em]"
+              className="shrink-0 text-micro font-medium first-letter:uppercase"
               style={{ color: `var(--color-type-${isConduit ? "conduit" : "task"})` }}
             >
               {isConduit ? "conduit" : "task"}
@@ -112,13 +112,13 @@ export function TaskCardRunning({ task: initialTask, selected, onClick, onCancel
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/50 motion-reduce:hidden" />
             <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-primary" />
           </span>
-          live
+          Live
         </span>
       </div>
 
       <div
         ref={logsRef}
-        className="relative mt-2 max-h-[68px] overflow-hidden border border-border/60 bg-background px-2 py-1.5 font-mono text-micro leading-[1.5] text-muted-foreground"
+        className="relative mt-2 max-h-[68px] overflow-hidden rounded-sm border border-border/60 bg-background px-2 py-1.5 font-mono text-micro leading-[1.5] text-muted-foreground"
       >
         {tail.map((line, i) => (
           <div

@@ -9,10 +9,28 @@ import { IconButton } from "./ui";
 const drawn = new Map<string, string>();
 let count = 0;
 
+/** The page's own colours. Mermaid mixes shades from them, so it takes only plain values. */
+const TONES = {
+  dark: { page: "#181512", box: "#282420", edge: "#5d564f", line: "#8f867c", text: "#efebe6", soft: "#1f1c19", mark: "#d89440", note: "#33291b" },
+  light: { page: "#fbfaf8", box: "#ece9e5", edge: "#b9b3ab", line: "#7d756b", text: "#2a2520", soft: "#f4f2ee", mark: "#9a5312", note: "#f6ead8" },
+};
+function tones(theme: string) {
+  const { page, box, edge, line, text, soft, mark, note } = theme === "dark" ? TONES.dark : TONES.light;
+  return {
+    darkMode: theme === "dark", background: page, fontSize: "14px",
+    primaryColor: box, primaryBorderColor: edge, primaryTextColor: text, secondaryColor: soft, secondaryBorderColor: edge, secondaryTextColor: text,
+    tertiaryColor: soft, tertiaryBorderColor: edge, tertiaryTextColor: text, textColor: text, titleColor: text, lineColor: line,
+    mainBkg: box, nodeBorder: edge, nodeTextColor: text, clusterBkg: soft, clusterBorder: edge, edgeLabelBackground: page, defaultLinkColor: line, arrowheadColor: line,
+    actorBkg: box, actorBorder: edge, actorTextColor: text, actorLineColor: edge, signalColor: line, signalTextColor: text,
+    labelBoxBkgColor: box, labelBoxBorderColor: edge, labelTextColor: text, loopTextColor: text, activationBkgColor: soft, activationBorderColor: mark,
+    noteBkgColor: note, noteBorderColor: mark, noteTextColor: text,
+  };
+}
+
 /** Draw a Mermaid diagram as a picture. Inside a picture nothing can run, whatever its text says. */
 async function draw(code: string, theme: string): Promise<string> {
   const { default: mermaid } = await import("mermaid");
-  mermaid.initialize({ startOnLoad: false, theme: theme === "dark" ? "dark" : "default", fontFamily: "system-ui, sans-serif" });
+  mermaid.initialize({ startOnLoad: false, theme: "base", themeVariables: tones(theme), fontFamily: "system-ui, sans-serif" });
   count += 1;
   const { svg, width, height } = await mermaid.render(`diagram-${count}`, code);
   const sized = svg.replace('width="100%"', `width="${Math.ceil(width)}" height="${Math.ceil(height)}"`);
@@ -43,7 +61,7 @@ export function Diagram({ code }: { code: string }) {
   if (asText) return <CodeBlock code={code} name="text" also={turn} />;
   return (
     <div className="group/code relative my-3 w-fit max-w-full">
-      <Picture src={picture} alt="Diagram" className="max-h-[32rem] bg-card p-3" />
+      <Picture src={picture} alt="Diagram" className="max-h-[32rem] rounded-md bg-background p-4" />
       {/* On a phone they are always there, so not on top of the drawing. */}
       <div className="absolute right-1 top-1 flex rounded-sm bg-card opacity-0 transition-opacity focus-within:opacity-100 group-hover/code:opacity-100 pointer-coarse:static pointer-coarse:bg-transparent pointer-coarse:opacity-100">
         {turn}

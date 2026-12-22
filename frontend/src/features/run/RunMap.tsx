@@ -82,10 +82,10 @@ export function RunMap({ tasks, current, selected, onSelect }: Props) {
         </svg>
         {box && (
           <span
-            className="absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-primary px-2.5 py-0.5 font-mono text-mini font-semibold tracking-[0.12em] text-primary-foreground"
+            className="absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-primary px-2.5 py-0.5 text-mini font-semibold text-primary-foreground"
             style={{ left: box.x + box.width / 2, top: box.y - 10 }}
           >
-            YOU ARE HERE
+            You are here
           </span>
         )}
         {layout.nodes.map((n) => {

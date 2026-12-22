@@ -99,7 +99,7 @@ export function RunDetails({ flowId, asked, onTask, waiting, inWorkspace, childr
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h1 className="font-display text-head">{view.conduitName || view.flowId}</h1>
         <span
-          className={`rounded-full border px-3 py-1 font-mono text-label tracking-[0.1em] uppercase ${
+          className={`inline-block rounded-full border px-3 py-1 text-label font-medium first-letter:uppercase ${
             STATUS_STYLE[status] ?? "border-border text-muted-foreground"
           }`}
           data-testid="run-status"

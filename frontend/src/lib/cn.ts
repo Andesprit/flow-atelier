@@ -5,7 +5,7 @@ import { extendTailwindMerge } from "tailwind-merge";
 // drops them next to a real one (`text-primary`): the text falls back to 16px.
 const twMerge = extendTailwindMerge({
   extend: {
-    theme: { text: ["micro", "mini", "label", "body", "data", "panel", "head"] },
+    theme: { text: ["micro", "mini", "label", "body", "data", "read", "panel", "head"] },
   },
 });
 

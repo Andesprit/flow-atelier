@@ -34,14 +34,14 @@ export function NewProjectDialog({ open, onOpenChange, onCreate }: Props) {
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>
-            <em className="text-primary not-italic">new project</em>
+            New project
           </DialogTitle>
-          <DialogDescription>create a new project to organize your tasks</DialogDescription>
+          <DialogDescription>Create a new project to organize your tasks</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-[100px_1fr] items-start gap-4">
           <div>
-            <div className="font-mono text-label uppercase tracking-[0.12em] text-foreground">
-              name
+            <div className="text-label font-medium text-foreground">
+              Name
             </div>
             <div className="mt-0.5 text-label text-muted-foreground">project name</div>
           </div>
@@ -56,10 +56,10 @@ export function NewProjectDialog({ open, onOpenChange, onCreate }: Props) {
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-            cancel
+            Cancel
           </Button>
           <Button type="button" size="sm" onClick={submit} disabled={!name.trim()}>
-            create
+            Create
           </Button>
         </DialogFooter>
       </DialogContent>

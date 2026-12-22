@@ -54,7 +54,7 @@ export function family(sessions: Session[]): { tops: Session[]; under: Map<strin
 const statesOf = (session: Session, under: Map<string, Session[]>): SessionState[] =>
   [session.state, ...(under.get(session.id) ?? []).flatMap((child) => statesOf(child, under))];
 
-const below = "flex min-h-8 shrink-0 items-center gap-2 border-t border-border px-3 text-label text-muted-foreground hover:text-foreground pointer-coarse:min-h-11";
+const below = "mx-1.5 flex min-h-8 shrink-0 items-center gap-2 rounded-sm px-2 text-body text-muted-foreground last:mb-1.5 hover:bg-muted/60 hover:text-foreground pointer-coarse:min-h-11";
 
 /** Which flows the list shows. */
 type Shelf = "open" | "snoozed" | "archived";
@@ -136,9 +136,9 @@ export function Sidebar({ phone, hidden, onPhone, onFind }: {
     </>
   );
   return (
-    <nav aria-label="Folders and flows" className={cn("flex h-full flex-col", !phone && "bg-card/50")}>
+    <nav aria-label="Folders and flows" className="flex h-full flex-col">
       {phone ? <ListHeader title={TITLES[shelf]} onAdd={() => setAdding(true)} onFind={onFind} /> : (
-        <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border pl-3 pr-1 text-body pointer-coarse:h-12">
+        <div className="flex h-10 shrink-0 items-center gap-0.5 pl-3.5 pr-1.5 text-body pointer-coarse:h-12">
           <span className="min-w-0 flex-1 text-muted-foreground">{main ? <NowMenu /> : TITLES[shelf]}</span>
           {HERE && onPhone && <IconButton label="Use on your phone" onClick={onPhone}><Smartphone /></IconButton>}
           <IconButton label="Add a folder" onClick={() => setAdding(true)}><FolderPlus /></IconButton>
@@ -266,7 +266,7 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
 
   return (
     <div className={cn(worktree && "ml-3")}>
-      <div onContextMenu={openMenu} className={cn("group/space flex items-center rounded-sm hover:bg-muted", current && "bg-muted/60")}>
+      <div onContextMenu={openMenu} className={cn("group/space flex items-center rounded-sm hover:bg-muted/60")}>
         <IconButton label={`${folded ? "Unfold" : "Fold"} ${title}`} aria-expanded={!folded} onClick={() => toggleFold(path)}
           className={cn("size-6 hover:bg-transparent", !count && !space.worktrees.length && "opacity-40")}>
           <ChevronRight className={cn("size-3! transition-transform", !folded && "rotate-90")} />
@@ -276,7 +276,7 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
           onClick={() => (window.matchMedia(PHONE).matches ? toggleFold(path) : setSpace(path))}
           className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left text-body pointer-coarse:min-h-11">
           {worktree && <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />}
-          <span className={cn("truncate", !worktree && "font-medium")}>{title}</span>
+          <span className={cn("truncate", !worktree && "font-medium", !current && "text-muted-foreground")}>{title}</span>
           {branch && <span className="min-w-0 shrink-[2] truncate font-mono text-micro text-muted-foreground">{branch}</span>}
           {state && <span className="ml-auto pr-1"><StateIcon state={state} /></span>}
         </button>
@@ -288,7 +288,7 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
         </span>
       </div>
       {!folded && count > 0 && (
-        <ul className="ml-3 border-l border-border pl-1.5">
+        <ul className="pl-3">
           {(all ? group : shown).map((session) => <Family key={session.id} session={session} under={under} />)}
           {rest > 0 && (
             <li><button type="button" onClick={() => setAll(!all)}
@@ -322,7 +322,7 @@ function Lost({ path, group = [], under }: { path: string; group?: Session[]; un
           <IconButton label={`More for ${name}`} className="size-6"><EllipsisVertical /></IconButton>
         </Menu>
       </div>
-      <ul className="ml-3 border-l border-border pl-1.5">
+      <ul className="pl-3">
         {group.map((session) => <Family key={session.id} session={session} under={under} />)}
       </ul>
     </section>
@@ -366,8 +366,8 @@ const sees = (flow: string) => {
   return !!detail && "images" in detail && detail.images;
 };
 
-const line = "group/row flex items-center rounded-sm hover:bg-muted aria-[current]:bg-muted";
-const inner = "flex min-h-7 min-w-0 flex-1 items-center gap-2 pl-1.5 text-left text-body pointer-coarse:min-h-11";
+const line = "group/row flex items-center rounded-sm transition-colors hover:bg-muted/60 aria-[current]:bg-muted";
+const inner = "flex rounded-sm min-h-7 min-w-0 flex-1 items-center gap-2 pl-1.5 text-left text-body pointer-coarse:min-h-11";
 
 const SessionRow = memo(function SessionRow({ session, busy, flows = 0, opened, onFold }: {
   session: Session;
@@ -454,7 +454,7 @@ function Away({ computer }: { computer: Computer }) {
     }} /></div>;
   }
   return (
-    <section aria-label={name} className="mb-1.5 border-t border-border pt-1.5">
+    <section aria-label={name} className="mb-1.5 pt-1.5">
       <div onContextMenu={openMenu} className="group/space flex items-center rounded-sm hover:bg-muted">
         <button type="button" aria-expanded={!folded} onClick={() => useLayout.getState().toggleFold(id)}
           className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pl-1.5 text-left text-body">
@@ -476,7 +476,7 @@ function Away({ computer }: { computer: Computer }) {
         </span>
       </div>
       {!folded && (
-        <ul className={cn("ml-3 border-l border-border pl-1.5", state !== "open" && "opacity-60")}>
+        <ul className={cn("pl-3", state !== "open" && "opacity-60")}>
           {(all ? tops : few).map((flow) => {
             const shown = worst(statesOf(flow, under)) ?? flow.state;
             return (

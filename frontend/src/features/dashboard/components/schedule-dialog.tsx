@@ -32,13 +32,13 @@ interface Props {
 }
 
 const DAYS = [
-  { value: 1, label: "mon" },
-  { value: 2, label: "tue" },
-  { value: 3, label: "wed" },
-  { value: 4, label: "thu" },
-  { value: 5, label: "fri" },
-  { value: 6, label: "sat" },
-  { value: 7, label: "sun" },
+  { value: 1, label: "Mon" },
+  { value: 2, label: "Tue" },
+  { value: 3, label: "Wed" },
+  { value: 4, label: "Thu" },
+  { value: 5, label: "Fri" },
+  { value: 6, label: "Sat" },
+  { value: 7, label: "Sun" },
 ] as const;
 
 function localIsoDefault() {
@@ -170,25 +170,24 @@ export function ScheduleDialog({
       <DialogContent className="w-[calc(100%-2rem)] max-w-lg sm:w-full">
         <DialogHeader>
           <DialogTitle>
-            schedule a{" "}
-            <em className="text-primary not-italic">conduit</em>
+            Schedule a conduit
           </DialogTitle>
           <DialogDescription>
-            choose a conduit and when it should run automatically
+            Choose a conduit and when it should run automatically
           </DialogDescription>
         </DialogHeader>
 
         <div className="max-h-[60vh] overflow-y-auto space-y-5 py-2 pr-3">
           {/* Conduit picker */}
           <div className="space-y-2">
-            <label className="font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">
-              conduit
+            <label className="text-label font-medium text-muted-foreground">
+              Conduit
             </label>
             <Popover open={conduitPickerOpen} onOpenChange={setConduitPickerOpen}>
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="flex w-full items-center justify-between border border-border/60 bg-transparent px-2 py-1.5 text-left font-mono text-label text-foreground hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+                  className="flex w-full items-center justify-between rounded-sm border border-border/60 bg-transparent px-2 py-1.5 text-left font-mono text-label text-foreground hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   <span
                     className={
@@ -237,8 +236,8 @@ export function ScheduleDialog({
 
           {/* Run path */}
           <div className="space-y-2">
-            <label className="font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">
-              run path
+            <label className="text-label font-medium text-muted-foreground">
+              Run path
             </label>
             <input
               aria-label="Schedule working directory"
@@ -254,8 +253,8 @@ export function ScheduleDialog({
           {selectedConduit &&
             Object.keys(selectedConduit.inputs).length > 0 && (
               <div className="space-y-2">
-                <label className="font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">
-                  inputs
+                <label className="text-label font-medium text-muted-foreground">
+                  Inputs
                 </label>
                 <div className="border-t border-border/60">
                   {Object.entries(selectedConduit.inputs).map(
@@ -265,7 +264,7 @@ export function ScheduleDialog({
                         className="grid grid-cols-[120px_1fr] items-start gap-4 border-b border-border/50 py-3"
                       >
                         <div>
-                          <div className="font-mono text-label uppercase tracking-[0.12em] text-foreground">
+                          <div className="text-label font-medium text-foreground">
                             {inputName}
                           </div>
                           <div className="mt-1 text-mini text-muted-foreground">
@@ -294,14 +293,14 @@ export function ScheduleDialog({
               : "Scheduler time · " + (preview.data?.timezone ?? "check your computer")}
           </p>
           {/* Mode tabs */}
-          <div className="flex border border-border">
+          <div className="flex gap-1 rounded-md border border-border p-1">
             {(["once", "recurring"] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setMode(m)}
                 className={cn(
-                  "flex-1 py-2 font-mono text-label uppercase tracking-[0.12em] transition-colors",
+                  "flex-1 rounded-sm py-1.5 text-label font-medium first-letter:uppercase transition-colors",
                   mode === m
                     ? "bg-muted text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -314,8 +313,8 @@ export function ScheduleDialog({
 
           {mode === "once" ? (
             <div className="space-y-2">
-              <label className="font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">
-                run at
+              <label className="text-label font-medium text-muted-foreground">
+                Run at
               </label>
               <input
                 type="datetime-local"
@@ -327,8 +326,8 @@ export function ScheduleDialog({
           ) : (
             <div className="space-y-5">
               <div className="space-y-2">
-                <label className="font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">
-                  on days
+                <label className="text-label font-medium text-muted-foreground">
+                  On days
                 </label>
                 <div className="flex justify-between gap-1">
                   {DAYS.map(({ value, label }) => (
@@ -338,7 +337,7 @@ export function ScheduleDialog({
                       aria-pressed={selectedDays.includes(value)}
                       onClick={() => toggleDay(value)}
                       className={cn(
-                        "flex h-9 w-9 items-center justify-center rounded-full border text-label font-mono uppercase transition-colors",
+                        "flex h-9 w-9 items-center justify-center rounded-full border text-label font-medium transition-colors",
                         selectedDays.includes(value)
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-border text-muted-foreground hover:border-foreground hover:text-foreground",
@@ -351,8 +350,8 @@ export function ScheduleDialog({
               </div>
 
               <div className="space-y-2">
-                <label className="font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">
-                  at times
+                <label className="text-label font-medium text-muted-foreground">
+                  At times
                 </label>
                 <div className="space-y-2">
                   {times.map((time, i) => (
@@ -378,7 +377,7 @@ export function ScheduleDialog({
                   <button
                     type="button"
                     onClick={addTime}
-                    className="flex h-7 w-7 items-center justify-center rounded border border-dashed border-border text-muted-foreground hover:border-foreground hover:text-foreground transition-colors"
+                    className="flex h-7 w-7 items-center justify-center rounded-sm border border-dashed border-border text-muted-foreground hover:border-foreground hover:text-foreground transition-colors"
                   >
                     +
                   </button>
@@ -389,8 +388,8 @@ export function ScheduleDialog({
 
           {/* Name */}
           <div className="space-y-2">
-            <label className="font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">
-              name
+            <label className="text-label font-medium text-muted-foreground">
+              Name
             </label>
             <input
               type="text"
@@ -408,11 +407,11 @@ export function ScheduleDialog({
             size="sm"
             onClick={() => onOpenChange(false)}
           >
-            cancel
+            Cancel
           </Button>
           <Button size="sm" onClick={handleConfirm} disabled={!isValid}>
             <Clock className="size-3.5" aria-hidden />
-            schedule
+            Schedule
           </Button>
         </DialogFooter>
       </DialogContent>

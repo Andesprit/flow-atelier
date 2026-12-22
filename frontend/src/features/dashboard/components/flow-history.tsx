@@ -340,7 +340,7 @@ export function FlowHistory({
             type="button"
             onClick={() => setActiveTab(tab.id)}
             className={cn(
-              "mr-6 pb-2 font-mono text-label uppercase tracking-[0.12em] transition-colors border-b-2 -mb-px",
+              "mr-6 pb-2 text-label font-medium first-letter:uppercase transition-colors border-b-2 -mb-px",
               activeTab === tab.id
                 ? "border-primary text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",
@@ -366,28 +366,28 @@ export function FlowHistory({
       {activeTab === "flows" ? (
         rows.length === 0 ? (
           <div className="py-12 text-center">
-            <div className="font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">
-              no runs yet
+            <div className="text-label font-medium text-muted-foreground">
+              No runs yet
             </div>
             <div className="mt-2 font-mono text-label text-muted-foreground">
-              run a conduit to see it here
+              Run a conduit to see it here
             </div>
           </div>
         ) : (
         <>
-          <div className={cn(HIST_COLS, "items-center border-b border-border font-mono text-mini uppercase tracking-[0.08em] text-muted-foreground")}>
+          <div className={cn(HIST_COLS, "items-center border-b border-border text-mini font-medium text-muted-foreground")}>
             <span />
             {([
-              { col: "flow" as SortCol, label: "run", align: "" },
-              { col: "duration" as SortCol, label: "duration", align: "hidden sm:flex" },
-              { col: "started" as SortCol, label: "started", align: "" },
-              { col: "state" as SortCol, label: "state", align: "flex-row-reverse" },
+              { col: "flow" as SortCol, label: "Run", align: "" },
+              { col: "duration" as SortCol, label: "Duration", align: "hidden sm:flex" },
+              { col: "started" as SortCol, label: "Started", align: "" },
+              { col: "state" as SortCol, label: "State", align: "flex-row-reverse" },
             ]).map(({ col, label, align }) => (
               <button
                 key={col}
                 type="button"
                 onClick={() => toggleSort(col)}
-                aria-label={`Sort by ${label}`}
+                aria-label={`Sort by ${label.toLowerCase()}`}
                 // h-9: the sort targets were 15px tall, under the 24px floor.
                 className={cn(
                   "flex h-9 items-center gap-1 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary",
@@ -537,7 +537,7 @@ export function FlowHistory({
               size="sm"
               onClick={() => setCancelConfirmOpen(false)}
             >
-              keep running
+              Keep running
             </Button>
             <Button
               variant="outline"
@@ -552,7 +552,7 @@ export function FlowHistory({
                 handleDrawerClose();
               }}
             >
-              cancel run
+              Cancel run
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -228,7 +228,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       label: action.name, hint: action.command, icon: <Play />, onSelect: () => { if (space) void runAction(space, action); },
     }));
     return (
-      <div className="flex h-full flex-col overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]" data-testid="workspace">
+      <div className="flex h-full flex-col overflow-hidden bg-background pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]" data-testid="workspace">
         {!listed && space && <OpenHeader space={space} desk={desk} onPanel={showPanel} commands={saved} />}
         {trouble}
         <div hidden={!listed} className="relative min-h-0 flex-1">
@@ -248,24 +248,24 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       </div>
     );
   }
+  // A narrow window has no room for both sides.
+  const beside = sidebar && !(tight && panel);
   return (
     <div className="flex h-full overflow-hidden" data-testid="workspace">
-      {/* A narrow window has no room for both sides. */}
-      {sidebar && !(tight && panel) && (
-        <aside className="relative shrink-0 border-r border-border" style={{ width: sideWidth }}>
+      {beside && (
+        <aside className="relative shrink-0" style={{ width: sideWidth }}>
           <Sidebar onPhone={() => setPairing(true)} />
           <Edge at="right" label="Resize the sidebar" width={sideWidth} onResize={(width) => useLayout.setState({ sideWidth: width })} />
         </aside>
       )}
+      <div className={cn("mb-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-background max-lg:mt-2", !beside && "ml-2")}>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-9 shrink-0 items-stretch border-b border-border bg-card/50 pointer-coarse:h-12">
-          <span className="flex items-center px-1">
-            <IconButton label="Sidebar" shortcut="Mod+B" aria-pressed={sidebar} onClick={toggleSidebar}><PanelLeft /></IconButton>
-          </span>
+        <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-1.5 pointer-coarse:h-12">
+          <IconButton label={sidebar ? "Hide the sidebar" : "Show the sidebar"} shortcut="Mod+B" onClick={toggleSidebar}><PanelLeft /></IconButton>
           {space && <Tabs space={space} tabs={desk.tabs} active={desk.active} />}
           <span className="flex-1" />
           {space && (
-            <span className="flex items-center gap-0.5 px-1">
+            <span className="flex items-center gap-0.5">
               <CommandMenu space={space} />
               {HERE && <OpenIn space={space} file={view?.kind === "file" ? view.ref : undefined} line={view?.kind === "file" ? view.line : undefined} />}
               {tab && (
@@ -281,11 +281,12 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         <Stage space={space} active={desk.active} phone={false} shown />
       </div>
       {panel && space && (
-        <aside ref={side} tabIndex={-1} onKeyDown={stepRows} className="relative shrink-0 border-l border-border bg-card/50 outline-none" style={{ width: panelWidth }} aria-label={PANELS.find((p) => p.id === panel)?.name}>
+        <aside ref={side} tabIndex={-1} onKeyDown={stepRows} className="relative shrink-0 border-l border-border outline-none" style={{ width: panelWidth }} aria-label={PANELS.find((p) => p.id === panel)?.name}>
           <Edge at="left" label="Resize the panel" width={panelWidth} onResize={(width) => useLayout.setState({ panelWidth: width })} />
           {panelBody(panel)}
         </aside>
       )}
+      </div>
       {dialogs}
     </div>
   );
@@ -296,10 +297,14 @@ function NewFlow({ space }: { space: string }) {
   // What to do with the chosen flows stands there.
   if (useChosen((s) => s.ids.length > 0)) return null;
   return (
-    <button type="button" onClick={() => void openChat(space)}
-      className="absolute bottom-[calc(1rem+var(--safe-bottom))] right-4 inline-flex h-13 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground shadow-xl active:brightness-90">
-      <MessageSquarePlus className="size-4.5" /> New flow
-    </button>
+    <>
+      {/* The list fades out below the button. */}
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(6.5rem+var(--safe-bottom))] bg-gradient-to-t from-background from-45%" />
+      <button type="button" onClick={() => void openChat(space)}
+        className="absolute bottom-[calc(1rem+var(--safe-bottom))] right-4 inline-flex h-13 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground shadow-xl active:brightness-90">
+        <MessageSquarePlus className="size-4.5" /> New flow
+      </button>
+    </>
   );
 }
 
@@ -337,9 +342,9 @@ function Stage({ space, active, phone, shown: onShow }: {
 function Tabs({ space, tabs, active }: { space: string; tabs: Tab[]; active: string | null }) {
   const { edit } = useLayout.getState();
   return (
-    <div className="flex min-w-0 items-stretch overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label="Open tabs">
+    <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label="Open tabs">
       {tabs.map((tab) => <TabButton key={tab.id} tab={tab} space={space} active={tab.id === active} />)}
-      <span className="sticky right-0 flex items-center bg-card px-1">
+      <span className="sticky right-0 flex items-center bg-background">
         <Menu label="Open in a new tab" items={[
           { label: "Flow", icon: <MessageSquarePlus />, shortcut: "Alt+N", onSelect: () => void openChat(space) },
           { label: "Terminal", icon: <SquareTerminal />, shortcut: "Mod+J", onSelect: () => void openTerminal(space) },
@@ -378,12 +383,12 @@ function TabButton({ tab, space, active }: { tab: Tab; space: string; active: bo
         if (from) { e.preventDefault(); edit(space, (desk) => moveTab(desk, from, tab.id)); }
       }}
       onAuxClick={(e) => { if (e.button === 1) void close(); }}
-      className={cn("group/tab relative flex max-w-52 shrink-0 scroll-mr-11 items-center border-r border-border pr-1 text-body",
-        active ? "bg-background text-foreground after:absolute after:inset-x-0 after:-bottom-px after:h-px after:bg-background" : "text-muted-foreground hover:text-foreground")}
+      className={cn("group/tab relative flex h-7 max-w-52 shrink-0 scroll-mr-11 items-center rounded-sm pr-1 text-body transition-colors pointer-coarse:h-10",
+        active ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground")}
     >
       <button type="button" role="tab" aria-selected={active} title={name}
         onClick={() => edit(space, (desk) => focusPane(desk, tab.id, tab.focus))}
-        className="flex h-full min-w-0 items-center gap-2 pl-3 pr-1 outline-offset-[-2px] [&>svg]:size-3.5 [&>svg]:shrink-0">
+        className="flex h-full min-w-0 items-center gap-2 pl-2.5 pr-1 outline-offset-[-2px] [&>svg]:size-3.5 [&>svg]:shrink-0">
         {icon}
         <span className="truncate">{name}</span>
         {all.length > 1 && <span className="shrink-0 text-micro text-muted-foreground">+{all.length - 1}</span>}

@@ -83,9 +83,9 @@ IconButton.displayName = "IconButton";
 
 export const STATES: Record<SessionState, { label: string; icon: typeof Circle; tone: string }> = {
   working: { label: "Working", icon: LoaderCircle, tone: "text-primary animate-spin [animation-duration:1.6s]" },
-  blocked: { label: "Needs you", icon: CircleAlert, tone: "text-warning" },
-  failed: { label: "Failed", icon: CircleX, tone: "text-destructive" },
-  done: { label: "Done", icon: CircleCheck, tone: "text-ok" },
+  blocked: { label: "Needs you", icon: CircleAlert, tone: "text-warning [&>circle]:fill-current/20" },
+  failed: { label: "Failed", icon: CircleX, tone: "text-destructive [&>circle]:fill-current/20" },
+  done: { label: "Done", icon: CircleCheck, tone: "text-ok [&>circle]:fill-current/20" },
   idle: { label: "Idle", icon: Circle, tone: "text-muted-foreground/60" },
   ended: { label: "Ended", icon: Circle, tone: "text-muted-foreground/40" },
 };
@@ -223,7 +223,7 @@ export function Menu({
                   item.danger && "text-destructive",
                 )}
               >
-                {item.icon}
+                <span className={cn("contents", !item.danger && "text-muted-foreground")}>{item.icon}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{item.label}</span>
                   {item.hint && (

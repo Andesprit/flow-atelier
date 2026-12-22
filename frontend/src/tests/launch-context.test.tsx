@@ -26,7 +26,7 @@ it("clears unsaved inputs and paths when the same name changes project, source o
   const run = vi.fn();
   const form = (path: string, scope: string) => <InputForm conduit={review(path, scope)} onRun={run} />;
   const { rerender } = render(form("/A", "project-A"));
-  const path = () => screen.getByLabelText("working directory") as HTMLInputElement;
+  const path = () => screen.getByLabelText("Working directory") as HTMLInputElement;
   const text = () => screen.getByLabelText("text") as HTMLInputElement;
   fireEvent.change(path(), { target: { value: "/A/folder" } });
   fireEvent.click(screen.getByLabelText(/Remember this folder/));

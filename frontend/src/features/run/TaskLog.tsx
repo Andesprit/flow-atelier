@@ -153,9 +153,9 @@ export function TaskLog({ task, log, error, live }: Props) {
         )}
         <span className="text-body text-muted-foreground">{statusLabel(task)}</span>
         {live && task.status === "running" && (
-          <span className="flex items-center gap-1.5 font-mono text-mini tracking-[0.12em] text-primary">
+          <span className="flex items-center gap-1.5 text-mini font-medium text-primary">
             <span className="h-2 w-2 rounded-full bg-primary motion-safe:animate-pulse" />
-            LIVE
+            Live
           </span>
         )}
         <span className="flex-1" />

@@ -9,7 +9,7 @@ export function FieldRow({ label, hint, error, children }: {
   return (
     <div className="grid grid-cols-1 items-start gap-1 sm:grid-cols-[140px_1fr] sm:gap-4">
       <div>
-        <div className="font-mono text-label uppercase tracking-[0.12em] text-foreground">{label}</div>
+        <div className="text-label font-medium text-foreground">{label}</div>
         {hint && <div className="mt-0.5 text-label text-muted-foreground">{hint}</div>}
       </div>
       <div>

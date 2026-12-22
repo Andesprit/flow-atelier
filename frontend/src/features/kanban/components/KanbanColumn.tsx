@@ -35,7 +35,7 @@ export function KanbanColumn({ id, title, count, children, onAdd }: Props) {
       className={`flex min-w-0 flex-col transition-colors ${isOver ? "bg-primary/5" : ""}`}
     >
       <header className="flex h-9 items-center justify-between border-b border-border">
-        <span className="font-mono text-body uppercase tracking-[0.16em] text-muted-foreground">
+        <span className="text-body font-medium first-letter:uppercase text-muted-foreground">
           {title}
           <span className="ml-2 tabular-nums text-muted-foreground">
             {count.toString().padStart(2, "0")}
@@ -46,9 +46,9 @@ export function KanbanColumn({ id, title, count, children, onAdd }: Props) {
             type="button"
             onClick={onAdd}
             aria-label={`Add task to ${title}`}
-            className="-mr-1 flex h-9 items-center px-1 font-mono text-body uppercase tracking-[0.14em] text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+            className="-mr-1 flex h-9 items-center px-1 text-body font-medium text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
           >
-            + add
+            + Add
           </button>
         )}
       </header>

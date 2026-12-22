@@ -45,8 +45,8 @@ export function CodeBlock({ code, name, also }: {
 }) {
   const lines = useColour(code, name);
   return (
-    <div className="group/code relative my-3 rounded-sm border border-border bg-card">
-      <pre className="overflow-x-auto p-3 font-mono text-label leading-relaxed">
+    <div className="group/code relative my-3 rounded-md border border-border bg-card">
+      <pre className="overflow-x-auto px-3.5 py-3 font-mono text-label leading-relaxed">
         <code>
           {lines.map((pieces, index) => (
             <span key={index} className="block min-h-[1lh]"><Line pieces={pieces} /></span>
@@ -79,7 +79,7 @@ function parts(space?: string): Components {
     return (
       <button
         type="button"
-        className="rounded-sm text-left font-mono text-[0.92em] text-primary underline-offset-2 hover:underline"
+        className="rounded-sm bg-muted px-1 py-px text-left font-mono text-[0.9em] underline decoration-border-strong decoration-dotted underline-offset-3 hover:text-primary hover:decoration-primary"
         onClick={() => space && openNamed(space, path, line ? Number(line) : undefined)}
       >
         {children}
@@ -96,7 +96,7 @@ function parts(space?: string): Components {
         return <CodeBlock code={text.replace(/\n$/, "")} name={language ?? "text"} />;
       }
       if (space && text.includes("/") && FILE.test(text)) return open(text, text);
-      return <code className="rounded-sm bg-muted px-1 py-px font-mono text-[0.92em]">{children}</code>;
+      return <code className="rounded-sm bg-muted px-1 py-px font-mono text-[0.9em]">{children}</code>;
     },
     a: ({ href = "", children }) => {
       if (space && LOCAL.test(href)) {

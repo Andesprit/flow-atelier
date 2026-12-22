@@ -252,7 +252,7 @@ describe("Designer recovery", () => {
     expect(commandField().value).toBe(CHANGED);
 
     fireEvent.click(screen.getByTestId("new-conduit"));
-    pressUndo(screen.getByLabelText("name"));
+    pressUndo(screen.getByLabelText("Name"));
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(draftCommand()).toBe(CHANGED);
 

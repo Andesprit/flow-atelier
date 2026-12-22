@@ -17,10 +17,10 @@ export function ProjectSelector({ projects, selectedId, onChange, readOnly, noHi
   return (
     <div className="grid grid-cols-1 items-start gap-1 sm:grid-cols-[140px_1fr] sm:gap-4">
       <div>
-        <div id="project-select-label" className="font-mono text-label uppercase tracking-[0.12em] text-foreground">
-          project
+        <div id="project-select-label" className="text-label font-medium text-foreground">
+          Project
         </div>
-        {!noHint && <div className="mt-0.5 text-label text-muted-foreground">assign to project</div>}
+        {!noHint && <div className="mt-0.5 text-label text-muted-foreground">Assign to project</div>}
       </div>
       {readOnly ? (
         <div className="font-mono text-data text-foreground pb-2">

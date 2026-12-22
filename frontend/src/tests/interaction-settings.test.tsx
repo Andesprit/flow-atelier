@@ -24,7 +24,7 @@ function Editor({ initial = configured }: { initial?: InteractionPolicy }) {
 }
 
 function openSettings() {
-  fireEvent.click(screen.getByText("interaction"));
+  fireEvent.click(screen.getByText("Interaction"));
 }
 
 function selectMode(label: string, option: string) {

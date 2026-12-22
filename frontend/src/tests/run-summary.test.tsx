@@ -298,7 +298,7 @@ describe("run page results and next step", () => {
     expect(screen.getAllByRole("listitem")[0].textContent).toContain(RESUME);
     await act(async () => fireEvent.click(screen.getByTestId("copy-step-0")));
     expect(writeText).toHaveBeenCalledWith(RESUME_COPY);
-    expect(screen.getByTestId("copy-step-0").textContent).toBe("copied");
+    expect(screen.getByTestId("copy-step-0").textContent).toBe("Copied");
   });
 
   it("points a nested run's recovery at the run that started it", async () => {
@@ -325,7 +325,7 @@ describe("run page results and next step", () => {
 
     await act(async () => fireEvent.click(screen.getByTestId("copy-step-0")));
     expect(toast.error).toHaveBeenCalled();
-    expect(screen.getByTestId("copy-step-0").textContent).toBe("copy");
+    expect(screen.getByTestId("copy-step-0").textContent).toBe("Copy");
   });
 
   it("explains where a missing run was looked for", async () => {

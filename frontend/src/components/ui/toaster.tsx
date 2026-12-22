@@ -11,7 +11,7 @@ export function Toaster() {
       toastOptions={{
         classNames: {
           toast:
-            "!bg-card !border-border !text-foreground !font-mono !text-xs !rounded-sm !pr-9 pointer-coarse:!pr-12 group",
+            "!bg-card !border-border !text-foreground !font-sans !text-body !rounded-md !shadow-xl !pr-9 pointer-coarse:!pr-12 group",
           title: "!text-foreground",
           description: "!text-muted-foreground",
           actionButton: "!bg-primary !text-primary-foreground pointer-coarse:!h-10 pointer-coarse:!px-3",

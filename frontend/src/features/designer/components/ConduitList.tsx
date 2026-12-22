@@ -13,8 +13,8 @@ export function ConduitList({ conduits, activeName, onSelect }: Props) {
       className="w-[220px] shrink-0 overflow-auto border-r border-border bg-background py-7"
     >
       <div className="px-5 pb-5">
-        <span className="font-mono text-micro uppercase tracking-[0.18em] text-muted-foreground">
-          conduits
+        <span className="text-micro font-medium text-muted-foreground">
+          Conduits
         </span>
       </div>
       <div className="flex flex-col gap-1.5 px-3">

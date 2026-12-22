@@ -71,7 +71,7 @@ export function ScheduledJobs({ jobs, onDelete, onAdd }: Props) {
       {onAdd && (
         <div className="flex justify-end mb-3">
           <Button variant="outline" size="sm" onClick={onAdd}>
-            + add
+            + Add
           </Button>
         </div>
       )}
@@ -86,7 +86,7 @@ export function ScheduledJobs({ jobs, onDelete, onAdd }: Props) {
         <ul className="divide-y divide-border/60">
           {jobs.length === 0 && (
             <li className="py-8 text-center font-mono text-body text-muted-foreground">
-              no scheduled jobs
+              No scheduled jobs
             </li>
           )}
           {jobs.map((job) => {
@@ -113,7 +113,7 @@ export function ScheduledJobs({ jobs, onDelete, onAdd }: Props) {
                 </span>
                 <span
                   className={cn(
-                    "shrink-0 font-mono text-micro uppercase tracking-[0.12em]",
+                    "shrink-0 text-micro font-medium first-letter:uppercase",
                     job.schedule.mode === "once" && job.runsCompleted > 0
                       ? "text-[color:var(--color-ok)]/60"
                       : "text-muted-foreground",
@@ -156,9 +156,9 @@ export function ScheduledJobs({ jobs, onDelete, onAdd }: Props) {
       <Dialog open={!!pendingDelete} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>delete schedule</DialogTitle>
+            <DialogTitle>Delete schedule</DialogTitle>
             <DialogDescription>
-              delete{" "}
+              Delete{" "}
               <span className="font-mono text-foreground">
                 {pendingDelete?.schedule.name || pendingDelete?.conduitName}
               </span>
@@ -167,7 +167,7 @@ export function ScheduledJobs({ jobs, onDelete, onAdd }: Props) {
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setPendingDelete(null)}>
-              cancel
+              Cancel
             </Button>
             <Button
               variant="destructive"
@@ -177,7 +177,7 @@ export function ScheduledJobs({ jobs, onDelete, onAdd }: Props) {
                 setPendingDelete(null);
               }}
             >
-              delete
+              Delete
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -41,7 +41,7 @@ export function TaskCard({ task, selected, onClick }: Props) {
       data-task-id={task.name}
       data-selected={selected || undefined}
       className={cn(
-        "group relative h-[80px] border bg-card px-3 py-2.5 transition-colors hover:border-border/90 focus-within:outline-2 focus-within:outline-primary",
+        "group relative h-[80px] rounded-md border bg-card px-3 py-2.5 transition-colors hover:border-border/90 focus-within:outline-2 focus-within:outline-primary",
         hitl ? "border-warning border-2 bg-warning/5" : "border-border",
         selected && "border-primary shadow-[0_0_0_1px_var(--color-primary)]",
         task.column === "done" && "bg-transparent",
@@ -77,18 +77,18 @@ export function TaskCard({ task, selected, onClick }: Props) {
               onClick={() => setRemoveOpen(true)}
               data-testid="remove-button"
               aria-label="Remove task"
-              className="flex h-6 items-center px-1 font-mono text-micro uppercase tracking-[0.12em] text-foreground/50 opacity-0 transition-[opacity,color] group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
+              className="flex h-6 items-center px-1 text-micro font-medium text-foreground/50 opacity-0 transition-[opacity,color] group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
             >
-              remove
+              Remove
             </button>
           )}
           {hitl ? (
-            <span className="shrink-0 font-mono text-micro uppercase tracking-[0.12em] text-warning">
-              waiting for review
+            <span className="shrink-0 text-micro font-medium text-warning">
+              Waiting for review
             </span>
           ) : (
             <span
-              className="shrink-0 font-mono text-micro uppercase tracking-[0.12em]"
+              className="shrink-0 text-micro font-medium first-letter:uppercase"
               style={{ color: `var(--color-type-${isConduit ? "conduit" : "task"})` }}
             >
               {isConduit ? "conduit" : "task"}

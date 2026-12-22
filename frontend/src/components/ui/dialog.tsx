@@ -16,7 +16,7 @@ export const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "anim-overlay fixed inset-0 z-overlay bg-background/70 backdrop-blur-[2px]",
+      "anim-overlay fixed inset-0 z-overlay bg-black/50",
       className,
     )}
     {...props}
@@ -35,14 +35,14 @@ export const DialogContent = React.forwardRef<
       className={cn(
         // anim-dialog owns the centring transform, because the open/close
         // animation animates it.
-        "anim-dialog fixed left-[50%] top-[50%] z-modal grid grid-cols-[minmax(0,1fr)] max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg gap-4 overflow-y-auto border border-border bg-card p-6 shadow-xl rounded-sm",
+        "anim-dialog fixed left-[50%] top-[50%] z-modal grid grid-cols-[minmax(0,1fr)] max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg gap-4 overflow-y-auto rounded-lg border border-border bg-card p-6 shadow-xl",
         className,
       )}
       {...props}
     >
       <Layer />
       {children}
-      <DialogPrimitive.Close className="absolute right-3 top-3 flex size-8 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary">
+      <DialogPrimitive.Close className="absolute right-3 top-3 flex size-8 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary">
         <X className="h-4 w-4" />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
@@ -90,7 +90,7 @@ export function DialogDescription({
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>) {
   return (
     <DialogPrimitive.Description
-      className={cn("font-mono text-xs text-muted-foreground", className)}
+      className={cn("text-body text-pretty text-muted-foreground", className)}
       {...props}
     />
   );

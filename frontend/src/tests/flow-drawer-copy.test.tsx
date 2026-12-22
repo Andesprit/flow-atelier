@@ -58,7 +58,7 @@ describe("FlowDrawer copy actions", () => {
     fireEvent.click(screen.getByTestId("flow-drawer-copy-id"));
     expect(writeText).toHaveBeenCalledWith(FLOW_ID);
     await waitFor(() =>
-      expect(screen.getByTestId("flow-drawer-copy-id").textContent).toBe("copied"),
+      expect(screen.getByTestId("flow-drawer-copy-id").textContent).toBe("Copied"),
     );
   });
 
@@ -84,7 +84,7 @@ describe("FlowDrawer copy actions", () => {
     render(<FlowDrawer open onClose={() => {}} title="goal_loop" flowId={FLOW_ID} />);
     fireEvent.click(screen.getByTestId("flow-drawer-copy-id"));
     expect(toastError).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("flow-drawer-copy-id").textContent).toBe("copy id");
+    expect(screen.getByTestId("flow-drawer-copy-id").textContent).toBe("Copy id");
   });
 
   it("reports a rejected clipboard write instead of claiming success", async () => {
@@ -92,6 +92,6 @@ describe("FlowDrawer copy actions", () => {
     render(<FlowDrawer open onClose={() => {}} title="goal_loop" flowId={FLOW_ID} />);
     fireEvent.click(screen.getByTestId("flow-drawer-copy-id"));
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
-    expect(screen.getByTestId("flow-drawer-copy-id").textContent).toBe("copy id");
+    expect(screen.getByTestId("flow-drawer-copy-id").textContent).toBe("Copy id");
   });
 });

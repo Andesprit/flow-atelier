@@ -68,9 +68,9 @@ export function DateRangePicker({ from, to, onConfirm }: Props) {
           <button
             type="button"
             onClick={handleClear}
-            className="font-mono text-mini uppercase tracking-[0.12em] text-muted-foreground hover:text-foreground"
+            className="text-mini font-medium text-muted-foreground hover:text-foreground"
           >
-            clear
+            Clear
           </button>
           <Button
             type="button"
@@ -78,7 +78,7 @@ export function DateRangePicker({ from, to, onConfirm }: Props) {
             disabled={!hasDraft}
             onClick={handleDone}
           >
-            done
+            Done
           </Button>
         </div>
       </PopoverContent>

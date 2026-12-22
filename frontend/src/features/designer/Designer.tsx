@@ -308,7 +308,7 @@ export function Designer() {
   return (
     <div
       data-route="designer"
-      className="flex h-[calc(100dvh-3.5rem)] w-full border-b border-border"
+      className="flex h-full w-full"
     >
       <section className="relative flex-1">
         <Canvas
@@ -326,11 +326,11 @@ export function Designer() {
           data-testid="designer-actions"
           className="pointer-events-none absolute inset-x-0 top-4 z-10 hidden justify-center lg:flex"
         >
-          <div className="pointer-events-auto flex gap-2 rounded-sm border border-border bg-card/80 px-2 py-1 backdrop-blur">
+          <div className="pointer-events-auto flex items-center gap-1 rounded-md border border-border bg-card p-1 shadow-md">
             <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
               <DialogTrigger asChild>
-                <Button variant="outline" size="sm" data-testid="open-conduit">
-                  open conduit
+                <Button variant="ghost" size="sm" data-testid="open-conduit">
+                  Open conduit
                 </Button>
               </DialogTrigger>
               <OpenConduitDialogContent
@@ -341,18 +341,18 @@ export function Designer() {
             </Dialog>
 
             <div className="mx-1 h-5 w-px bg-border" />
-            <Button variant="outline" size="sm" onClick={() => undo()} title="Undo (Ctrl+Z)">
+            <Button variant="ghost" size="sm" onClick={() => undo()} title="Undo (Ctrl+Z)">
               <Undo2 className="size-3.5" />
             </Button>
-            <Button variant="outline" size="sm" onClick={() => redo()} title="Redo (Ctrl+Shift+Z / Ctrl+Y)">
+            <Button variant="ghost" size="sm" onClick={() => redo()} title="Redo (Ctrl+Shift+Z / Ctrl+Y)">
               <Redo2 className="size-3.5" />
             </Button>
             <div className="mx-1 h-5 w-px bg-border" />
 
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
               <DialogTrigger asChild>
-                <Button variant="outline" size="sm" data-testid="new-conduit">
-                  new conduit
+                <Button variant="ghost" size="sm" data-testid="new-conduit">
+                  New conduit
                 </Button>
               </DialogTrigger>
               <CreateConduitDialogContent
@@ -370,8 +370,8 @@ export function Designer() {
 
             <Sheet open={yamlOpen} onOpenChange={setYamlOpen}>
               <SheetTrigger asChild>
-                <Button variant="outline" size="sm" data-testid="preview-yaml">
-                  preview yaml
+                <Button variant="ghost" size="sm" data-testid="preview-yaml">
+                  Preview YAML
                 </Button>
               </SheetTrigger>
               <PreviewYamlSheetContent conduit={conduit} />
@@ -383,7 +383,7 @@ export function Designer() {
               data-testid="designer-save"
             >
               <Play className="size-3.5" aria-hidden />
-              save conduit
+              Save conduit
             </Button>
           </div>
         </div>
@@ -398,7 +398,7 @@ export function Designer() {
               <button
                 type="button"
                 aria-label="Conduit actions"
-                className="flex size-11 items-center justify-center rounded-sm border border-border bg-card/90 backdrop-blur hover:bg-muted"
+                className="flex size-11 items-center justify-center rounded-md border border-border bg-card shadow-md hover:bg-muted"
               >
                 <Menu className="size-4 text-foreground" />
               </button>
@@ -407,7 +407,7 @@ export function Designer() {
               <Dialog open={pickerOpen} onOpenChange={(open) => { setPickerOpen(open); if (!open) setMenuOpen(false); }}>
                 <DialogTrigger asChild>
                   <button type="button" className={MENU_ITEM}>
-                    open conduit
+                    Open conduit
                   </button>
                 </DialogTrigger>
                 <OpenConduitDialogContent
@@ -420,7 +420,7 @@ export function Designer() {
               <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open) setMenuOpen(false); }}>
                 <DialogTrigger asChild>
                   <button type="button" className={MENU_ITEM}>
-                    new conduit
+                    New conduit
                   </button>
                 </DialogTrigger>
                 <CreateConduitDialogContent
@@ -439,7 +439,7 @@ export function Designer() {
               <Sheet open={yamlOpen} onOpenChange={(open) => { setYamlOpen(open); if (!open) setMenuOpen(false); }}>
                 <SheetTrigger asChild>
                   <button type="button" className={MENU_ITEM}>
-                    preview yaml
+                    Preview YAML
                   </button>
                 </SheetTrigger>
                 <PreviewYamlSheetContent conduit={conduit} />
@@ -452,7 +452,7 @@ export function Designer() {
                 className={`${MENU_ITEM} gap-2 text-primary disabled:pointer-events-none disabled:opacity-40`}
               >
                 <Play className="size-3.5" aria-hidden />
-                save conduit
+                Save conduit
               </button>
             </PopoverContent>
           </Popover>
@@ -476,7 +476,7 @@ export function Designer() {
       <Sheet open={toolPanelOpen} onOpenChange={setToolPanelOpen}>
         <SheetContent side="right" className="w-full overflow-auto sm:max-w-full">
           <SheetHeader>
-            <SheetTitle>tools</SheetTitle>
+            <SheetTitle>Tools</SheetTitle>
           </SheetHeader>
           <ToolPanel conduit={conduit} conduitInputs={conduit.inputs} onAddTask={(task) => { addTask(task); setToolPanelOpen(false); }} onAddInput={addInput} onRemoveInput={removeInput} onInteractionChange={(interaction) => setConduit((prev) => ({ ...prev, interaction }))} />
         </SheetContent>
@@ -486,7 +486,7 @@ export function Designer() {
       <Sheet open={inspectorOpen} onOpenChange={setInspectorOpen}>
         <SheetContent side="right" className="w-full overflow-auto sm:max-w-full">
           <SheetHeader>
-            <SheetTitle>inspector</SheetTitle>
+            <SheetTitle>Inspector</SheetTitle>
           </SheetHeader>
           {selectedTask && (
             <Inspector task={selectedTask} conduit={conduit} conduits={allConduits} onUpdateTask={updateTask} conduitInputs={conduit.inputs} onAddInput={addInput} />
@@ -499,9 +499,9 @@ export function Designer() {
         <button
           type="button"
           onClick={() => setToolPanelOpen(true)}
-          className="fixed right-0 top-1/2 z-dropdown flex min-h-11 w-11 -translate-y-1/2 items-center justify-center rounded-l-md border border-r-0 border-border bg-card/90 py-3 font-mono text-mini uppercase tracking-[0.1em] text-foreground shadow-sm backdrop-blur hover:bg-muted"
+          className="fixed right-0 top-1/2 z-dropdown flex min-h-11 w-11 -translate-y-1/2 items-center justify-center rounded-l-md border border-r-0 border-border bg-card/90 py-3 text-mini font-medium text-foreground shadow-sm backdrop-blur hover:bg-muted"
         >
-          tools
+          Tools
         </button>
       )}
     </div>
@@ -524,7 +524,7 @@ function OpenConduitDialogContent({
     <DialogContent>
       <DialogHeader>
         <DialogTitle>
-          Open a <em className="text-primary not-italic">conduit</em>
+          Open a conduit
         </DialogTitle>
         <DialogDescription>
           Select an existing conduit to edit in the designer.
@@ -561,7 +561,7 @@ function OpenConduitDialogContent({
       </div>
       <DialogFooter>
         <DialogClose asChild>
-          <Button variant="outline" size="sm">cancel</Button>
+          <Button variant="outline" size="sm">Cancel</Button>
         </DialogClose>
       </DialogFooter>
     </DialogContent>
@@ -593,7 +593,7 @@ function CreateConduitDialogContent({
     <DialogContent>
       <DialogHeader>
         <DialogTitle>
-          Create a new <em className="text-primary not-italic">conduit</em>
+          Create a new conduit
         </DialogTitle>
         <DialogDescription>
           Name and describe the conduit. Add tasks in the canvas, then save when ready.
@@ -601,7 +601,7 @@ function CreateConduitDialogContent({
       </DialogHeader>
       <div className="grid gap-4 py-2">
         <div className="grid gap-2">
-          <Label htmlFor="conduit-name">name</Label>
+          <Label htmlFor="conduit-name">Name</Label>
           <Input
             id="conduit-name"
             placeholder="e.g. my_pipeline"
@@ -613,7 +613,7 @@ function CreateConduitDialogContent({
           />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="conduit-desc">description</Label>
+          <Label htmlFor="conduit-desc">Description</Label>
           <Input
             id="conduit-desc"
             placeholder="What this conduit does"
@@ -626,7 +626,7 @@ function CreateConduitDialogContent({
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div className="grid gap-2">
-            <Label htmlFor="conduit-timeout">timeout (seconds)</Label>
+            <Label htmlFor="conduit-timeout">Timeout (seconds)</Label>
             <Input
               id="conduit-timeout"
               type="number"
@@ -637,7 +637,7 @@ function CreateConduitDialogContent({
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="conduit-max-concurrency">max concurrency</Label>
+            <Label htmlFor="conduit-max-concurrency">Max concurrency</Label>
             <Input
               id="conduit-max-concurrency"
               type="number"
@@ -651,10 +651,10 @@ function CreateConduitDialogContent({
       </div>
       <DialogFooter>
         <DialogClose asChild>
-          <Button variant="outline" size="sm">cancel</Button>
+          <Button variant="outline" size="sm">Cancel</Button>
         </DialogClose>
         <Button size="sm" onClick={onCreate} data-testid="create-conduit-submit">
-          create
+          Create
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -670,10 +670,10 @@ function PreviewYamlSheetContent({ conduit }: { conduit: Conduit }) {
     >
       <SheetHeader>
         <SheetTitle>
-          <em className="text-primary not-italic">preview</em> yaml
+          Preview YAML
         </SheetTitle>
         <SheetDescription>
-          read-only · rendered from current canvas state
+          Read-only · rendered from current canvas state
         </SheetDescription>
       </SheetHeader>
       <ScrollArea className="flex-1 px-6 py-4">

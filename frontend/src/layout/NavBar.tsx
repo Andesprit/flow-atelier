@@ -18,9 +18,9 @@ export function TopBar() {
     <header
       data-testid="top-bar"
       className={cn(
-        "sticky top-0 z-sticky flex h-14 items-center gap-1 border-b border-border bg-background/90 px-2 backdrop-blur sm:gap-6 sm:px-6",
+        "z-sticky flex h-14 shrink-0 items-center gap-1 px-2 sm:gap-2 sm:px-4 lg:h-11",
         // The workspace needs the height for its panes, and on a phone it has a menu instead.
-        pathname.startsWith("/work") && "max-lg:hidden sm:h-11 sm:gap-2 sm:px-3 [&>button]:border-transparent",
+        pathname.startsWith("/work") && "max-lg:hidden",
       )}
     >
       {/* A phone has no room for the wordmark beside four 44px nav targets and
@@ -28,7 +28,7 @@ export function TopBar() {
       <NavLink
         to="/dashboard"
         aria-label="flow-atelier home"
-        className={cn("mr-auto h-11 shrink-0 items-center whitespace-nowrap", launcher ? "flex" : "hidden sm:flex")}
+        className={cn("mr-auto h-11 shrink-0 rounded-sm items-center whitespace-nowrap", launcher ? "flex" : "hidden sm:flex")}
       >
         <span className="font-display text-lg leading-none sm:text-xl">
           <span className="hidden sm:inline">flow-</span>
@@ -39,15 +39,15 @@ export function TopBar() {
       {/* Before the nav so it stays on screen on a phone. */}
       <ActiveWork />
 
-      <nav className="flex min-w-0 items-center max-sm:mr-auto max-sm:overflow-x-auto max-sm:[scrollbar-width:none] sm:shrink-0" aria-label="primary">
+      <nav className="flex min-w-0 items-center gap-0.5 max-sm:mr-auto max-sm:overflow-x-auto max-sm:[scrollbar-width:none] sm:shrink-0" aria-label="primary">
         {NAV.map((n) => (
           <NavLink
             key={n.to}
             to={n.to}
             className={({ isActive }) =>
               cn(
-                "flex h-11 items-center rounded-sm px-1.5 font-mono text-mini uppercase tracking-[0.02em] text-muted-foreground hover:text-foreground sm:px-2.5 sm:text-label sm:tracking-[0.12em]",
-                isActive && "text-foreground bg-muted",
+                "flex h-11 items-center rounded-sm px-2 text-label font-medium capitalize text-muted-foreground transition-colors hover:text-foreground sm:px-2.5 sm:text-body lg:h-7 pointer-coarse:h-11",
+                isActive && "bg-muted text-foreground",
                 launcher && n.to !== "/dashboard" && "hidden sm:flex",
               )
             }

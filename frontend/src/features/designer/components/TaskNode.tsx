@@ -29,7 +29,7 @@ export function TaskNode({ data, selected }: NodeProps) {
       data-testid="task-node"
       data-node-name={d.name}
       className={cn(
-        "relative w-[220px] min-h-[88px] border border-border bg-card font-mono text-foreground isolate",
+        "relative w-[220px] min-h-[88px] rounded-md border border-border bg-card font-mono text-foreground shadow-sm isolate",
         selected && "border-primary shadow-[0_0_0_1px_var(--color-primary)]",
       )}
     >
@@ -46,7 +46,7 @@ export function TaskNode({ data, selected }: NodeProps) {
       )}
       <div className="px-3 py-2">
         <span
-          className="font-mono text-micro uppercase tracking-[0.14em]"
+          className="text-micro font-medium"
           style={{ color: toolColor(d.tool) }}
           data-testid="n-tool"
         >

@@ -56,7 +56,7 @@ export const HistRow = React.forwardRef<
             tells two runs of the same recipe apart. */}
         <div className="truncate text-micro text-muted-foreground" title={row.project}>
           {!row.isConduit && (
-            <span className="mr-2" style={{ color: "var(--color-type-task)" }}>task</span>
+            <span className="mr-2" style={{ color: "var(--color-type-task)" }}>Task</span>
           )}
           {row.project?.split(/[\\/]/).filter(Boolean).pop()}
         </div>
@@ -69,7 +69,7 @@ export const HistRow = React.forwardRef<
       </span>
       <span
         className={cn(
-          "text-right text-mini uppercase tracking-[0.08em]",
+          "text-right text-mini font-medium first-letter:uppercase",
           running ? "text-primary" : "text-muted-foreground",
           (row.state === "failed" || row.state === "crashed") && "text-destructive",
           row.tag === "waiting" && "text-warning",

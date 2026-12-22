@@ -21,7 +21,7 @@ export function RemoveTaskDialog({ open, onOpenChange, taskName, onConfirm }: Pr
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>
-            remove <em className="text-primary not-italic">{taskName}</em>?
+            Remove {taskName}?
           </DialogTitle>
           <DialogDescription>
             Are you sure you want to remove this task? This cannot be undone.
@@ -29,7 +29,7 @@ export function RemoveTaskDialog({ open, onOpenChange, taskName, onConfirm }: Pr
         </DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-            cancel
+            Cancel
           </Button>
           <Button
             type="button"
@@ -40,7 +40,7 @@ export function RemoveTaskDialog({ open, onOpenChange, taskName, onConfirm }: Pr
               onOpenChange(false);
             }}
           >
-            remove
+            Remove
           </Button>
         </DialogFooter>
       </DialogContent>

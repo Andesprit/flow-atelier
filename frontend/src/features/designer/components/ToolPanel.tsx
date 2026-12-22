@@ -46,8 +46,8 @@ export function ToolPanel({ conduit, conduitInputs, onAddTask, onAddInput, onRem
       className="overflow-auto bg-background"
     >
       <div className="border-b border-border/60 px-5 py-5">
-        <div className="font-mono text-micro uppercase tracking-[0.18em] text-muted-foreground">
-          conduit
+        <div className="text-micro font-medium text-muted-foreground">
+          Conduit
         </div>
         <h2 className="mt-1 font-display text-panel leading-tight tracking-[-0.01em] text-foreground">
           {conduit.name || "untitled"}
@@ -85,8 +85,8 @@ export function ToolPanel({ conduit, conduitInputs, onAddTask, onAddInput, onRem
       </div>
 
       <div className="border-t border-border/60 px-4 py-5">
-        <span className="mb-3 block font-mono text-micro uppercase tracking-[0.18em] text-muted-foreground">
-          inputs
+        <span className="mb-3 block text-micro font-medium text-muted-foreground">
+          Inputs
         </span>
         {Object.keys(conduitInputs).length > 0 && (
           <div className="mb-3 flex flex-col gap-1">
@@ -118,7 +118,7 @@ export function ToolPanel({ conduit, conduitInputs, onAddTask, onAddInput, onRem
           </div>
         )}
         {isCreatingInput ? (
-          <div className="space-y-2 border border-border/60 p-2">
+          <div className="space-y-2 rounded-sm border border-border/60 p-2">
             <label htmlFor="toolpanel-input-name" className="sr-only">input name</label>
             <input
               id="toolpanel-input-name"
@@ -144,9 +144,9 @@ export function ToolPanel({ conduit, conduitInputs, onAddTask, onAddInput, onRem
             <button
               type="button"
               onClick={handleCreateInput}
-              className="h-11 w-full border border-primary font-mono text-mini uppercase tracking-[0.14em] text-primary hover:bg-primary hover:text-primary-foreground"
+              className="h-11 w-full rounded-sm border border-primary text-mini font-medium text-primary hover:bg-primary hover:text-primary-foreground"
             >
-              create
+              Create
             </button>
           </div>
         ) : (
@@ -155,7 +155,7 @@ export function ToolPanel({ conduit, conduitInputs, onAddTask, onAddInput, onRem
             onClick={() => setIsCreatingInput(true)}
             className="flex h-11 items-center gap-1 font-mono text-label text-primary hover:underline"
           >
-            + add input
+            + Add input
           </button>
         )}
       </div>

@@ -133,7 +133,7 @@ function Inside({ items, groups, agent, live, space }: {
     const { item } = block;
     switch (item.kind) {
       case "assistant":
-        return <div key={item.id} className="my-2 text-sm leading-relaxed"><Markdown text={item.text} space={space} /></div>;
+        return <div key={item.id} className="my-2.5 text-read leading-relaxed"><Markdown text={item.text} space={space} /></div>;
       case "notice":
         return (
           <p key={item.id} role={item.tone === "error" ? "alert" : undefined}
@@ -162,7 +162,7 @@ function Inside({ items, groups, agent, live, space }: {
 /** What the last steps gave: the run's answer. */
 export function Results({ results, space }: { results: RunEndItem["results"]; space: string }) {
   return results.map((result) => (
-    <section key={result.task} aria-label={`Result of ${result.task}`} className="group/result mt-3 text-sm leading-relaxed">
+    <section key={result.task} aria-label={`Result of ${result.task}`} className="group/result mt-3 text-read leading-relaxed">
       {results.length > 1 && <h4 className="mb-1 font-sans text-label text-muted-foreground">{result.task}</h4>}
       {result.code ? <Output>{result.text}</Output> : <Markdown text={result.text} space={space} />}
       <div className="-ml-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/result:opacity-100 pointer-coarse:opacity-100">
@@ -211,7 +211,7 @@ export const RunCard = memo(function RunCard({ item, space, last }: {
 /** A workflow that an agent wrote in the conversation. */
 export function Saved({ item }: { item: WorkflowItem }) {
   return (
-    <div role="group" aria-label={`Workflow ${item.name}`} className="my-3 rounded-sm border border-border px-3 py-2.5">
+    <div role="group" aria-label={`Workflow ${item.name}`} className="my-3 rounded-md border border-border bg-card px-3.5 py-3">
       <p className="flex min-w-0 items-center gap-2 text-body">
         <Workflow className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate">{item.name}</span>
@@ -251,7 +251,7 @@ export function Requests({ flow, focused, from }: { flow: string; focused: boole
 const given = new Map<string, Record<string, string>>();
 
 /** What answers a question stays in view when the question is long. */
-const under = "sticky -bottom-4 -mx-4 -mb-4 border-t border-border bg-card px-4 py-3";
+const under = "sticky -bottom-4 -mx-4 -mb-4 bg-card px-4 pb-4 pt-1";
 
 function Request({ request, focused, from }: { request: InputRequest; focused: boolean; from?: string }) {
   const card = useRef<HTMLFormElement>(null);
@@ -283,7 +283,7 @@ function Request({ request, focused, from }: { request: InputRequest; focused: b
         const answer = ({ 1: "yes", 2: "no" } as const)[e.key as "1" | "2"];
         if (yesNo && answer && !busy && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); decide(answer); }
       }}
-      className="mb-2 grid max-h-[50vh] gap-3 overflow-y-auto rounded-md border border-warning bg-card p-4 outline-none">
+      className="mb-2 grid max-h-[50vh] gap-3 overflow-y-auto rounded-lg border border-warning/50 bg-card p-4 shadow-md outline-none">
       <p className="truncate text-label text-warning">{from && `${from}: `}{request.task} needs you</p>
       <div className="text-sm"><Markdown text={request.prompt} /></div>
       {yesNo ? (

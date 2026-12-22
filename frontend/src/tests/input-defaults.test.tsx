@@ -111,7 +111,7 @@ describe("schedule dialog", () => {
     expect(screen.getByText("branch to start from · default: main")).toBeTruthy();
 
     fireEvent.change(screen.getByPlaceholderText("goal_loop"), { target: { value: "nightly" } });
-    fireEvent.click(screen.getByRole("button", { name: "schedule" }));
+    fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     const [, name, inputs, runPath] = onConfirm.mock.calls[0];
     expect(name).toBe("goal_loop");

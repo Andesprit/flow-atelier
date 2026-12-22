@@ -130,7 +130,7 @@ describe("HITL form draft", () => {
     const view = render(<HitlSection hitl={question("q1")} onRespond={onRespond} />);
     const field = () => screen.getByRole("textbox") as HTMLInputElement;
     fireEvent.change(field(), { target: { value: "ship it" } });
-    fireEvent.click(screen.getByRole("button", { name: "resume" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(onRespond).toHaveBeenCalledWith({ response: "ship it" });
     view.rerender(<HitlSection hitl={question("q1")} onRespond={onRespond} />);
     expect(field().value).toBe("ship it");
@@ -141,7 +141,7 @@ describe("HITL form draft", () => {
   it("still rejects an empty answer", () => {
     const onRespond = vi.fn();
     render(<HitlSection hitl={question("q1")} onRespond={onRespond} />);
-    fireEvent.click(screen.getByRole("button", { name: "resume" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(onRespond).not.toHaveBeenCalled();
     expect(screen.getByText("response is required")).toBeTruthy();
   });

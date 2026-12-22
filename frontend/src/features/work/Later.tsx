@@ -193,7 +193,7 @@ export function PlannedHere({ chat }: { chat: ChatDetail }) {
   const plans = all.filter((plan) => plan.chat === chat.id);
   if (!plans.length) return null;
   return (
-    <div className="mb-2 rounded-sm border border-border bg-card/60 p-1">
+    <div className="mb-2 rounded-md border border-border bg-card p-1">
       {plans.map((plan) => (
         <div key={plan.id} className="flex min-h-8 items-center gap-1 pl-2 text-body">
           <Clock3 className="size-3.5 shrink-0 text-muted-foreground" />

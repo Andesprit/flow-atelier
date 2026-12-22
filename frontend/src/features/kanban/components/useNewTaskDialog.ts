@@ -185,16 +185,16 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
 
   const stepTitle = () => {
     if (isEditing) return editTask!.name;
-    return step === "pick" ? "new task" : step === "node-detail" ? "configure task" : "new task";
+    return step === "node-detail" ? "Configure task" : "New task";
   };
 
   const stepDesc = () => {
-    if (step === "pick") return "choose type";
-    if (step === "conduit-select") return "pick a conduit";
-    if (step === "conduit-inputs") return `fill inputs · ${conduit.name}`;
-    if (step === "task-nodes") return "add nodes to build your task";
-    if (step === "node-detail") return "configure this task";
-    if (step === "run-task") return "configure & run";
+    if (step === "pick") return "Choose type";
+    if (step === "conduit-select") return "Pick a conduit";
+    if (step === "conduit-inputs") return `Fill inputs · ${conduit.name}`;
+    if (step === "task-nodes") return "Add nodes to build your task";
+    if (step === "node-detail") return "Configure this task";
+    if (step === "run-task") return "Configure & run";
     return "";
   };
 

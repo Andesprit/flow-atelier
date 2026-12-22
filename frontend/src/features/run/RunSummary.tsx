@@ -17,7 +17,7 @@ interface Props {
 }
 
 const BOX = "rounded-md border border-border bg-card p-4";
-const PRE = "max-h-80 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-3 font-mono text-data";
+const PRE = "max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-muted/60 p-3 font-mono text-data";
 
 /**
  * A command shown as text with a copy button; the page never runs it. What is
@@ -26,10 +26,10 @@ const PRE = "max-h-80 overflow-auto whitespace-pre-wrap break-words rounded bg-m
 function Command({ shown, copied, testId }: { shown: string; copied: string; testId: string }) {
   return (
     <div className="flex flex-wrap items-start gap-2">
-      <code className="min-w-0 flex-1 break-all rounded bg-muted/40 px-2 py-1 font-mono text-data select-all">
+      <code className="min-w-0 flex-1 break-all rounded-sm bg-muted/60 px-2 py-1 font-mono text-data select-all">
         {shown}
       </code>
-      <CopyButton label="copy" getText={() => copied} testId={testId} />
+      <CopyButton label="Copy" getText={() => copied} testId={testId} />
     </div>
   );
 }
@@ -41,7 +41,7 @@ function ResultBody({ result }: { result: RunResult }) {
     none: "No result recorded for this task.",
     missing: "Nothing saved for this task.",
   }[result.state];
-  return <p className="font-mono text-data text-muted-foreground">{said}</p>;
+  return <p className="text-data text-muted-foreground">{said}</p>;
 }
 
 /**
@@ -53,10 +53,10 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
   if (error) {
     return (
       <section className={BOX} data-testid="run-summary-error" aria-live="polite">
-        <p className="font-mono text-data text-destructive">
+        <p className="text-data text-destructive">
           Couldn't read this run's results and next step: {error}
         </p>
-        <p className="mt-1 font-mono text-label text-muted-foreground">
+        <p className="mt-1 text-label text-muted-foreground">
           The map and logs below still work.
         </p>
         <Button type="button" variant="outline" size="sm" className="mt-2" onClick={onRetry}>
@@ -67,7 +67,7 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
   }
   if (!summary) {
     return loading ? (
-      <p className="font-mono text-label text-muted-foreground" data-testid="run-summary-loading">
+      <p className="text-label text-muted-foreground" data-testid="run-summary-loading">
         Reading results…
       </p>
     ) : null;
@@ -96,7 +96,7 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
   const steps = summary.results.filter((r) => !answers.includes(r));
   const show = (r: RunResult) => (
     <div key={r.task} className="mt-3" data-testid={`run-result-${r.task}`}>
-      <p className="mb-1 font-mono text-label text-muted-foreground">
+      <p className="mb-1 text-label text-muted-foreground">
         <button
           type="button"
           className="text-primary underline-offset-2 hover:underline"
@@ -115,12 +115,12 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
     : summary.storeNote;
   const step = (s: RunNextStep, i: number) => (
     <li key={i} className="flex flex-col gap-1">
-      <p className="font-mono text-data">{s.what}</p>
+      <p className="text-data">{s.what}</p>
       {s.command && s.copyText && (
         <Command shown={s.command} copied={s.copyText} testId={`copy-step-${i}`} />
       )}
       {s.sideEffects && (
-        <p className="font-mono text-label text-muted-foreground">Effect: {s.sideEffects}</p>
+        <p className="text-label text-muted-foreground">Effect: {s.sideEffects}</p>
       )}
     </li>
   );
@@ -128,7 +128,7 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
   return (
     <section className="flex flex-col gap-4" data-testid="run-summary" aria-label="Results and next step">
       {summary.settledNote && (
-        <p className="font-mono text-label text-warning" data-testid="run-summary-unsettled">
+        <p className="text-label text-warning" data-testid="run-summary-unsettled">
           {summary.settledNote}
         </p>
       )}
@@ -138,7 +138,7 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
           <h2 className="font-display text-panel">What failed</h2>
           {summary.failures.map((f) => (
             <div key={f.task} className="mt-3">
-              <p className="font-mono text-data">
+              <p className="text-data">
                 <button
                   type="button"
                   className="text-primary underline-offset-2 hover:underline"
@@ -152,10 +152,10 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
               {f.excerpt ? (
                 <pre className={`${PRE} mt-1`}>{f.excerpt}</pre>
               ) : (
-                f.reason && <p className="mt-1 font-mono text-data">{f.reason}</p>
+                f.reason && <p className="mt-1 text-data">{f.reason}</p>
               )}
               {f.truncated && (
-                <p className="font-mono text-label text-muted-foreground">
+                <p className="text-label text-muted-foreground">
                   Trimmed; the task's log below has all of it.
                 </p>
               )}
@@ -167,9 +167,9 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
       <div className={cn(BOX, summary.failures.length > 0 && "order-1")} data-testid="run-results">
         <h2 className="font-display text-panel">{heading}</h2>
         {summary.resultsUnavailable ? (
-          <p className="mt-2 font-mono text-data text-destructive">{summary.resultsUnavailable}</p>
+          <p className="mt-2 text-data text-destructive">{summary.resultsUnavailable}</p>
         ) : summary.results.length === 0 ? (
-          <p className="mt-2 font-mono text-data text-muted-foreground">
+          <p className="mt-2 text-data text-muted-foreground">
             No task has saved a result yet.
           </p>
         ) : (
@@ -177,7 +177,7 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
             {answers.map(show)}
             {steps.length > 0 && (
               <details className="mt-3" open={summary.status === "running"}>
-                <summary className="cursor-pointer font-mono text-label text-muted-foreground">
+                <summary className="cursor-pointer text-label text-muted-foreground">
                   {`${answers.length > 0 ? "Earlier steps" : "Show"} (${steps.length})`}
                 </summary>
                 {steps.map(show)}
@@ -187,7 +187,7 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
         )}
         {truncated.length > 0 && (
           <div className="mt-3">
-            <p className="mb-1 font-mono text-label text-muted-foreground">
+            <p className="mb-1 text-label text-muted-foreground">
               Shortened above. Print every result in full:
             </p>
             <Command
@@ -203,13 +203,13 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
         <div className={BOX} data-testid="run-next-steps">
           <h2 className="font-display text-panel">Next step</h2>
           {summary.observedState === "running" && (
-            <p className="mt-1 font-mono text-label text-muted-foreground">{summary.observedNote}</p>
+            <p className="mt-1 text-label text-muted-foreground">{summary.observedNote}</p>
           )}
           <ol className="mt-2 flex flex-col gap-3">{upfront.map(step)}</ol>
           {summary.parentFlowId && (
             <Link
               to={`/runs/${encodeURIComponent(summary.parentFlowId)}`}
-              className="mt-3 inline-block font-mono text-data text-primary underline-offset-2 hover:underline"
+              className="mt-3 inline-block text-data text-primary underline-offset-2 hover:underline"
             >
               Open the run that started this one
             </Link>
@@ -221,7 +221,7 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
       )}
 
       {commands && more.length > 0 && (
-        <details className="order-2 font-mono text-label text-muted-foreground">
+        <details className="order-2 text-label text-muted-foreground">
           <summary className="cursor-pointer">Read more in a terminal ({more.length})</summary>
           <ol className="mt-2 flex flex-col gap-3">
             {more.map((s, i) => step(s, upfront.length + i))}
@@ -231,7 +231,7 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
       )}
 
       {summary.unavailable.length > 0 && (
-        <details className="order-2 font-mono text-label text-muted-foreground">
+        <details className="order-2 text-label text-muted-foreground">
           <summary className="cursor-pointer">What this run did not save ({summary.unavailable.length})</summary>
           <ul className="mt-1 list-disc pl-5">
             {summary.unavailable.map((note) => (

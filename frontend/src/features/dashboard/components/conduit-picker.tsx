@@ -22,10 +22,10 @@ export function ConduitPicker({ selected, onSelect }: Props) {
       {conduits.length === 0 && broken.length === 0 ? (
         <div
           data-testid="conduit-picker"
-          className="border border-border bg-card/60 py-12 text-center"
+          className="rounded-md border border-border bg-card py-12 text-center"
         >
-          <div className="font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">
-            no conduits yet
+          <div className="text-label font-medium text-muted-foreground">
+            No conduits yet
           </div>
           <p className="mx-auto mt-2 max-w-[42ch] text-body leading-relaxed text-muted-foreground">
             A conduit is a saved pipeline of tasks you can run or schedule.
@@ -33,13 +33,13 @@ export function ConduitPicker({ selected, onSelect }: Props) {
           {/* Was flat text naming a destination it didn't take you to. */}
           <Link
             to="/designer"
-            className="mt-4 inline-flex h-11 items-center rounded-sm border border-primary px-4 font-mono text-label uppercase tracking-[0.12em] text-primary hover:bg-primary hover:text-primary-foreground"
+            className="mt-4 inline-flex h-11 items-center rounded-sm border border-primary px-4 text-label font-medium text-primary hover:bg-primary hover:text-primary-foreground"
           >
-            build one in the designer
+            Build one in the designer
           </Link>
         </div>
       ) : conduits.length > 0 && (
-        <div data-testid="conduit-picker" className="border border-border bg-card/60">
+        <div data-testid="conduit-picker" className="overflow-hidden rounded-md border border-border bg-card">
           {conduits.map((c) => (
             <ConduitRow
               key={c.name}
@@ -54,7 +54,7 @@ export function ConduitPicker({ selected, onSelect }: Props) {
         <ul
           data-testid="broken-conduits"
           aria-label="Conduits that cannot run"
-          className="mt-3 border border-destructive/60 bg-card/60"
+          className="mt-3 overflow-hidden rounded-md border border-destructive/40 bg-card"
         >
           {broken.map((c) => (
             <li key={c.name} className="border-b border-border/50 px-4 py-3.5 last:border-b-0 sm:px-5">
@@ -62,8 +62,8 @@ export function ConduitPicker({ selected, onSelect }: Props) {
                 <span className="min-w-0 break-words font-mono text-data leading-tight text-muted-foreground">
                   {c.name}
                 </span>
-                <span className="shrink-0 font-mono text-mini uppercase tracking-[0.14em] text-destructive">
-                  cannot run
+                <span className="shrink-0 text-mini font-medium text-destructive">
+                  Cannot run
                 </span>
               </div>
               <p className="mt-1 whitespace-pre-wrap break-words font-mono text-mini leading-relaxed text-foreground">

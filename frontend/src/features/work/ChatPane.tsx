@@ -94,7 +94,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
       {detail.level === "plan" && !working && !workflow && ended?.kind === "turn_end" && ended.reason === "end_turn" && !detail.queue.length && <GoAhead chat={detail} />}
       {run && !working && (run.status === "failed" || run.status === "crashed") && <Failed run={run} chat={detail} />}
       {(request?.state === "OPEN" || (request?.state === "MERGED" && !working && !detail.archived)) && (
-        <RequestStrip request={request} space={space} repo="" className="mb-2 rounded-sm border border-border bg-card/60 py-1 pl-3 pr-1" onChange={read}
+        <RequestStrip request={request} space={space} repo="" className="mb-2 rounded-md border border-border bg-card py-1 pl-3 pr-1" onChange={read}
           minds={detail.minds === request.number} onMinds={(minds) => void act(api.changeChat(detail.id, { minds }))}
           onDone={() => void archive([detail], true)}
           onFix={working ? undefined : (text) => api.sendMessage(detail.id, { text })} />
@@ -170,7 +170,7 @@ function GoAhead({ chat }: { chat: ChatDetail }) {
     setBusy(false);
   };
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-sm border border-border bg-card/60 py-1.5 pl-3 pr-1.5 text-body">
+    <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-card py-1.5 pl-3 pr-1.5 text-body">
       <span className="basis-full text-muted-foreground sm:flex-1 sm:basis-auto">Go ahead with this plan?</span>
       {(["ask", "edits", "full"] as const).map((level) => (
         <Button key={level} type="button" size="sm" variant="outline" title={LEVEL_NAMES[level].hint} disabled={busy} onClick={() => void go(level)} className="max-sm:flex-1">
@@ -194,7 +194,7 @@ function Failed({ run, chat }: { run: RunItem; chat: ChatDetail }) {
     addDraft(chat.id, { text: FIX });
   };
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-2 rounded-sm border border-border bg-card/60 py-1.5 pl-3 pr-1.5 text-body">
+    <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-border bg-card py-1.5 pl-3 pr-1.5 text-body">
       <span className="min-w-0 basis-full truncate text-muted-foreground sm:flex-1 sm:basis-auto">{run.name} did not finish.</span>
       <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void go(fix)}><Bot className="size-3.5" /> Fix with an agent</Button>
       <Button type="button" size="sm" variant="outline" title="Keeps the steps that are done" disabled={busy} onClick={() => void go(() => api.continueRun(chat.id))}>
@@ -209,7 +209,7 @@ function PinnedPlan({ plan }: { plan: PlanItem }) {
   const done = plan.entries.filter((entry) => entry.status === "completed").length;
   const now = plan.entries.find((entry) => entry.status === "in_progress");
   return (
-    <div className="mb-2 rounded-sm border border-border bg-card/60">
+    <div className="mb-2 rounded-md border border-border bg-card">
       <button type="button" aria-expanded={opened} onClick={() => setOpened(!opened)}
         className="flex min-h-9 w-full items-center gap-2 px-3 text-left text-body">
         <ListTodo className="size-3.5 shrink-0 text-muted-foreground" />

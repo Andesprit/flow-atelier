@@ -9,6 +9,10 @@
 
 :root {
   color-scheme: dark;
+  --shade-near: 0.28;
+  --shade-far: 0.55;
+  /* In `--color-primary-foreground`, which a picture cannot read. */
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23191008' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 6.5 2.3 2.3 4.7-5.3'/%3E%3C/svg%3E");
   --color-type-conduit: oklch(0.80 0.16 70);
   --color-type-task: oklch(0.76 0.17 300);
   --color-type-schedule: oklch(0.75 0.12 190);
@@ -16,20 +20,24 @@
 
 html[data-theme="light"] {
   color-scheme: light;
-  --color-background: oklch(0.985 0.004 80);
-  --color-foreground: oklch(0.22 0.010 60);
-  --color-muted: oklch(0.94 0.004 80);
-  --color-muted-foreground: oklch(0.42 0.010 60);
-  --color-border: oklch(0.86 0.006 70);
-  --color-border-strong: oklch(0.62 0.010 70);
-  /* L 0.48, not 0.62: at 0.62 every piece of `text-primary` in the app landed
+  --shade-near: 0.05;
+  --shade-far: 0.16;
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23fdfaf5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 6.5 2.3 2.3 4.7-5.3'/%3E%3C/svg%3E");
+  --color-frame: oklch(0.952 0.006 80);
+  --color-background: oklch(0.985 0.003 80);
+  --color-foreground: oklch(0.24 0.010 60);
+  --color-card: oklch(0.998 0.001 80);
+  --color-muted: oklch(0.912 0.007 78);
+  --color-muted-foreground: oklch(0.46 0.012 60);
+  --color-border: oklch(0.885 0.007 75);
+  --color-border-strong: oklch(0.63 0.012 70);
+  /* L 0.50, not 0.62: at 0.62 every piece of `text-primary` in the app landed
      at 3.64:1 on this background, under the 4.5:1 floor for small text. */
-  --color-primary: oklch(0.48 0.16 55);
+  --color-primary: oklch(0.50 0.145 52);
   --color-primary-foreground: oklch(0.985 0.004 80);
-  --color-ok: oklch(0.48 0.11 145);
+  --color-ok: oklch(0.48 0.11 150);
   --color-warning: oklch(0.50 0.13 55);
-  --color-destructive: oklch(0.50 0.18 30);
-  --color-card: oklch(0.97 0.004 80);
+  --color-destructive: oklch(0.52 0.18 28);
   --color-accent: oklch(0.90 0.018 70);
   --color-edge: oklch(0.58 0.012 60);
 
@@ -103,6 +111,57 @@ html[data-theme="light"] {
     font-family: var(--font-display);
     font-weight: 400;
     letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  /* What the browser draws itself, in the colours of the page. */
+  html {
+    accent-color: var(--color-primary);
+    caret-color: var(--color-primary);
+    scrollbar-color: var(--color-border-strong) transparent;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-primary) 30%, transparent);
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    appearance: none;
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0.25rem;
+    background: var(--color-background) center / 0.75rem no-repeat;
+    transition: background-color 120ms, border-color 120ms;
+  }
+  input[type="radio"] {
+    border-radius: 50%;
+  }
+  input:is([type="checkbox"], [type="radio"]):not(:disabled) {
+    cursor: pointer;
+  }
+  input:is([type="checkbox"], [type="radio"]):disabled {
+    opacity: 0.5;
+  }
+  input:is([type="checkbox"], [type="radio"]):checked,
+  input[type="checkbox"]:indeterminate {
+    border-color: var(--color-primary);
+    background-color: var(--color-primary);
+  }
+  input[type="checkbox"]:checked {
+    background-image: var(--tick);
+  }
+  input[type="checkbox"]:indeterminate {
+    background-image: linear-gradient(var(--color-primary-foreground), var(--color-primary-foreground));
+    background-size: 0.5rem 2px;
+  }
+  input[type="radio"]:checked {
+    box-shadow: inset 0 0 0 3px var(--color-background);
+  }
+  @media (forced-colors: active) {
+    input[type="checkbox"],
+    input[type="radio"] {
+      appearance: auto;
+    }
   }
   code,
   kbd,
@@ -269,7 +328,7 @@ html[data-theme="light"] {
   left: 12px !important;
   right: auto !important;
   border: 1px solid var(--color-border) !important;
-  border-radius: 4px !important;
+  border-radius: var(--radius-md) !important;
 }
 .react-flow__background {
   display: none !important;

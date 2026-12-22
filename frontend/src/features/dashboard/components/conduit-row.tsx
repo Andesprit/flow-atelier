@@ -19,15 +19,15 @@ export function ConduitRow({
       className={cn(
         // The leading 01/02/03 column is gone: conduits have no order, so the
         // index carried no information the reader could use.
-        "group grid w-full grid-cols-[1fr_auto] items-start gap-4 border-b border-border/50 px-4 py-3.5 text-left last:border-b-0 hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-primary sm:px-5",
-        active && "bg-muted/60",
+        "group grid w-full grid-cols-[1fr_auto] items-start gap-4 border-b border-border/50 px-4 py-3.5 text-left last:border-b-0 hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-primary sm:px-5",
+        active && "bg-muted hover:bg-muted",
       )}
     >
       <div className="min-w-0 space-y-1">
         <div
           className={cn(
             "font-mono text-data leading-tight",
-            active ? "text-primary" : "text-foreground",
+            active ? "font-medium text-foreground" : "text-foreground",
           )}
         >
           {conduit.name}
@@ -48,12 +48,12 @@ export function ConduitRow({
           exactly the moment you were deciding whether to run it. */}
       <span
         className={cn(
-          "shrink-0 whitespace-nowrap pt-0.5 text-right font-mono text-mini uppercase tracking-[0.14em]",
-          active ? "text-primary" : "text-muted-foreground",
+          "shrink-0 whitespace-nowrap pt-0.5 text-right text-mini font-medium first-letter:uppercase",
+          "text-muted-foreground",
         )}
       >
         {conduit.tasks.length} {conduit.tasks.length === 1 ? "task" : "tasks"}
-        {active && <span className="mt-0.5 block text-primary">selected</span>}
+        {active && <span className="mt-0.5 block text-primary">Selected</span>}
       </span>
     </button>
   );

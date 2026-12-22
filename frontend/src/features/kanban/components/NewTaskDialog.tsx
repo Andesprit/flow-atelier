@@ -35,7 +35,7 @@ export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }
       <DialogContent data-testid="new-task-dialog" className="w-[calc(100%-2rem)] max-w-xl p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>
-            <em className="text-primary not-italic">{s.stepTitle()}</em>
+            {s.stepTitle()}
           </DialogTitle>
           <DialogDescription>{s.stepDesc()}</DialogDescription>
         </DialogHeader>
@@ -47,7 +47,7 @@ export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }
               onClick={() => s.setStep("conduit-select")}
               className="rounded-md border border-border px-4 py-6 text-left transition-colors hover:bg-muted/40"
             >
-              <div className="font-mono text-data text-foreground">conduit</div>
+              <div className="text-sm font-medium text-foreground">Conduit</div>
               <div className="mt-1 text-label text-muted-foreground">Run an existing conduit</div>
             </button>
             <button
@@ -55,7 +55,7 @@ export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }
               onClick={() => s.setStep("task-nodes")}
               className="rounded-md border border-border px-4 py-6 text-left transition-colors hover:bg-muted/40"
             >
-              <div className="font-mono text-data text-foreground">task</div>
+              <div className="text-sm font-medium text-foreground">Task</div>
               <div className="mt-1 text-label text-muted-foreground">Build with tasks</div>
             </button>
           </div>
@@ -109,16 +109,16 @@ export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }
                 noHint
               />
               {isCustom && editTask.tool && (
-                <FieldRow label="tool">
+                <FieldRow label="Tool">
                   <div className="pb-2 font-mono text-data text-foreground">
                     {editTask.tool}
                   </div>
                 </FieldRow>
               )}
-              <div className="border-b border-border/60 pb-2 font-mono text-label uppercase tracking-[0.12em] text-primary">
-                run path
+              <div className="border-b border-border/60 pb-2 text-label font-medium text-muted-foreground">
+                Run path
               </div>
-              <FieldRow label="Working Directory" hint="execution path" error={s.fieldErrors.runPath}>
+              <FieldRow label="Working directory" hint="Execution path" error={s.fieldErrors.runPath}>
                 <input
                   value={s.runPath}
                   onChange={(e) => s.setRunPath(e.target.value)}
@@ -128,8 +128,8 @@ export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }
               </FieldRow>
               {!isCustom && Object.keys(editInputs).length > 0 && (
                 <>
-                  <div className="border-b border-border/60 pb-2 font-mono text-label uppercase tracking-[0.12em] text-primary">
-                    inputs
+                  <div className="border-b border-border/60 pb-2 text-label font-medium text-muted-foreground">
+                    Inputs
                   </div>
                   {Object.entries(editInputs).map(([name, hint]) => (
                     <FieldRow key={name} label={name} hint={inputHint(hint)} error={s.fieldErrors[name]}>
@@ -145,16 +145,16 @@ export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }
               )}
               {isCustom && (
                 <>
-                  <div className="border-b border-border/60 pb-2 font-mono text-label uppercase tracking-[0.12em] text-primary">
-                    task / prompt
+                  <div className="border-b border-border/60 pb-2 text-label font-medium first-letter:uppercase text-muted-foreground">
+                    Task / prompt
                   </div>
-                  <FieldRow label="task" hint="Command or prompt to run" error={s.fieldErrors.runPrompt}>
+                  <FieldRow label="Task" hint="Command or prompt to run" error={s.fieldErrors.runPrompt}>
                     <textarea
                       value={s.runPrompt}
                       onChange={(e) => s.setRunPrompt(e.target.value)}
                       placeholder="Command or prompt"
                       rows={3}
-                      className="w-full resize-none border border-border/60 bg-transparent p-2 font-mono text-label text-foreground focus:border-primary"
+                      className="w-full resize-none rounded-sm border border-border/60 bg-transparent p-2 font-mono text-label text-foreground focus:border-primary"
                     />
                   </FieldRow>
                 </>
@@ -171,7 +171,7 @@ export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }
         <DialogFooter>
           {s.step !== "pick" && s.step !== "run-task" && (
             <Button type="button" variant="ghost" size="sm" onClick={s.backStep}>
-              ← back
+              ← Back
             </Button>
           )}
           {s.step === "run-task" && editTask && (
@@ -186,7 +186,7 @@ export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }
               }}
               className="mr-auto text-muted-foreground hover:text-destructive"
             >
-              remove
+              Remove
             </Button>
           )}
           <Button
@@ -195,26 +195,26 @@ export function NewTaskDialog({ open, onOpenChange, editTask, projectId, onRun }
             size="sm"
             onClick={() => onOpenChange(false)}
           >
-            cancel
+            Cancel
           </Button>
           {s.step === "conduit-inputs" && (
             <Button type="button" size="sm" data-testid="ntd-submit" disabled={!s.preview.ready} onClick={s.submitConduit}>
-              add conduit
+              Add conduit
             </Button>
           )}
           {s.step === "task-nodes" && (
             <span className="font-mono text-mini text-muted-foreground">
-              select a tool to add a node
+              Select a tool to add a node
             </span>
           )}
           {s.step === "run-task" && (
             <Button type="button" size="sm" data-testid="ntd-submit" disabled={missing || !s.preview.ready || (!!editTask?.tool && !s.runPrompt.trim())} onClick={s.runTask}>
-              run
+              Run
             </Button>
           )}
           {s.step === "node-detail" && (
             <Button type="button" size="sm" onClick={s.saveNode}>
-              create task
+              Create task
             </Button>
           )}
         </DialogFooter>

@@ -483,10 +483,10 @@ function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask,
             <button
               type="button"
               onClick={onShowTools}
-              className="flex flex-col items-center gap-2 rounded-md border border-border px-8 py-5 text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
+              className="flex flex-col items-center gap-2 rounded-lg border border-border bg-card px-8 py-5 text-muted-foreground shadow-md transition-colors hover:border-border-strong hover:text-foreground"
             >
               <span className="text-head leading-none">+</span>
-              <span className="font-mono text-body">add first task</span>
+              <span className="text-body">Add first task</span>
             </button>
           </div>
         )}
@@ -498,28 +498,28 @@ function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask,
             still reads as a single toolbar rather than loose buttons. */}
         <div
           data-testid="canvas-toolbar"
-          className="absolute inset-x-3 bottom-3 z-dropdown flex flex-wrap items-center justify-center gap-1 rounded-sm border border-border bg-card/80 p-1 backdrop-blur lg:inset-x-auto lg:right-4 lg:bottom-4 lg:gap-1.5"
+          className="absolute inset-x-3 bottom-3 z-dropdown flex flex-wrap items-center justify-center gap-1 rounded-md border border-border bg-card p-1 shadow-md lg:inset-x-auto lg:right-4 lg:bottom-4"
         >
           <ToolbarButton
             icon={<MousePointer2 className="size-3.5" aria-hidden />}
-            label="select"
+            label="Select"
             active={mode === "select"}
             onClick={() => setMode("select")}
           />
           <ToolbarButton
             icon={<Hand className="size-3.5" aria-hidden />}
-            label="pan"
+            label="Pan"
             active={mode === "pan"}
             onClick={() => setMode("pan")}
           />
           <ToolbarButton
             icon={<Maximize2 className="size-3.5" aria-hidden />}
-            label="fit"
+            label="Fit"
             onClick={() => rf.fitView({ padding: 0.2, duration: 200 })}
           />
           <ToolbarButton
             icon={<LayoutGrid className="size-3.5" aria-hidden />}
-            label="organize"
+            label="Organize"
             onClick={handleOrganize}
           />
           <ToolbarButton label="+" onClick={() => rf.zoomIn({ duration: 150 })} />
@@ -583,10 +583,10 @@ function ToolbarButton({
       type="button"
       onClick={onClick}
       className={
-        "flex h-11 min-w-11 items-center justify-center gap-1.5 border px-2.5 font-mono text-mini uppercase tracking-[0.12em] lg:tracking-[0.14em] " +
+        "flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-sm px-2.5 text-label font-medium transition-colors pointer-coarse:h-11 pointer-coarse:min-w-11 " +
         (active
-          ? "border-primary bg-primary/10 text-primary"
-          : "border-border bg-card text-foreground hover:border-primary")
+          ? "bg-muted text-foreground"
+          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground")
       }
     >
       {icon}

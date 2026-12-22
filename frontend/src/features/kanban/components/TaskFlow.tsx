@@ -41,10 +41,10 @@ export function TaskFlow({
   if (step === "task-nodes") {
     return (
       <div className="space-y-3">
-        <div className="font-mono text-mini uppercase tracking-[0.12em] text-muted-foreground">
-          click to add nodes
+        <div className="text-mini font-medium text-muted-foreground">
+          Click to add nodes
         </div>
-        <div className="max-h-60 overflow-auto border border-border">
+        <div className="max-h-60 overflow-auto rounded-md border border-border">
           {TOOL_META.map((t) => (
             <button
               key={t.name}
@@ -65,7 +65,7 @@ export function TaskFlow({
         </div>
         {nodes.length > 0 && (
           <div className="space-y-1 border-t border-border/40 pt-2">
-            <div className="font-mono text-micro uppercase tracking-[0.12em] text-muted-foreground">
+            <div className="text-micro font-medium first-letter:uppercase text-muted-foreground">
               pipeline ({nodes.length})
             </div>
             {nodes.map((n, i) => {
@@ -75,7 +75,7 @@ export function TaskFlow({
                   key={i}
                   type="button"
                   onClick={() => editNode(i)}
-                  className="flex w-full items-center justify-between rounded border border-border/40 px-2 py-1.5 text-left transition-colors hover:border-border"
+                  className="flex w-full items-center justify-between rounded-sm border border-border/40 px-2 py-1.5 text-left transition-colors hover:border-border"
                 >
                   <div className="flex items-center gap-2">
                     <span
@@ -108,8 +108,8 @@ export function TaskFlow({
 
   return (
     <div className="space-y-3">
-      <div className="border-b border-border/60 pb-2 font-mono text-label uppercase tracking-[0.12em] text-muted-foreground">
-        task config
+      <div className="border-b border-border/60 pb-2 text-label font-medium text-muted-foreground">
+        Task config
       </div>
       <div className="space-y-3">
         <ProjectSelector
@@ -117,10 +117,10 @@ export function TaskFlow({
           selectedId={selectedProjectId}
           onChange={setSelectedProjectId}
         />
-        <div className="border-b border-border/60 pb-2 font-mono text-label uppercase tracking-[0.12em] text-primary">
-          run path
+        <div className="border-b border-border/60 pb-2 text-label font-medium text-muted-foreground">
+          Run path
         </div>
-        <FieldRow label="Working Directory" hint="execution path">
+        <FieldRow label="Working directory" hint="Execution path">
           <input
             value={runPath}
             onChange={(e) => setRunPath(e.target.value)}
@@ -128,7 +128,7 @@ export function TaskFlow({
             className="w-full border-0 border-b border-border-strong bg-transparent pb-2 font-mono text-data text-foreground focus:border-primary"
           />
         </FieldRow>
-        <FieldRow label="name" hint="Task identifier" error={fieldErrors.name}>
+        <FieldRow label="Name" hint="Task identifier" error={fieldErrors.name}>
           <input
             value={nodeForm.name}
             onChange={(e) => setNodeForm((f) => ({ ...f, name: slugifyTaskName(e.target.value) }))}
@@ -136,7 +136,7 @@ export function TaskFlow({
             className="w-full border-0 border-b border-border-strong bg-transparent pb-2 font-mono text-data text-foreground focus:border-primary"
           />
         </FieldRow>
-        <FieldRow label="description" hint="What this task does" error={fieldErrors.description}>
+        <FieldRow label="Description" hint="What this task does" error={fieldErrors.description}>
           <input
             value={nodeForm.description}
             onChange={(e) => setNodeForm((f) => ({ ...f, description: e.target.value }))}
@@ -144,13 +144,13 @@ export function TaskFlow({
             className="w-full border-0 border-b border-border-strong bg-transparent pb-2 font-mono text-data text-foreground focus:border-primary"
           />
         </FieldRow>
-        <FieldRow label="task" hint="The command or prompt to run">
+        <FieldRow label="Task" hint="The command or prompt to run">
           <textarea
             value={nodeForm.task}
             onChange={(e) => setNodeForm((f) => ({ ...f, task: e.target.value }))}
             placeholder="Command or prompt"
             rows={3}
-            className="w-full resize-none border border-border/60 bg-transparent p-2 font-mono text-label text-foreground focus:border-primary"
+            className="w-full resize-none rounded-sm border border-border/60 bg-transparent p-2 font-mono text-label text-foreground focus:border-primary"
           />
         </FieldRow>
       </div>

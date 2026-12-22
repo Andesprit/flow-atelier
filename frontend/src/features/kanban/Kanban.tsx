@@ -94,7 +94,7 @@ const ALL_PROJECTS = "__all__";
 // Each column says what to do next rather than "— empty —", which told the
 // reader nothing they could not already see.
 const EMPTY_COLUMN: Record<ColumnId, string> = {
-  todo: "Nothing queued. Use + add to set up a task or conduit run.",
+  todo: "Nothing queued. Use + Add to set up a task or conduit run.",
   in_progress: "Nothing running. Drag a task here, or press run on its card, to start it.",
   done: "No finished runs yet. Completed tasks land here with their logs.",
 };
@@ -291,12 +291,12 @@ export function Kanban() {
   }, [showAllProjects, activeProject.id]);
 
   return (
-    <div className="min-h-[calc(100dvh-3.5rem)] px-4 py-6 lg:px-10 lg:py-10">
+    <div className="min-h-full px-4 py-6 lg:px-10 lg:py-10">
       {/* The 52px serif title that used to sit here repeated the active nav
           item; the top bar's wordmark carries the brand voice now. */}
       <header className="mx-auto mb-6 flex max-w-[1280px] items-baseline justify-between gap-4 border-b border-border pb-4 lg:mb-8">
-        <h1 className="font-mono text-label uppercase tracking-[0.14em] text-foreground">
-          run a task
+        <h1 className="font-display text-head text-foreground">
+          Run a task
         </h1>
       </header>
 
@@ -311,11 +311,11 @@ export function Kanban() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL_PROJECTS}>all projects</SelectItem>
+              <SelectItem value={ALL_PROJECTS}>All projects</SelectItem>
               {projects.map((p) => (
                 <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
               ))}
-              <SelectItem value="__new__">+ new project</SelectItem>
+              <SelectItem value="__new__">+ New project</SelectItem>
             </SelectContent>
           </Select>
 
@@ -351,10 +351,10 @@ export function Kanban() {
                 type="button"
                 disabled={projectHasRunningTasks}
                 onClick={() => setDeleteProjectOpen(true)}
-                className="flex h-9 cursor-pointer items-center gap-1.5 rounded-sm px-2 font-mono text-mini uppercase tracking-[0.12em] text-muted-foreground transition-colors hover:text-destructive focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-muted-foreground"
+                className="flex h-9 cursor-pointer items-center gap-1.5 rounded-sm px-2 text-mini font-medium first-letter:uppercase text-muted-foreground transition-colors hover:text-destructive focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-muted-foreground"
               >
                 <Trash2 className="size-3" aria-hidden />
-                delete project
+                Delete project
               </button>
             )}
           </div>
@@ -392,7 +392,7 @@ export function Kanban() {
                   />
                 ))}
                 {colTasks.length === 0 && (
-                  <p className="border border-dashed border-border px-3 py-4 text-body leading-relaxed text-muted-foreground">
+                  <p className="rounded-md bg-card px-3.5 py-4 text-body leading-relaxed text-muted-foreground">
                     {EMPTY_COLUMN[col.id]}
                   </p>
                 )}
@@ -402,7 +402,7 @@ export function Kanban() {
         </div>
         <DragOverlay dropAnimation={null}>
           {activeTask && (
-            <div className="h-[80px] border border-primary/60 bg-card px-3 py-2.5 shadow-lg">
+            <div className="h-[80px] rounded-md border border-primary/60 bg-card px-3 py-2.5 shadow-lg">
               <div className="min-w-0 font-mono text-data leading-snug text-foreground line-clamp-1">
                 {activeTask.name}
               </div>

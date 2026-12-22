@@ -35,7 +35,7 @@ export const FlowCard = memo(function FlowCard({ item, space }: { item: FlowItem
   }
   return (
     <button type="button" onClick={() => beside(space, session)} title="Show this subflow beside"
-      className="my-1.5 flex min-h-11 w-full items-center gap-2.5 rounded-sm border border-border px-3 py-1.5 text-left text-body transition-colors hover:border-border-strong hover:bg-muted">
+      className="my-1.5 flex min-h-11 w-full items-center gap-2.5 rounded-md border border-border bg-card px-3 py-1.5 text-left text-body transition-colors hover:border-border-strong hover:bg-muted">
       <StateIcon state={session.state === "idle" && (session.ended ?? "end_turn") === "end_turn" ? "done" : session.state} ended={session.ended} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
@@ -82,7 +82,7 @@ export function AtWork({ id, space, focused, shown }: {
   return (
     <>
       {blocked && !near.includes(blocked.id) && <Blocked key={blocked.id} session={blocked} focused={focused} />}
-      {!shown && <div className="mb-2 rounded-sm border border-border bg-card/60">
+      {!shown && <div className="mb-2 rounded-md border border-border bg-card">
         <button type="button" aria-expanded={opened} onClick={() => setOpened(!opened)}
           className="flex min-h-9 w-full items-center gap-2 px-3 text-left text-body pointer-coarse:min-h-11">
           <StateIcon state={blocked ? "blocked" : "working"} />

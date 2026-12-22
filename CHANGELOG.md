@@ -54,6 +54,9 @@
   Changing the agent of a flow takes a fifth of a second, not up to three.
 - `atelier logs` and the page show what an agent said in a step that is still
   running or was cut short. It was missing until the step ended.
+- All pages have a calmer look, in dark and light colours: one clear page on a
+  darker frame, larger text in conversations, and diagrams in the page's own
+  colours.
 - Terminals are not available on Windows yet.
 - See [the workspace guide](https://flow-atelier.andesprit.com/docs/guides/workspace/).
 

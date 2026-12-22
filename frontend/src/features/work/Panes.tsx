@@ -208,7 +208,7 @@ function PaneBar({ pane, space, focused, zoomed, single }: {
   const { edit } = useLayout.getState();
   return (
     <header className={cn("flex h-7 shrink-0 items-center gap-2 border-b pl-3 pr-0.5 text-label pointer-coarse:h-10 [&>svg]:size-3 [&>svg]:shrink-0",
-      focused ? "border-primary text-foreground" : "border-border text-muted-foreground")}>
+      "border-border", focused ? "bg-muted/60 text-foreground" : "text-muted-foreground")}>
       {icon}
       <span className="min-w-0 flex-1 truncate">{name}</span>
       {!single && (
@@ -255,8 +255,8 @@ export function Start({ space, pane }: { space: string; pane?: string }) {
     .filter((s: Session) => s.space === space && !s.archived && s.title !== "New flow")
     .sort((a, b) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0))
     .slice(0, 6);
-  const choice = "flex min-h-12 w-full items-center gap-3 rounded-sm border border-border px-3 text-left text-sm transition-colors hover:border-border-strong hover:bg-muted [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-primary";
-  const hint = "ml-auto text-label text-muted-foreground pointer-coarse:hidden";
+  const choice = "flex min-h-10 w-full items-center gap-3 rounded-sm px-3 text-left text-sm transition-colors hover:bg-muted pointer-coarse:min-h-12 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground";
+  const hint = "ml-auto font-sans text-label text-muted-foreground pointer-coarse:hidden";
   return (
     <div className="flex h-full overflow-y-auto p-6">
       <div className="m-auto w-full max-w-md">
@@ -266,8 +266,8 @@ export function Start({ space, pane }: { space: string; pane?: string }) {
             {at.branch === at.name ? `A worktree of ${at.space.name}` : at.branch}
           </p>
         )}
-        <div className="mt-5 grid gap-2">
-          <button type="button" className={choice} onClick={() => void openChat(space, where)}><MessageSquarePlus />New flow<kbd className={hint}>{keys("Alt+N")}</kbd></button>
+        <div className="mt-5 grid gap-px rounded-md border border-border bg-card p-1 shadow-md">
+          <button type="button" className={cn(choice, "font-medium [&>svg]:text-primary")} onClick={() => void openChat(space, where)}><MessageSquarePlus />New flow<kbd className={hint}>{keys("Alt+N")}</kbd></button>
           <button type="button" className={choice} onClick={() => void openTerminal(space, where)}><SquareTerminal />Open a terminal<kbd className={hint}>{keys("Mod+J")}</kbd></button>
           <button type="button" className={choice} onClick={() => open(space, { kind: "workflow", ref: "" }, where)}><Workflow />Run a workflow</button>
           <button type="button" className={choice} onClick={() => open(space, { kind: "browser", ref: "" }, where)}><AppWindow />View a local site</button>
@@ -275,11 +275,11 @@ export function Start({ space, pane }: { space: string; pane?: string }) {
         </div>
         {recent.length > 0 && (
           <>
-            <h3 className="mb-1 mt-6 font-sans text-label text-muted-foreground">Recent</h3>
+            <h3 className="mb-1 mt-8 px-3 font-sans text-label font-medium tracking-normal text-muted-foreground">Recent</h3>
             <ul>
               {recent.map((session) => (
                 <li key={session.id}>
-                  <button type="button" className="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-body hover:bg-muted pointer-coarse:min-h-11"
+                  <button type="button" className="flex min-h-8 w-full items-center gap-3 rounded-sm px-3.5 text-left text-body transition-colors hover:bg-muted pointer-coarse:min-h-11"
                     onClick={() => open(space, viewOf(session), where)}>
                     <StateIcon state={session.state} ended={session.ended} terminal={session.kind === "terminal"} /><span className="truncate">{session.title}</span>
                   </button>

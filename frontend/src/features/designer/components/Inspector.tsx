@@ -40,8 +40,8 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
         className="overflow-auto bg-background p-7"
       >
         <header className="mb-4 border-b border-border/60 pb-4">
-          <div className="font-mono text-micro uppercase tracking-[0.16em] text-muted-foreground">
-            conduit
+          <div className="text-micro font-medium text-muted-foreground">
+            Conduit
           </div>
           <h2 className="mt-1 font-display text-panel leading-tight tracking-[-0.01em] text-foreground">
             {conduit.name || "untitled"}
@@ -139,8 +139,8 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
       className="overflow-auto bg-background p-7"
     >
       <header className="mb-5 border-b border-border/60 pb-4">
-        <div className="font-mono text-micro uppercase tracking-[0.16em] text-muted-foreground">
-          conduit
+        <div className="text-micro font-medium text-muted-foreground">
+          Conduit
         </div>
         <h2 className="mt-1 font-display text-panel leading-tight tracking-[-0.01em] text-foreground">
           {conduit.name || "untitled"}
@@ -153,8 +153,8 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
       </header>
 
       <header className="mb-5 border-b border-border/60 pb-4">
-        <div className="font-mono text-micro uppercase tracking-[0.16em] text-muted-foreground">
-          task
+        <div className="text-micro font-medium text-muted-foreground">
+          Task
         </div>
         <div
           className="mt-1 font-mono text-data font-bold leading-tight"
@@ -212,7 +212,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
                 aria-label="permissions"
                 value={draft.permissions ?? ""}
                 onChange={(e) => commit({ permissions: (e.target.value || undefined) as ConduitTask["permissions"] })}
-                className="w-full border border-border/60 bg-background px-2 py-1.5 font-mono text-label text-foreground focus:border-primary"
+                className="w-full rounded-sm border border-border/60 bg-background px-2 py-1.5 font-mono text-label text-foreground focus:border-primary"
               >
                 <option value="">not set — full by default</option>
                 <option value="full">full — do anything</option>
@@ -246,7 +246,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
             <PopoverTrigger asChild>
               <button
                 type="button"
-                className="flex w-full items-center justify-between border border-border/60 bg-transparent px-2 py-1.5 text-left font-mono text-label text-foreground hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+                className="flex w-full items-center justify-between rounded-sm border border-border/60 bg-transparent px-2 py-1.5 text-left font-mono text-label text-foreground hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
               >
                 <span>
                   {Object.keys(conduitInputs).length === 0
@@ -275,12 +275,12 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
                 }}
                 className="w-full border-t border-border/60 px-2 py-1.5 text-left font-mono text-label text-primary hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
               >
-                + create new input
+                + Create new input
               </button>
             </PopoverContent>
           </Popover>
           {isCreatingInput && (
-            <div className="mt-2 space-y-2 border border-border/60 p-2">
+            <div className="mt-2 space-y-2 rounded-sm border border-border/60 p-2">
               <input
                 placeholder="name"
                 value={newInputName}
@@ -302,9 +302,9 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
               <button
                 type="button"
                 onClick={handleCreateInput}
-                className="w-full border border-primary py-1 font-mono text-mini uppercase tracking-[0.14em] text-primary hover:bg-primary hover:text-primary-foreground"
+                className="w-full rounded-sm border border-primary py-1 text-mini font-medium text-primary hover:bg-primary hover:text-primary-foreground"
               >
-                create
+                Create
               </button>
             </div>
           )}
@@ -312,7 +312,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
         )}
         <Field label={draft.tool === "tool:conduit" ? "conduit" : "task"}>
           {draft.tool === "tool:conduit" && draft.tasks ? (
-            <div className="border border-border/60 px-2 py-1.5 font-mono text-label text-foreground">
+            <div className="rounded-sm border border-border/60 px-2 py-1.5 font-mono text-label text-foreground">
               Inline body · {draft.tasks.length} tasks
             </div>
           ) : draft.tool === "tool:conduit" ? (
@@ -320,7 +320,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="flex w-full items-center justify-between border border-border/60 bg-transparent px-2 py-1.5 text-left font-mono text-label text-foreground hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+                  className="flex w-full items-center justify-between rounded-sm border border-border/60 bg-transparent px-2 py-1.5 text-left font-mono text-label text-foreground hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   <span className={draft.task ? "text-foreground" : "text-muted-foreground"}>
                     {draft.task || "select conduit…"}
@@ -364,7 +364,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
               value={draft.task}
               onChange={(e) => commit({ task: e.target.value })}
               rows={8}
-              className="w-full resize-y border border-border/60 bg-transparent p-2 font-mono text-label text-foreground focus:border-primary"
+              className="w-full resize-y rounded-sm border border-border/60 bg-transparent p-2 font-mono text-label text-foreground focus:border-primary"
             />
           )}
         </Field>
@@ -439,7 +439,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
                   </div>
                 ))}
                 {hitlAdding ? (
-                  <div className="space-y-1.5 border border-border/60 p-2">
+                  <div className="space-y-1.5 rounded-sm border border-border/60 p-2">
                     <input
                       autoFocus
                       placeholder="input name"
@@ -458,9 +458,9 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
                     <button
                       type="button"
                       onClick={handleHitlAdd}
-                      className="w-full border border-primary py-1 font-mono text-mini uppercase tracking-[0.14em] text-primary hover:bg-primary hover:text-primary-foreground"
+                      className="w-full rounded-sm border border-primary py-1 text-mini font-medium text-primary hover:bg-primary hover:text-primary-foreground"
                     >
-                      add
+                      Add
                     </button>
                   </div>
                 ) : (
@@ -469,7 +469,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
                     onClick={() => setHitlAdding(true)}
                     className="flex items-center gap-1 font-mono text-label text-primary hover:underline"
                   >
-                    + add input
+                    + Add input
                   </button>
                 )}
                 <label className="flex items-start gap-2 font-sans text-label text-foreground">
@@ -502,7 +502,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="flex w-full items-center justify-between border border-border/60 bg-transparent px-2 py-1.5 text-left font-mono text-label text-foreground hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
+                  className="flex w-full items-center justify-between rounded-sm border border-border/60 bg-transparent px-2 py-1.5 text-left font-mono text-label text-foreground hover:border-primary focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   <span>{draft.repeat ? `×${draft.repeat}` : "off"}</span>
                   <span className="text-muted-foreground">▾</span>
@@ -558,7 +558,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
                     }
                   }
                 }}
-                className="mt-2 w-full border border-border/60 bg-muted px-2 py-1.5 font-mono text-label text-foreground focus:border-primary"
+                className="mt-2 w-full rounded-sm border border-border/60 bg-muted px-2 py-1.5 font-mono text-label text-foreground focus:border-primary"
               />
             )}
           </div>
@@ -577,7 +577,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
                     ...(mode === "none" ? { onExhaust: "complete" as const, onFailedTry: "retry" as const } : {}),
                   });
                 }}
-                className="w-full border border-border/60 bg-background px-2 py-1.5 font-mono text-label text-foreground focus:border-primary"
+                className="w-full rounded-sm border border-border/60 bg-background px-2 py-1.5 font-mono text-label text-foreground focus:border-primary"
               >
                 <option value="none">none — run every iteration</option>
                 <option value="until">until — stop when true</option>
@@ -623,7 +623,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
         )}
         {draft.tool === "tool:conduit" && draft.tasks && (
           <Field label="inline loop body">
-            <ol className="space-y-1 border border-border/60 p-2">
+            <ol className="space-y-1 rounded-sm border border-border/60 p-2">
               {draft.tasks.map((child) => (
                 <li key={child.name} className="font-mono text-label text-foreground">
                   {child.name} <span className="text-muted-foreground">· {child.tool}</span>
@@ -680,7 +680,7 @@ export function Inspector({ task, conduit, conduits, onUpdateTask, conduitInputs
                               });
                             }
                           }}
-                          className={`rounded px-1.5 py-0.5 font-mono text-micro uppercase tracking-[0.1em] transition-colors ${
+                          className={`rounded px-1.5 py-0.5 text-micro font-medium first-letter:uppercase transition-colors ${
                             edgeKind === kind
                               ? "bg-primary/15 text-primary"
                               : "text-muted-foreground hover:text-foreground"
@@ -725,7 +725,7 @@ function Field({
 }) {
   return (
     <div>
-      <span className="mb-2 block font-mono text-micro uppercase tracking-[0.16em] text-muted-foreground">
+      <span className="mb-2 block text-micro font-medium first-letter:uppercase text-muted-foreground">
         {label}
       </span>
       {children}

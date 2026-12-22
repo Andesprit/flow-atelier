@@ -70,7 +70,7 @@ function Try({ session, space }: { session: Session; space: string }) {
   };
   const sum = (of: "added" | "removed") => files.reduce((total, file) => total + (file[of] ?? 0), 0);
   return (
-    <article className="rounded-sm border border-border">
+    <article className="overflow-hidden rounded-md border border-border bg-card">
       <button type="button" onClick={() => void showSession(session, apart ? "tab" : "row")} title="Show the whole conversation"
         className="flex min-h-10 w-full items-center gap-2.5 px-3 text-left text-body hover:bg-muted pointer-coarse:min-h-11">
         <StateIcon state={session.state === "idle" && (session.ended ?? "end_turn") === "end_turn" ? "done" : session.state} ended={session.ended} />
@@ -86,7 +86,7 @@ function Try({ session, space }: { session: Session; space: string }) {
           <div className={cn("relative text-sm leading-relaxed", !all && "max-h-40 overflow-hidden")}
             ref={(box) => { if (box && !all && box.scrollHeight <= box.clientHeight + 24) setAll(true); }}>
             {text ? <Markdown text={text} space={session.space} /> : <p className="text-muted-foreground">{session.line || "It said nothing."}</p>}
-            {!all && <span aria-hidden className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-background" />}
+            {!all && <span aria-hidden className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card" />}
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-1 text-body">
             {!all && <button type="button" onClick={() => setAll(true)} className="min-h-7 rounded-sm px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-11">Show all</button>}

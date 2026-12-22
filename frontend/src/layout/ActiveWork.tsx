@@ -34,7 +34,7 @@ const describe = (i: Item) =>
 
 // Short below sm: the nav targets already fill a 390px bar.
 const chip =
-  "inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-sm border px-2 font-mono text-mini uppercase tracking-[0.08em] focus-visible:outline-2 focus-visible:outline-primary sm:px-2.5";
+  "inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-sm border px-2 text-mini font-medium first-letter:uppercase focus-visible:outline-2 focus-visible:outline-primary sm:px-2.5";
 
 /**
  * Shown on every screen while work started in this tab is still going: the
@@ -97,7 +97,7 @@ export function ActiveWork() {
                   {i.waiting ? "? " : "● "}
                   {i.conduitName || i.flowId}
                 </span>
-                <span className="font-mono text-mini uppercase tracking-[0.08em] text-muted-foreground">
+                <span className="text-mini font-medium first-letter:uppercase text-muted-foreground">
                   {i.waiting ? "waiting on you" : "running"} · {i.origin}
                 </span>
               </Link>

@@ -29,6 +29,7 @@ from flow_atelier.services.workspace.requests import Requests
 from flow_atelier.services.workspace.spaces import Spaces
 from flow_atelier.services.workspace.subflows import Subflows, head
 from flow_atelier.services.workspace.terminals import Terminal
+from flow_atelier.services.workspace.tools import ToolServers
 from flow_atelier.services.workspace.workflows import RUN, RunSessions, Workflows
 
 logger = logging.getLogger(__name__)
@@ -121,6 +122,7 @@ class Workspace:
         self.later = Later(self)
         self.requests = Requests(self)
         self.past = Past(self)
+        self.tools = ToolServers(global_dir)
         # Where this server answers on this computer, once it does. Agents get tools from it.
         self.address: str | None = None
         # The models and other choices each agent offered the last time it started.
@@ -347,6 +349,7 @@ class Workspace:
     def _session(self, saved: dict[str, Any], executor: AcpHarnessExecutor | None) -> AgentSession:
         session = AgentSession(saved, executor, self._emit, self._changed, self.workflows)
         session.tools = lambda: self.address and f"{self.address}/mcp"
+        session.given = self.tools.given
         session.rested = self.subflows.rested
         session.others = self.subflows.told_of
         return session
@@ -446,6 +449,12 @@ class Workspace:
         if busy and (phone or self.spaces.settings["keep_awake"]):
             return "-i"
         return "-s" if phone else None
+
+    def equip(self) -> None:
+        """Let idle agents start again with the next message, with the tools as they are now."""
+        for session in self.agents.values():
+            if session.state not in ("working", "blocked"):
+                self._spawn(session.rest())
 
     def put_away(self, session: AgentSession, archived: bool) -> None:
         """Move a chat and its subflows into the archive, or back to the list."""

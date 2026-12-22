@@ -80,6 +80,12 @@ export const api = {
     send<void>("PUT", "/work/actions", { space, actions }),
   settings: () => get<WorkSettings>("/work/settings"),
   changeSettings: (change: Partial<WorkSettings>) => send<WorkSettings>("PATCH", "/work/settings", change),
+  tools: () => get<AgentTools>("/work/tools"),
+  addTools: (text: string) => send<AgentTools & { added: string[] }>("POST", "/work/tools", { text }),
+  takeTools: (harness: string, name: string) => send<AgentTools>("POST", "/work/tools/found", { harness, name }),
+  turnTools: (name: string, on: boolean) => send<AgentTools>("PATCH", `/work/tools/${encodeURIComponent(name)}`, { on }),
+  removeTools: (name: string) => send<AgentTools>("DELETE", `/work/tools/${encodeURIComponent(name)}`),
+  tryTools: (name: string) => send<{ tools: string[] }>("POST", `/work/tools/${encodeURIComponent(name)}/try`),
   editors: () => get<Editor[]>("/work/editors"),
   openIn: (editor: string, space: string, path?: string, line?: number) =>
     send<void>("POST", "/work/editors", { editor, space, path, line }),
@@ -214,6 +220,17 @@ export interface WorkSettings {
   keepAwake: boolean;
   /** This computer can be kept awake. */
   canStayAwake: boolean;
+}
+
+/** Tool servers (MCP), told without their keys. */
+export interface AgentTools {
+  servers: {
+    name: string; about: string; on: boolean;
+    /** Variables it needs that the computer does not have. */
+    missing: string[];
+  }[];
+  /** Those in the settings of one agent. */
+  found: { name: string; harness: string; agent: string; about: string }[];
 }
 
 /** Whether Atelier starts when the person signs in to the computer. */

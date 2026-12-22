@@ -6,6 +6,7 @@ import { HERE } from "@/config/env";
 import { act } from "./actions";
 import { api, type WorkSettings } from "./api";
 import { AtLogin } from "./AtLogin";
+import { Tools } from "./Tools";
 
 const DAYS = [3, 7, 14, 30];
 
@@ -19,14 +20,14 @@ export default function Settings({ onClose }: { onClose: () => void }) {
   };
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent>
+      <DialogContent className="max-h-[92dvh] max-w-xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>For this computer, and every device that opens it.</DialogDescription>
         </DialogHeader>
         {!now && <p role="status" className="text-body text-muted-foreground">Looking…</p>}
         {now && (
-          <div className="grid gap-5">
+          <div className="grid min-w-0 gap-5">
             {HERE && <AtLogin />}
             {now.canStayAwake && (
               <label className="flex items-start gap-2 text-body pointer-coarse:min-h-11">
@@ -46,6 +47,7 @@ export default function Settings({ onClose }: { onClose: () => void }) {
                 <option value="">Never</option>
               </select>
             </label>
+            <Tools />
           </div>
         )}
       </DialogContent>

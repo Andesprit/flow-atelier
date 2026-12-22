@@ -79,6 +79,7 @@ from flow_atelier.services.workspace import git
 from flow_atelier.services.workspace.git import WorkspaceError
 
 if TYPE_CHECKING:
+    from flow_atelier.services.workspace.tools import Given
     from flow_atelier.services.workspace.workflows import Workflows
 
 logger = logging.getLogger(__name__)
@@ -216,6 +217,8 @@ class AgentSession(_ProbeClient):
         # that nothing is left to do here.
         self.key = secrets.token_urlsafe(32)
         self.tools: Callable[[], str | None] = lambda: None
+        # The servers the person gives to every agent.
+        self.given: Callable[[str, bool, bool], list[Given]] = lambda *_: []
         self.rested: Callable[[AgentSession], None] = lambda _: None
         # Says what an agent must know of another flow that the person names in a message.
         self.others: Callable[[AgentSession, str], str] = lambda _, id: ""
@@ -477,14 +480,19 @@ class AgentSession(_ProbeClient):
         self.agent_session = None
         return None
 
-    def _servers(self, caps: Any) -> list[HttpMcpServer]:
-        """Return the tool servers to give the agent: this one's, when it can use them."""
+    def _servers(self, caps: Any) -> list[Given]:
+        """Return the tool servers to give the agent: the person's, and this one's.
+
+        Those with a web address only go to an agent that can use them.
+        """
         address = self.tools()
         mcp = getattr(caps, "mcp_capabilities", None)
-        self.equipped = address is not None and getattr(mcp, "http", False)
+        http = bool(getattr(mcp, "http", False))
+        self.equipped = address is not None and http
+        given = self.given(self.harness, http, bool(getattr(mcp, "sse", False)))
         if not self.equipped:
-            return []
-        return [HttpMcpServer(type="http", name=FLOW_TOOLS, url=address, headers=[
+            return given
+        return [*given, HttpMcpServer(type="http", name=FLOW_TOOLS, url=address, headers=[
             HttpHeader(name="Authorization", value=f"Bearer {self.key}")])]
 
     def on_connect(self, connection: Any) -> None:

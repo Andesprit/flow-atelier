@@ -21,6 +21,10 @@ vi.mock("@/features/work/api", () => ({
     calls.list.push([name, ...args]);
     return Promise.resolve(name === "copyChat" ? { id: "side", kind: "agent", space: "/demo", state: "idle", title: "New flow" }
       : name === "atLogin" ? { supported: false, on: false }
+      : name === "tools" ? { servers: [], found: [{ name: "docs", harness: "codex", agent: "Codex", about: "https://docs.example.com" }] }
+      : name === "takeTools" ? { servers: [{ name: "docs", about: "https://docs.example.com", on: true, missing: [] }], found: [] }
+      : name === "addTools" ? { servers: [{ name: "one", about: "npx one", on: true, missing: [] }], found: [], added: ["one"] }
+      : name === "tryTools" ? { tools: ["greet", "wave"] }
       : name === "settings" ? { archiveAfter: 14, keepAwake: true, canStayAwake: true }
       : name === "changeSettings" ? { archiveAfter: null, keepAwake: true, canStayAwake: true, ...args[0] as object }
       : name === "files" ? { files: [] } : name === "agents" || name === "workflows" ? [] : {});
@@ -107,6 +111,13 @@ describe("the list of flows", () => {
     await waitFor(() => expect(called("changeSettings")).toEqual([
       ["changeSettings", { archiveAfter: null }], ["changeSettings", { keepAwake: false }],
     ]));
+    fireEvent.click(await screen.findByRole("button", { name: "Give docs to every agent" }));
+    await screen.findByRole("checkbox", { name: /docs/ });
+    fireEvent.change(screen.getByRole("textbox", { name: "Add one" }), { target: { value: "npx one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    // It is tried at once.
+    await screen.findByText(/2 tools: greet, wave/);
+    expect(called("addTools")).toEqual([["addTools", "npx one"]]);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
   });
 

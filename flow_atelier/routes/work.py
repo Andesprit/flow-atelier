@@ -116,6 +116,63 @@ async def change_settings(body: Settings, work: Work) -> dict[str, Any]:
     return await read_settings(work)
 
 
+class Pasted(Body):
+    text: str = Field(min_length=1, max_length=50_000)
+
+
+class Found(Body):
+    harness: str
+    name: str
+
+
+class Turned(Body):
+    on: bool
+
+
+@router.get("/tools")
+def list_tools(work: Work) -> dict[str, Any]:
+    """List the tool servers that every agent gets, and those that only one has."""
+    return work.tools.view()
+
+
+@router.post("/tools")
+async def add_tools(body: Pasted, work: Work) -> dict[str, Any]:
+    """Add servers from a command, a web address or the JSON from their docs."""
+    added = work.tools.add(body.text)
+    work.equip()
+    return {**work.tools.view(), "added": added}
+
+
+@router.post("/tools/found")
+async def take_tools(body: Found, work: Work) -> dict[str, Any]:
+    """Give every agent a server that one agent has."""
+    work.tools.take(body.harness, body.name)
+    work.equip()
+    return work.tools.view()
+
+
+@router.patch("/tools/{name}")
+async def turn_tools(name: str, body: Turned, work: Work) -> dict[str, Any]:
+    """Switch a server on or off."""
+    work.tools.turn(name, body.on)
+    work.equip()
+    return work.tools.view()
+
+
+@router.delete("/tools/{name}")
+async def remove_tools(name: str, work: Work) -> dict[str, Any]:
+    """Remove a server from the list."""
+    work.tools.remove(name)
+    work.equip()
+    return work.tools.view()
+
+
+@router.post("/tools/{name}/try")
+async def try_tools(name: str, work: Work) -> dict[str, list[str]]:
+    """Start a server and list what it can do."""
+    return {"tools": await work.tools.attempt(name)}
+
+
 class Clone(Body):
     address: str = Field(min_length=1, max_length=1000)
     folder: str

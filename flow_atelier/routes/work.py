@@ -92,9 +92,27 @@ async def list_spaces(work: Work) -> dict[str, Any]:
     }
 
 
+class NewFolder(Body):
+    path: str
+    name: str = Field("", max_length=100)
+
+
 @router.post("/spaces")
-async def add_space(body: Folder, work: Work) -> dict[str, str]:
-    return {"path": str(work.spaces.add(body.path))}
+async def add_space(body: NewFolder, work: Work) -> dict[str, str]:
+    """List a folder, or a new one with this name inside it."""
+    path = body.path
+    if body.name:
+        folder = Path(path).expanduser()
+        if not folder.is_absolute() or not folder.is_dir():
+            raise WorkspaceError("Choose an existing folder")
+        path = str(await git.start(folder, body.name))
+    return {"path": str(work.spaces.add(path))}
+
+
+@router.post("/spaces/none")
+async def no_project(work: Work) -> dict[str, str]:
+    """List the folder for flows that are about no project."""
+    return {"path": str(work.spaces.without())}
 
 
 @router.delete("/spaces", status_code=204)

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, ChevronDown, ChevronRight, Folder, FolderGit2, ListTodo, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { act, agentToUse, archive, newChat, open, setDraft, startIn, useDraft, usePrefs, workflowOf } from "./actions";
+import { act, agentToUse, archive, newChat, open, openLoose, setDraft, startIn, useDraft, usePrefs, workflowOf } from "./actions";
 import { api } from "./api";
 import { Asks, waiting } from "./Asks";
 import { Composer, LEVEL_NAMES, Queue } from "./Composer";
@@ -20,7 +20,7 @@ import { Snoozed } from "./Snooze";
 import { AtWork, Parent } from "./Subflows";
 import { Transcript } from "./Transcript";
 import type { ChatDetail, Level, PlanItem, RunItem } from "./types";
-import { Clock, Menu } from "./ui";
+import { Clock, Menu, type MenuItem } from "./ui";
 import { About } from "./WorkflowForm";
 
 export function ChatPane({ id, space, pane, focused, visible }: {
@@ -141,11 +141,13 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
 function FolderMenu({ chat, name }: { chat: ChatDetail; name: string }) {
   const spaces = useData((s) => s.spaces) ?? [];
   if (chat.parent) return name;
+  const loose: MenuItem[] = spaces.some((space) => space.name === "No project") ? []
+    : [{ label: "No project", hint: "A folder of its own, for anything else", icon: <Folder />, onSelect: () => void openLoose(chat) }];
   return (
-    <Menu label="Folder" heading="Which folder is it about?" items={spaces.flatMap((space) => [
+    <Menu label="Folder" heading="Which folder is it about?" items={[...spaces.flatMap((space) => [
       { path: space.path, label: space.name, icon: <Folder /> },
       ...space.worktrees.map((tree) => ({ path: tree.path, label: tree.branch ?? tree.name, hint: `A worktree of ${space.name}`, icon: <FolderGit2 /> })),
-    ]).map(({ path, ...item }) => ({ ...item, checked: path === chat.space, onSelect: () => { if (path !== chat.space) void startIn(path, chat); } }))}>
+    ]).map(({ path, ...item }) => ({ ...item, checked: path === chat.space, onSelect: () => { if (path !== chat.space) void startIn(path, chat); } })), ...loose]}>
       <button type="button" title="Choose another folder" className="inline-flex max-w-full items-baseline gap-1 rounded-sm underline decoration-border-strong decoration-1 underline-offset-4 hover:decoration-primary">
         {name}<ChevronDown className="size-4 self-center text-muted-foreground" />
       </button>

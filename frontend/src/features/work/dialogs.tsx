@@ -31,6 +31,7 @@ export function AddFolder({ opened, onClose }: { opened: boolean; onClose: () =>
   const [error, setError] = useState("");
   const [address, setAddress] = useState("");
   const [cloning, setCloning] = useState(false);
+  const [name, setName] = useState("");
 
   const go = (path: string) => api.folders(path).then(
     (read) => { setAt(read); setTyped(read.path); setError(""); },
@@ -38,7 +39,11 @@ export function AddFolder({ opened, onClose }: { opened: boolean; onClose: () =>
   );
   useEffect(() => { if (opened) void go("~"); }, [opened]);
 
-  const add = async (path: string) => { if (await addSpace(path)) onClose(); };
+  const add = async (path: string, name?: string) => {
+    if (!(await addSpace(path, name))) return;
+    setName("");
+    onClose();
+  };
   const clone = async (event: FormEvent) => {
     event.preventDefault();
     if (!at) return;
@@ -83,6 +88,11 @@ export function AddFolder({ opened, onClose }: { opened: boolean; onClose: () =>
           ))}
           {at && !at.folders.length && <p className="p-2 text-body text-muted-foreground">No folders inside.</p>}
         </div>
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (at) void add(at.path, name.trim()); }}>
+          <Input value={name} onChange={(e) => setName(e.target.value)} aria-label="Name of a new project here" required
+            placeholder="Start a new project here: its name" spellCheck={false} />
+          <Button type="submit" size="sm" variant="outline" className="h-9" disabled={!at}>Create</Button>
+        </form>
         <form className="flex gap-2" onSubmit={(e) => void clone(e)}>
           <Input value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Repository to clone here" required
             placeholder="Or clone here: owner/name or an address" spellCheck={false} />

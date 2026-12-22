@@ -1,14 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AppWindow, Archive, ArrowDown, ArrowUp, BellRing, Bot, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, Keyboard, MessageSquarePlus, PanelLeft,
+  AppWindow, Archive, ArrowDown, ArrowUp, BellRing, Bot, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, Keyboard, MessageSquareDashed, MessageSquarePlus, PanelLeft,
   PencilLine, Play, Plus, Power, Rows2, Search, Settings, ShieldCheck, Smartphone, Square, SquareArrowOutUpRight, SquareTerminal, Undo2, Workflow, X,
 } from "lucide-react";
 import { HERE } from "@/config/env";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { cn } from "@/lib/cn";
-import { act, archive, open, openChat, openTerminal, runAction, showSession } from "./actions";
+import { act, archive, open, openChat, openLoose, openTerminal, runAction, showSession } from "./actions";
 import { api } from "./api";
 import { nextWaiting, useAttention } from "./attention";
 import { ChangesPanel } from "./ChangesPanel";
@@ -116,6 +116,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
     const here = (run: (space: string) => void) => () => { if (space) run(space); };
     return [
       { id: "chat", name: "New flow", shortcut: "Alt+N", icon: <MessageSquarePlus />, run: here((s) => void openChat(s)) },
+      { id: "loose", name: "New flow without a project", shortcut: "Mod+Alt+N", icon: <MessageSquareDashed />, run: () => void openLoose() },
       { id: "terminal", name: "New terminal", shortcut: "Mod+J", icon: <SquareTerminal />, run: here((s) => void openTerminal(s)) },
       { id: "workflow", name: "Run a workflow", icon: <Workflow />, run: here((s) => open(s, { kind: "workflow", ref: "" })) },
       { id: "browser", name: "View a local site", icon: <AppWindow />, run: here((s) => open(s, { kind: "browser", ref: "" }, "row")) },
@@ -153,7 +154,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       { id: "issues", name: "Issues and pull requests", icon: <GitPullRequest />, run: here(showIssues) },
       { id: "past", name: "Earlier conversations with agents", icon: <History />, run: here(showPast) },
       { id: "plans", name: "Planned messages", icon: <CalendarClock />, run: showPlans },
-      { id: "folder", name: "Add a folder", run: () => setAdding(true) },
+      { id: "folder", name: "Add a folder, or start a project", run: () => setAdding(true) },
       ...(HERE ? [{ id: "phone", name: "Use on your phone", icon: <Smartphone />, run: () => setPairing(true) },
         { id: "login", name: "Start Atelier when I sign in", icon: <Power />, run: () => setPairing(true) }] : []),
       { id: "settings", name: "Settings", shortcut: "Mod+,", icon: <Settings />, run: showSettings },

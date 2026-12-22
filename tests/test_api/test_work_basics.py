@@ -2,6 +2,7 @@
 import asyncio
 import subprocess
 import time
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -530,3 +531,31 @@ def test_what_an_agent_offers_is_there_before_it_runs(serve, project):
     assert [c["name"] for c in fresh.options[0]["choices"]] == ["One", "Two"]
     assert hub._session({"id": "w", "space": str(project), "harness": "workflow:x"},
                         None).options == []
+
+
+def test_a_new_project_is_a_repository_ready_for_worktrees(serve, tmp_path, monkeypatch):
+    for name in ("GIT_AUTHOR", "GIT_COMMITTER"):
+        monkeypatch.setenv(f"{name}_NAME", "Ana")
+        monkeypatch.setenv(f"{name}_EMAIL", "ana@example.com")
+    client = serve()
+    body = {"path": str(tmp_path), "name": " shop "}
+    path = client.post("/work/spaces", json=body).json()["path"]
+    assert Path(path) == (tmp_path / "shop").resolve()
+    here = next(s for s in client.get("/work/spaces").json()["spaces"] if s["path"] == path)
+    assert here["git"] and here["name"] == "shop"
+    assert client.post("/work/worktrees", json={"space": path, "branch": "one"}).status_code == 200
+    for name in ("shop", "a/b", "../out", ".git"):
+        assert client.post("/work/spaces", json={**body, "name": name}).status_code == 422
+    assert not (tmp_path.parent / "out").exists()
+
+
+def test_a_flow_can_be_about_no_project(serve, tmp_path):
+    client = serve(turns=[{"write": {"path": "note.txt", "text": "hi"}, "chunks": ["ok"]}])
+    path = client.post("/work/spaces/none").json()["path"]
+    assert client.post("/work/spaces/none").json()["path"] == path
+    listed = client.get("/work/spaces").json()["spaces"]
+    assert [s["git"] for s in listed if s["name"] == "No project"] == [False]
+    wait(client, new_chat(client, path, "Write a note"), ("done",))
+    assert (Path(path) / "note.txt").read_text() == "hi"
+    assert client.request("DELETE", "/work/spaces", params={"path": path}).status_code == 204
+    assert (Path(path) / "note.txt").exists()

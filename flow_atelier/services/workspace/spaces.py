@@ -56,6 +56,7 @@ class Spaces:
     def __init__(self, global_dir: Path, home: Path) -> None:
         self.path = global_dir / "workspace.json"
         self.worktree_dir = global_dir / "worktrees"
+        self.loose = global_dir / "no-project"
         self.home = home.resolve()
         self._known: set[Path] = set()
 
@@ -105,6 +106,11 @@ class Spaces:
             self._save(projects=[*self._saved(), str(path)])
         return path
 
+    def without(self) -> Path:
+        """List the folder for flows that are about no project."""
+        self.loose.mkdir(parents=True, exist_ok=True)
+        return self.add(str(self.loose.resolve()))
+
     def remove(self, folder: str) -> None:
         """Stop listing a folder. Its files stay."""
         if Path(folder) == self.home:
@@ -129,7 +135,8 @@ class Spaces:
 
     async def _describe(self, path: Path) -> dict[str, Any]:
         project: dict[str, Any] = {
-            "path": str(path), "name": path.name or str(path), "branch": None,
+            "path": str(path), "branch": None,
+            "name": "No project" if path == self.loose.resolve() else path.name or str(path),
             "git": (path / ".git").exists(), "worktrees": [], "home": path == self.home,
         }
         if project["git"]:

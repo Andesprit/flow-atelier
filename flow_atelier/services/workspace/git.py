@@ -593,6 +593,20 @@ async def remove_worktree(root: Path, path: Path, force: bool) -> None:
             await run(root, "branch", "-d", branch)
 
 
+async def start(folder: Path, name: str) -> Path:
+    """Make a new folder with a repository in it, ready for worktrees."""
+    path = folder / name.strip()
+    if path.parent != folder or name.strip().startswith("."):
+        raise WorkspaceError("Write a name for the new folder, without slashes")
+    if path.exists():
+        raise WorkspaceError(f"{path} already exists")
+    path.mkdir()
+    await run(path, "init")
+    with suppress(WorkspaceError):  # Git may not know the person's name yet.
+        await run(path, "commit", "--allow-empty", "--message", "Start")
+    return path.resolve()
+
+
 async def clone(address: str, folder: Path) -> Path:
     """Copy a repository into a new folder inside ``folder``.
 

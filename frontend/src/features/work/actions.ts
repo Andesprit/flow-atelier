@@ -373,12 +373,21 @@ export function addTo(session: Session, text: string, where: Where | null = "tab
   if (where) open(session.space, viewOf(session), where);
 }
 
-export async function addSpace(path: string) {
-  const added = await act(api.addSpace(path));
+export async function addSpace(path: string, name?: string) {
+  const added = await act(api.addSpace(path, name));
   if (!added) return false;
   await loadSpaces();
   useLayout.getState().setSpace(added.path);
   return true;
+}
+
+/** Start a flow that is about no project, or take one that has not begun there. */
+export async function openLoose(chat?: Session) {
+  const added = await act(api.noProject());
+  if (!added) return;
+  await loadSpaces();
+  if (chat) await startIn(added.path, chat);
+  else await openChat(added.path);
 }
 
 export async function removeWorktree(space: string, path: string, force = false): Promise<void> {

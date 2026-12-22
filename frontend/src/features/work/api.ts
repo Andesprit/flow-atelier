@@ -68,7 +68,10 @@ export interface FileText {
 
 export const api = {
   spaces: () => get<{ spaces: Space[]; suggested: string[] }>("/work/spaces"),
-  addSpace: (path: string) => send<{ path: string }>("POST", "/work/spaces", { path }),
+  /** List a folder, or a new one with this name inside it. */
+  addSpace: (path: string, name = "") => send<{ path: string }>("POST", "/work/spaces", { path, name }),
+  /** List the folder for flows that are about no project. */
+  noProject: () => send<{ path: string }>("POST", "/work/spaces/none"),
   removeSpace: (path: string) => send<void>("DELETE", "/work/spaces", undefined, { path }),
   folders: (path: string) =>
     get<{ path: string; parent: string | null; folders: { name: string; path: string; git: boolean }[] }>(

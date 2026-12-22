@@ -163,7 +163,7 @@ function Search({ mode, commands, space, flow, onClose }: {
             {command.icon ?? <SquareTerminal className="invisible" />}
             <span className="min-w-0 shrink-0 max-w-[70%] truncate">{command.name}</span>
             <span className="min-w-0 flex-1 truncate text-label text-muted-foreground">{command.hint}</span>
-            {command.shortcut && <kbd className="text-micro text-muted-foreground">{keys(command.shortcut)}</kbd>}
+            {command.shortcut && <kbd className="text-micro text-muted-foreground pointer-coarse:hidden">{keys(command.shortcut)}</kbd>}
           </button>
         ))}
         {!found.length && <p className="p-3 text-body text-muted-foreground">Nothing matches.</p>}

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { Toaster } from "@/components/ui/toaster";
+import { ThemeProvider } from "@/context/ThemeContext";
 import { useDrafts } from "@/features/work/actions";
 import { useData } from "@/features/work/data";
 import { useFlowLink } from "@/features/work/Phone";
@@ -24,6 +26,15 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 function Page() { useFlowLink(); return null; }
 const open = () => render(<MemoryRouter initialEntries={["/work/new?text=Look%20at%20this"]}><Page /></MemoryRouter>);
 const settle = () => act(() => new Promise((done) => setTimeout(done, 60)));
+
+it("says when the flow of an address is not here", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  useWork.setState({ listed: true, sessions: [] });
+  render(<ThemeProvider><MemoryRouter initialEntries={["/work/flow/none"]}><Page /><Toaster /></MemoryRouter></ThemeProvider>);
+  act(() => { vi.advanceTimersByTime(8100); });
+  vi.useRealTimers();
+  await screen.findByText(/That flow is not here/);
+});
 
 it("writes the shared text when the folders are known", async () => {
   useData.setState({ spaces: [demo], lost: [], read: true });

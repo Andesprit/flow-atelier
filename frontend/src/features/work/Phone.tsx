@@ -4,6 +4,7 @@ import {
   AppWindow, ArrowLeft, Bell, BellOff, CheckCheck, ChevronDown, EllipsisVertical, Files, FolderPlus, GitCompare, History, Kanban, List,
   MessageSquarePlus, Moon, PencilRuler, Search, Settings, SquareTerminal, Sun, X,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useTheme } from "@/context/ThemeContext";
 import { afterLayers, goBack } from "@/hooks/useLayer";
 import { usePush } from "@/hooks/usePush";
@@ -166,7 +167,10 @@ export function useFlowLink() {
       return void showSession(session);
     }
     const forget = () => setLate("");
-    const timer = setTimeout(forget, 20_000);
+    const timer = setTimeout(() => {
+      forget();
+      toast("That flow is not here. It may have been deleted.");
+    }, 8000);
     const stop = useOpened.subscribe(forget);  // The person went on with something else.
     return () => { clearTimeout(timer); stop(); };
   }, [late, session]);

@@ -36,7 +36,7 @@ import { DeleteDialog, useChosen } from "./SessionMenu";
 import { ShortcutsDialog, showShortcuts, slot } from "./Shortcuts";
 import { Sidebar } from "./Sidebar";
 import { SnoozeDialog } from "./Snooze";
-import { connect, useWork } from "./store";
+import { connect, mainFlow, useWork } from "./store";
 import { keyOf, useUnsaved } from "./unsaved";
 import { IconButton, isFree, Menu, openMenu, stepRows, toFront, type MenuItem } from "./ui";
 
@@ -134,7 +134,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
   const tab = desk.tabs.find((t) => t.id === desk.active);
   const view = tab && panes(tab.root).find((p) => p.id === tab.focus)?.view;
 
-  const of = view?.kind === "chat" ? view.ref : null;
+  const of = view?.kind === "chat" && !listed ? view.ref : null;
 
   const showPanel = useCallback((name: SidePanel) => {
     if (phone) navigate(pathname, { state: { ...state, drawer: name } });
@@ -146,7 +146,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
     const here = (run: (space: string) => void) => () => { if (space) run(space); };
     const flow = of ?? "";
     return [
-      { id: "chat", name: "New flow", shortcut: "Alt+N", icon: <MessageSquarePlus />, run: here((s) => void openChat(s)) },
+      { id: "chat", name: "New flow", shortcut: "Alt+N", icon: <MessageSquarePlus />, run: here((s) => void openChat(mainFlow(flow)?.space ?? s)) },
       { id: "loose", name: "New flow without a project", shortcut: "Mod+Alt+N", icon: <MessageSquareDashed />, run: () => void openLoose() },
       { id: "terminal", name: "New terminal", shortcut: "Mod+J", icon: <SquareTerminal />, run: here((s) => void openTerminal(s)) },
       { id: "workflow", name: "Run a workflow", icon: <Workflow />, run: here((s) => open(s, { kind: "workflow", ref: "" })) },

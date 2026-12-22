@@ -407,7 +407,7 @@ export function Composer({ chat, fresh, focused }: {
             {draft.images.map((image, index) => (
               <div key={index} className="relative">
                 <img alt={`Attached picture ${index + 1}`} src={`data:${image.mime};base64,${image.data}`} className="h-16 rounded-sm border border-border" />
-                <IconButton label="Remove picture" className="absolute -right-2 -top-2 size-5 border border-border bg-card pointer-coarse:size-7"
+                <IconButton label="Remove picture" className="absolute -right-2 -top-2 size-5 border border-border bg-card after:absolute after:-inset-2 pointer-coarse:size-7"
                   onClick={() => setDraft(chat.id, { images: draft.images.filter((_, at) => at !== index) })}>
                   <X />
                 </IconButton>

@@ -251,6 +251,13 @@ export function watch(id: string): () => void {
   };
 }
 
+/** The flow a subflow belongs to in the end, or the flow itself. */
+export function mainFlow(id: string): Session | undefined {
+  const { sessions } = useWork.getState();
+  const one = sessions.find((s) => s.id === id);
+  return (one?.parent && mainFlow(one.parent)) || one;
+}
+
 export const markSeen = (id: string) => tell("seen", id);
 
 /** The person begins to write, so the agent can start before the message is there. */

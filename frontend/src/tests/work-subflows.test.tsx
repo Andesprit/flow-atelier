@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { ChatPane } from "@/features/work/ChatPane";
 import { useData } from "@/features/work/data";
-import { RUN, useWork } from "@/features/work/store";
+import { mainFlow, RUN, useWork } from "@/features/work/store";
 import type { ChatDetail, Item, Session } from "@/features/work/types";
 import { StateIcon } from "@/features/work/ui";
 
@@ -47,6 +47,12 @@ describe("the subflows of a flow", () => {
     screen.getByText("Release: sign-off needs you");
     fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
     await waitFor(() => expect(calls.list).toContainEqual(["answerRun", "f1", "q1", { answers: { approved: "yes" } }]));
+  });
+
+  it("a new flow goes where the main one works", () => {
+    const deep = { ...sub, id: "c", parent: "b", space: "/trees/c" };
+    useWork.setState({ sessions: [parent, sub, deep, { ...sub, id: "d", parent: "gone" }] as Session[] });
+    expect(["c", "a", "d", "?"].map((id) => mainFlow(id)?.id)).toEqual(["a", "a", "d", undefined]);
   });
 
   it("shows how a flow ended after the person saw it", () => {

@@ -15,7 +15,7 @@ import { best } from "./fuzzy";
 import { LaterMenu } from "./Later";
 import { focusedPane } from "./layout";
 import { isPicture, readPicture } from "./pictures";
-import { useWork } from "./store";
+import { markWriting, useWork } from "./store";
 import { Others, type Other } from "./Tries";
 import type { AgentOption, ChatDetail, Harness, Level, Named, UserItem, WorkflowInfo } from "./types";
 import { ago, fileName, folderOf, IconButton, isMac, isTouch, keys, Menu, type MenuItem } from "./ui";
@@ -381,7 +381,12 @@ export function Composer({ chat, fresh, focused }: {
           value={draft.text}
           aria-label={workflow ? `Message to ${workflow}` : "Message to the agent"}
           placeholder={placeholder}
-          onChange={(e) => { recalled.current = 0; setDraft(chat.id, { text: e.target.value }); setCaret(e.target.selectionStart); }}
+          onChange={(e) => {
+            recalled.current = 0;
+            if (!draft.text && !workflow) markWriting(chat.id);
+            setDraft(chat.id, { text: e.target.value });
+            setCaret(e.target.selectionStart);
+          }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}

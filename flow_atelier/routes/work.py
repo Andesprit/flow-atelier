@@ -1202,7 +1202,8 @@ async def _both(websocket: WebSocket, send: Any, receive: Any) -> None:
 async def work_socket(websocket: WebSocket) -> None:
     """Push the sidebar's entries, and the transcripts the page watches.
 
-    The page sends ``{"type": "watch" | "unwatch" | "seen", "session": <id>}``, ``more``
+    The page sends ``{"type": "watch" | "unwatch" | "seen", "session": <id>}``, ``writes``
+    when the person begins a message to a flow, ``more``
     for the part of a transcript that comes before an item (back ``to`` another one), or a
     ``ping`` to learn whether the connection still works.
     """
@@ -1230,6 +1231,8 @@ async def work_socket(websocket: WebSocket) -> None:
                 work.watch(page, session, message.get("from"))
             elif kind == "more":
                 work.earlier(page, session, str(message.get("from")), message.get("to"))
+            elif kind == "writes" and session in work.agents:
+                work.expect(work.agents[session])
             elif kind == "unwatch":
                 page.watching.discard(session)
             elif kind == "seen" and session in work.agents:

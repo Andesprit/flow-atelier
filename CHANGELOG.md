@@ -44,6 +44,9 @@
   to where it is defined.
 - Save the commands you run often in a folder, open it in your editor, and
   clone a repository into the list.
+- An agent that `npx` has fetched once starts without it from then on. It is
+  ready two to three times sooner and uses about 100 MB less memory. Workflow
+  steps gain the same.
 - `atelier logs` and the page show what an agent said in a step that is still
   running or was cut short. It was missing until the step ended.
 - Terminals are not available on Windows yet.

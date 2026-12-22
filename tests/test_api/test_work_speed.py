@@ -1,10 +1,11 @@
 """What makes the page fast: long flows in parts, long output on request, small files."""
 import gzip
+import time
 
 import pytest
 
 from flow_atelier.services.api import app as api
-from tests.test_api.test_work import HOST, chat_view, new_chat
+from tests.test_api.test_work import HOST, chat_view, new_chat, said, wait
 
 
 @pytest.fixture
@@ -133,3 +134,27 @@ def test_the_page_files_are_small_and_kept_by_the_browser(serve, tmp_path, monke
     assert "immutable" in client.get("/assets/font-1.woff2").headers["cache-control"]
     missing = client.get("/assets/index-2.js")
     assert missing.status_code == 404 and missing.headers["cache-control"] == "no-store"
+
+
+def test_a_resting_agent_starts_when_the_person_begins_to_write(serve, project):
+    client = serve(turns=[{"chunks": ["ok"]}], resumed_turns=[{"chunks": ["again"]}],
+                   reload="resume")
+    chat = new_chat(client, project, "one")
+    wait(client, chat)
+    session = client.app.state.workspace.agents[chat]
+    client.portal.call(session.rest)
+    assert session._proc is None
+    session.last_used -= 10_000
+    with client.websocket_connect("/ws/work", headers=HOST) as socket:
+        socket.send_json({"type": "writes", "session": "gone"})
+        socket.send_json({"type": "writes", "session": chat})
+        until = time.monotonic() + 10
+        while session._proc is None or session.connecting:
+            assert time.monotonic() < until
+            time.sleep(0.02)
+    # It is in use now, and nothing was said to it.
+    assert time.monotonic() - session.last_used < 60
+    assert said(chat_view(client, chat)) == ["ok"]
+    process = session._proc.pid
+    client.post(f"/work/chats/{chat}/messages", json={"text": "two"})
+    assert said(wait(client, chat)) == ["ok", "again"] and session._proc.pid == process

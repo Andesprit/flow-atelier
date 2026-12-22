@@ -179,7 +179,7 @@ function wake() {
   }, 3000);
 }
 
-function tell(type: "watch" | "unwatch" | "seen" | "more", session: string, from?: string, to?: string) {
+function tell(type: "watch" | "unwatch" | "seen" | "writes" | "more", session: string, from?: string, to?: string) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, session, from, to }));
 }
 
@@ -241,3 +241,6 @@ export function watch(id: string): () => void {
 }
 
 export const markSeen = (id: string) => tell("seen", id);
+
+/** The person begins to write, so the agent can start before the message is there. */
+export const markWriting = (id: string) => tell("writes", id);

@@ -429,6 +429,11 @@ class Workspace:
             raise WorkspaceError(f"{harness} cannot start: {why}")
         return executor
 
+    def expect(self, session: AgentSession) -> None:
+        """Start an agent that rests while the person still writes to it."""
+        session.last_used = time.monotonic()
+        self._spawn(self._warm(session))
+
     async def _warm(self, session: AgentSession) -> None:
         with suppress(Exception):  # The first message reports the reason.
             await session.connect()

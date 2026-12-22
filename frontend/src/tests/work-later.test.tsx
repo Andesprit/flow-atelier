@@ -6,7 +6,7 @@ import { useDrafts } from "@/features/work/actions";
 import { ChatPane } from "@/features/work/ChatPane";
 import { useData } from "@/features/work/data";
 import { LaterDialogs, sayWhen, showPlans } from "@/features/work/Later";
-import { useWork } from "@/features/work/store";
+import { connect, useWork } from "@/features/work/store";
 import type { ChatDetail, Item, Planned } from "@/features/work/types";
 
 const calls = vi.hoisted(() => ({ list: [] as unknown[][] }));
@@ -41,6 +41,21 @@ beforeEach(() => {
   useData.setState({ spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], files: {}, workflows: {} });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it("lets the agent start as soon as the person begins to write, once", () => {
+  const sent: string[] = [];
+  vi.stubGlobal("WebSocket", class { static OPEN = 1; readyState = 1; send(text: string) { sent.push(JSON.parse(text).type); } close() {} });
+  const leave = connect();
+  useDrafts.setState({ drafts: {} });
+  show();
+  const box = screen.getByLabelText("Message to the agent");
+  const writes = () => sent.filter((type) => type === "writes").length;
+  expect(writes()).toBe(0);
+  fireEvent.change(box, { target: { value: "L" } });
+  fireEvent.change(box, { target: { value: "Lo" } });
+  expect(writes()).toBe(1);
+  leave();
+});
 
 describe("messages for later", () => {
   it("sends what is written tomorrow, in the same flow", async () => {

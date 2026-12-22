@@ -111,6 +111,10 @@ archive. Quiet flows go to the archive by themselves after 14 days. **Settings**
 changes that, and can also delete the worktree of an archived flow when all its
 work is committed. Files that git ignores go with the worktree.
 
+Choose several flows with `⌘` click, or all up to one with `Shift` click, to
+pin, archive or delete them together. On a phone, **Choose several** in the menu
+of a flow starts this.
+
 **Move to another folder** in the menu of a flow takes it to a new worktree, or
 to another copy of the same project, with the changes that are not committed.
 The folder it leaves stays as it is. **Open in its own window** puts one flow in

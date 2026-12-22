@@ -217,7 +217,7 @@ export function OpenHeader({ space, desk, onPanel, commands }: {
   const view = focusedPane(space)?.view ?? { kind: "start" };
   const { name, icon } = viewName(space, view, sessions);
   const session = "ref" in view ? sessions.find((s) => s.id === view.ref || s.id === RUN + view.ref) : undefined;
-  const { items, box } = useSessionItems(session, sessions.filter((s) => session && s.parent === session.id).length);
+  const { items, box } = useSessionItems(session);
   const back = () => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(LIST, { replace: true }));
   return (
     <header className="flex h-13 shrink-0 items-center gap-0.5 border-b border-border bg-card/50 px-1">

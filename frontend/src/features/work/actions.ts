@@ -4,6 +4,7 @@ import { persist } from "zustand/middleware";
 import { PHONE } from "@/hooks/useIsMobile";
 import { api, computerUrl, reason, type Message } from "./api";
 import { filesChanged, loadSpaces, placeOf, useData } from "./data";
+import { isPicture, readPicture } from "./pictures";
 import { closeView, EMPTY, panes, sameView, setView, split, useLayout, type Split, type View } from "./layout";
 import { RUN, useWork } from "./store";
 import type { Attached, ChangedFile, FolderAction, Harness, Level, Named, Session } from "./types";
@@ -353,9 +354,10 @@ export async function rename(session: Session, title: string) {
   );
 }
 
-/** Delete a flow, and the worktrees that only it and its subflows used when asked. */
-export async function deleteFlow(session: Session, worktrees: boolean) {
-  await closeSession(session, worktrees);
+/** Delete flows, and the worktrees that only they and their subflows used when asked. */
+export async function deleteFlows(sessions: Session[], worktrees = false) {
+  // One after the other: two may use the same worktree, and the last of them takes it away.
+  for (const session of sessions) await closeSession(session, worktrees);
   if (!worktrees) return;
   await loadSpaces();
   const { space, setSpace } = useLayout.getState();
@@ -391,10 +393,13 @@ export async function closeSession(session: Session, worktrees = false) {
 const put = (session: Session, change: { archived?: boolean; pinned?: boolean }) =>
   act((session.kind === "run" ? api.changeRun(session.id.slice(RUN.length), change) : api.changeChat(session.id, change)).then(() => true));
 
-export async function archive(session: Session, archived: boolean) {
-  if (!(await put(session, { archived })) || !archived) return;
-  forget(session);
-  toast(`“${session.title}” is in the archive`, { action: { label: "Undo", onClick: () => void put(session, { archived: false }) } });
+export async function archive(sessions: Session[], archived: boolean) {
+  const done = await Promise.all(sessions.map((session) => put(session, { archived })));
+  const gone = sessions.filter((_, index) => done[index]);
+  if (!archived || !gone.length) return;
+  gone.forEach(forget);
+  toast(gone.length === 1 ? `“${gone[0].title}” is in the archive` : `${gone.length} flows are in the archive`,
+    { action: { label: "Undo", onClick: () => gone.forEach((session) => void put(session, { archived: false })) } });
 }
 
 /** Take a flow out of the list until a time. `said` tells the person when. */
@@ -430,6 +435,15 @@ export function chatFor(space: string): Session | undefined {
 export async function tellAgent(space: string, text: string, to: "latest" | "new" = "latest") {
   const chat = (to === "new" ? undefined : chatFor(space)) ?? (await newChat(space));
   if (chat) addTo(chat, text, to === "new" ? "row" : "tab");
+}
+
+/** Put a file with the message being written in a flow. An agent that `sees` gets a picture as it is, and reads anything else. */
+export async function attach(flow: string, file: File, sees: boolean) {
+  const read = sees && isPicture(file) ? await act(readPicture(file)) : undefined;
+  const kept = read ? undefined : await act(api.attach(file));
+  const now = useDrafts.getState().drafts[flow];
+  if (read) setDraft(flow, { images: [...(now?.images ?? []), read] });
+  if (kept) setDraft(flow, { attached: [...(now?.attached ?? []), kept] });
 }
 
 /** Add text to the message being written in a flow, and show it, unless there is no `where`. */

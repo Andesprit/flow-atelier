@@ -31,7 +31,7 @@ import { PastDialog, showPast } from "./Past";
 import { PlacesDialog } from "./Places";
 import { reopen, shut, splitHere, Start, TabPanes, useViewName } from "./Panes";
 import { OpenHeader, useFlowLink, usePhoneRoute, useVisibleHeight } from "./Phone";
-import { DeleteDialog } from "./SessionMenu";
+import { DeleteDialog, useChosen } from "./SessionMenu";
 import { ShortcutsDialog, showShortcuts, slot } from "./Shortcuts";
 import { Sidebar } from "./Sidebar";
 import { SnoozeDialog } from "./Snooze";
@@ -61,6 +61,18 @@ export default function Workspace() {
   useEffect(connect, []);
   usePoll(useCallback(() => void loadSpaces(), []), 15_000);
   useAttention();
+
+  // A file dropped where nothing takes it would open in place of this page.
+  useEffect(() => {
+    const stay = (event: DragEvent) => {
+      if (event.defaultPrevented || !event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", stay);
+    window.addEventListener("drop", stay);
+    return () => { window.removeEventListener("dragover", stay); window.removeEventListener("drop", stay); };
+  }, []);
 
   // A turn or a run that ends has probably changed files.
   const working = useWork((s) => s.sessions.filter((x) => x.kind !== "terminal" && x.state === "working").map((x) => x.id).join());
@@ -268,6 +280,8 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
 
 /** The button a thumb reaches: a new flow, in the folder used last. */
 function NewFlow({ space }: { space: string }) {
+  // What to do with the chosen flows stands there.
+  if (useChosen((s) => s.ids.length > 0)) return null;
   return (
     <button type="button" onClick={() => void openChat(space)}
       className="absolute bottom-[calc(1rem+var(--safe-bottom))] right-4 inline-flex h-13 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground shadow-xl active:brightness-90">

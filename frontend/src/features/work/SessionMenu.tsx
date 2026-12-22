@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { act, addTo, archive, closeSession, copyChat, deleteFlow, pin, rename, sideFlow, wake, workflowOf } from "./actions";
+import { act, addTo, archive, copyChat, deleteFlows, pin, rename, sideFlow, wake, workflowOf } from "./actions";
 import { api } from "./api";
 import { useData } from "./data";
 import { openWindow } from "./layout";
@@ -16,23 +16,58 @@ import { useWork } from "./store";
 import type { Session, Worktree } from "./types";
 import { copyText, isTouch, RenameBox, type MenuItem } from "./ui";
 
-/** The worktrees made here that a flow and its subflows work in, and nothing else does. */
-function ownWorktrees(session: Session): Worktree[] {
-  const sessions = useWork.getState().sessions.filter((s) => s.kind === "agent");
-  const family = new Set([session.id]);
+/** The flows chosen in the list, to do one thing with all of them. */
+export const useChosen = create<{ ids: string[] }>(() => ({ ids: [] }));
+export const toggleChosen = (id: string) =>
+  useChosen.setState(({ ids }) => ({ ids: ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id] }));
+
+const number = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
+export function countOf(sessions: Session[]): string {
+  const terminals = sessions.filter((s) => s.kind === "terminal").length;
+  const flows = sessions.length - terminals;
+  return [flows && number(flows, "flow"), terminals && number(terminals, "terminal")].filter(Boolean).join(" and ");
+}
+
+/** The ids of these flows and of all their subflows. */
+function familyOf(flows: Session[]): Set<string> {
+  const { sessions } = useWork.getState();
+  const family = new Set(flows.map((flow) => flow.id));
   for (let found = 0; found < family.size;) {
     found = family.size;
     for (const s of sessions) if (s.parent && family.has(s.parent)) family.add(s.id);
   }
+  return family;
+}
+
+/** The worktrees made here that these flows and their subflows work in, and nothing else does. */
+function ownWorktrees(flows: Session[]): Worktree[] {
+  const sessions = useWork.getState().sessions.filter((s) => s.kind === "agent");
+  const family = familyOf(flows);
   const used = new Set(sessions.filter((s) => family.has(s.id)).map((s) => s.space));
   const others = new Set(sessions.filter((s) => !family.has(s.id)).map((s) => s.space));
   return (useData.getState().spaces ?? []).flatMap((space) => space.worktrees)
     .filter((tree) => tree.managed && used.has(tree.path) && !others.has(tree.path));
 }
 
-const useDeleting = create<{ asked: { session: Session; ask: string; trees: Worktree[] } | null }>(() => ({ asked: null }));
+const useDeleting = create<{ asked: { sessions: Session[]; ask: string; trees: Worktree[]; after?: () => void } | null }>(() => ({ asked: null }));
 
-/** Asks before a flow with worktrees of its own goes. One serves the whole page. */
+/** Delete flows and close terminals, once the person agrees. */
+export function askDelete(sessions: Session[], after?: () => void) {
+  const [first] = sessions;
+  const lasting = sessions.filter((s) => s.kind !== "terminal");
+  const flows = familyOf(lasting).size - lasting.length;
+  const those = `${sessions.length === 1 ? `“${first.title}”` : countOf(sessions)}${flows ? ` and ${sessions.length === 1 ? "its" : "their"} ${flows === 1 ? "subflow" : `${flows} subflows`}` : ""}`;
+  const ask = lasting.length ? `Delete ${those}? This cannot be undone.`
+    : sessions.length === 1 ? `Close ${first.title}? The program in it stops.` : `Close ${those}? The programs in them stop.`;
+  const trees = ownWorktrees(lasting);
+  if (trees.length) return useDeleting.setState({ asked: { sessions, ask, trees, after } });
+  const quiet = !lasting.length && sessions.every((s) => s.state === "idle" || s.state === "ended");
+  if (!quiet && !window.confirm(ask)) return;
+  void deleteFlows(sessions);
+  after?.();
+}
+
+/** Asks before flows with worktrees of their own go. One serves the whole page. */
 export function DeleteDialog() {
   const asked = useDeleting((s) => s.asked);
   const [trees, setTrees] = useState(false);
@@ -42,12 +77,12 @@ export function DeleteDialog() {
       {asked && (
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete this flow</DialogTitle>
+            <DialogTitle>{asked.sessions.length === 1 ? "Delete this flow" : "Delete these flows"}</DialogTitle>
             <DialogDescription>{asked.ask}</DialogDescription>
           </DialogHeader>
           <label className="flex items-start gap-2 text-body">
             <input type="checkbox" checked={trees} onChange={(e) => setTrees(e.target.checked)} className="mt-0.5 accent-primary" />
-            <span className="min-w-0">Delete {asked.trees.length === 1 ? "its worktree" : `its ${asked.trees.length} worktrees`} too
+            <span className="min-w-0">Delete {asked.sessions.length === 1 ? "its" : "their"} {asked.trees.length === 1 ? "worktree" : `${asked.trees.length} worktrees`} too
               <span className="block break-words text-label text-muted-foreground">
                 {asked.trees.map((tree) => tree.branch ?? tree.name).join(", ")}. Changes there that are not in a commit are lost. A branch with commits of its own stays.
               </span>
@@ -55,7 +90,7 @@ export function DeleteDialog() {
           </label>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
-            <Button type="button" variant="destructive" onClick={() => { void deleteFlow(asked.session, trees); close(); }}>Delete</Button>
+            <Button type="button" variant="destructive" onClick={() => { void deleteFlows(asked.sessions, trees); asked.after?.(); close(); }}>Delete</Button>
           </DialogFooter>
         </DialogContent>
       )}
@@ -72,7 +107,7 @@ async function copyWords(chat: string) {
 }
 
 /** What can be done with a flow, a run or a terminal, and the box for a new name while it is open. */
-export function useSessionItems(session: Session | undefined, flows = 0): {
+export function useSessionItems(session: Session | undefined): {
   items: (MenuItem | null)[]; rename: () => void; box: ReactNode;
 } {
   const [renaming, setRenaming] = useState(false);
@@ -114,18 +149,12 @@ export function useSessionItems(session: Session | undefined, flows = 0): {
     items.push({
       label: session.archived ? "Move back" : "Archive",
       icon: session.archived ? <ArchiveRestore /> : <Archive />,
-      onSelect: () => void archive(session, !session.archived),
+      onSelect: () => void archive([session], !session.archived),
     });
   }
   items.push(null, {
     label: lasts ? "Delete" : "Close", icon: <Trash2 />, danger: true,
-    onSelect: () => {
-      const ask = lasts ? `Delete “${session.title}”${flows ? ` and its ${flows === 1 ? "subflow" : `${flows} subflows`}` : ""}? This cannot be undone.` : `Close ${session.title}? The program in it stops.`;
-      const trees = session.kind === "agent" ? ownWorktrees(session) : [];
-      if (trees.length) return useDeleting.setState({ asked: { session, ask, trees } });
-      const quiet = !lasts && (session.state === "idle" || session.state === "ended");
-      if (quiet || window.confirm(ask)) void closeSession(session);
-    },
+    onSelect: () => askDelete([session]),
   });
   return {
     items,

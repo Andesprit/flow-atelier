@@ -5,8 +5,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import {
-  act, addDraft, clearSent, closeSession, loadAgents, nameFlow, newChat, open, openChat, setDraft, sideFlow, spaceName, stash, unstash, useDraft,
-  useDrafts, usePrefs, useStash, WORKFLOW, workflowOf,
+  act, addDraft, attach, clearSent, closeSession, loadAgents, nameFlow, newChat, open, openChat, setDraft, sideFlow, spaceName, stash, unstash, useDraft,
+  usePrefs, useStash, WORKFLOW, workflowOf,
 } from "./actions";
 import { api, type Message } from "./api";
 import { nextWaiting } from "./attention";
@@ -14,7 +14,6 @@ import { loadFiles, loadSpaces, placeOf, useData, useFiles, useIssues, useWorkfl
 import { best } from "./fuzzy";
 import { LaterMenu } from "./Later";
 import { focusedPane } from "./layout";
-import { isPicture, readPicture } from "./pictures";
 import { markWriting, useWork } from "./store";
 import { Others, type Other } from "./Tries";
 import type { AgentOption, ChatDetail, Harness, Level, Named, UserItem, WorkflowInfo } from "./types";
@@ -283,30 +282,38 @@ export function Composer({ chat, fresh, focused }: {
     asItIs.current = event.shiftKey;
   }
 
-  /** Pictures go in the message when the agent can see them. Anything else is a file it can read. */
-  async function attach(chosen: File[]) {
+  async function attachAll(chosen: File[]) {
     setAttaching((n) => n + chosen.length);
-    await Promise.all(chosen.map(async (file) => {
-      const read = chat.images && !workflow && isPicture(file) ? await act(readPicture(file)) : undefined;
-      const kept = read ? undefined : await act(api.attach(file));
-      const now = useDrafts.getState().drafts[chat.id];
-      if (read) setDraft(chat.id, { images: [...(now?.images ?? []), read] });
-      if (kept) setDraft(chat.id, { attached: [...(now?.attached ?? []), kept] });
-      setAttaching((n) => n - 1);
-    }));
+    await Promise.all(chosen.map((file) => attach(chat.id, file, chat.images && !workflow).then(() => setAttaching((n) => n - 1))));
   }
+
+  // Files can be dropped anywhere on the pane.
+  const [over, setOver] = useState(false);
+  const drop = useRef(attachAll);
+  drop.current = attachAll;
+  useEffect(() => {
+    const pane = card.current?.closest<HTMLElement>("[data-pane]") ?? card.current;
+    if (!pane || !writes) return;
+    const stop = new AbortController();
+    const on = (name: "dragover" | "dragleave" | "drop", hear: (event: DragEvent) => void) =>
+      pane.addEventListener(name, (event) => { if (event.dataTransfer?.types.includes("Files")) hear(event); }, { signal: stop.signal });
+    on("dragover", (event) => { event.preventDefault(); setOver(true); });
+    on("dragleave", (event) => { if (!pane.contains(event.relatedTarget as Node | null)) setOver(false); });
+    on("drop", (event) => { event.preventDefault(); setOver(false); void drop.current([...event.dataTransfer!.files]); });
+    return () => stop.abort();
+  }, [writes, chat.id, fresh]);
 
   function onPaste(event: ClipboardEvent) {
     const chosen = [...event.clipboardData.files];
     const text = event.clipboardData.getData("text/plain");
     if (text.length > LONG_PASTE && !asItIs.current) {
       event.preventDefault();
-      return void attach([new File([text], "pasted text.txt", { type: "text/plain" })]);
+      return void attachAll([new File([text], "pasted text.txt", { type: "text/plain" })]);
     }
     // Text copied from an office program comes with a picture of itself.
     if (!chosen.length || text) return;
     event.preventDefault();
-    void attach(chosen);
+    void attachAll(chosen);
   }
 
   const asItIs = useRef(false);
@@ -341,7 +348,7 @@ export function Composer({ chat, fresh, focused }: {
       {wrong && <p role="alert" className="mb-2 whitespace-pre-wrap break-words text-body text-destructive">{wrong}</p>}
       <div
         ref={card}
-        className={cn("rounded-md border border-border-strong bg-card transition-colors focus-within:border-primary", small && "flex items-center")}
+        className={cn("rounded-md border border-border-strong bg-card transition-colors focus-within:border-primary", small && "flex items-center", over && "border-primary ring-1 ring-primary")}
         onFocus={() => setUsed(true)}
         onBlur={() => {
           if (fresh || !isTouch()) return;
@@ -350,8 +357,6 @@ export function Composer({ chat, fresh, focused }: {
             if (!card.current?.contains(document.activeElement) && !document.querySelector("[data-radix-popper-content-wrapper]")) setUsed(false);
           }, 200);
         }}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => { e.preventDefault(); if (writes) void attach([...e.dataTransfer.files]); }}
       >
         {(draft.images.length > 0 || attached.length > 0 || attaching > 0) && (
           <div className="flex flex-wrap items-end gap-2 px-3 pt-3">
@@ -430,7 +435,7 @@ export function Composer({ chat, fresh, focused }: {
             {writes && (
               <>
                 <input ref={chooser} type="file" multiple hidden
-                  onChange={(e) => { void attach([...(e.target.files ?? [])]); e.target.value = ""; }} />
+                  onChange={(e) => { void attachAll([...(e.target.files ?? [])]); e.target.value = ""; }} />
                 <IconButton label="Attach files" onClick={() => chooser.current?.click()}><Paperclip /></IconButton>
               </>
             )}

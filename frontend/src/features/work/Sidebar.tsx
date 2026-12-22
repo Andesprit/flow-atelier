@@ -1,12 +1,12 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import {
-  AlarmClock, Archive, ArrowLeft, CalendarClock, ChevronDown, ChevronRight, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, GitPullRequest, History, MessageSquarePlus, Monitor, PencilLine, Pin, Plus, Settings, Smartphone,
+  AlarmClock, Archive, ArrowLeft, CalendarClock, ChevronDown, ChevronRight, CircleCheck, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, GitPullRequest, History, MessageSquarePlus, Monitor, PencilLine, Pin, Plus, Settings, Smartphone,
   SquareArrowOutUpRight, SquareTerminal, Trash2, Workflow,
 } from "lucide-react";
 import { HERE } from "@/config/env";
 import { PHONE } from "@/hooks/useIsMobile";
 import { cn } from "@/lib/cn";
-import { act, bring, open, openChat, openComputer, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
+import { act, attach, bring, open, openChat, openComputer, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
 import { api, computerUrl } from "./api";
 import { snoozedOnes } from "./attention";
 import { AddFolder, NewWorktree, showSettings } from "./dialogs";
@@ -16,10 +16,11 @@ import { loadSpaces, placeOf, useData } from "./data";
 import { panes, sameView, useLayout } from "./layout";
 import { current, ListHeader, Now } from "./Phone";
 import { showPast } from "./Past";
-import { useSessionItems } from "./SessionMenu";
+import { toggleChosen, useChosen, useSessionItems } from "./SessionMenu";
+import { choose, Several } from "./Several";
 import { useWork } from "./store";
 import type { Computer, Session, SessionState, Space } from "./types";
-import { ago, IconButton, Menu, openMenu, RenameBox, StateIcon, type MenuItem } from "./ui";
+import { ago, IconButton, isTouch, Menu, openMenu, RenameBox, StateIcon, type MenuItem } from "./ui";
 
 const URGENT: SessionState[] = ["blocked", "failed", "working", "done"];
 /** The state a folded folder should show: the one that most needs a look. */
@@ -131,6 +132,7 @@ export function Sidebar({ phone, onPhone, onFind }: {
         )}
         {main && computers.map((computer) => <Away key={computer.id} computer={computer} />)}
       </div>
+      <Several key={shelf} />
       {plans > 0 && main && (
         <button type="button" onClick={showPlans} className={below}>
           <CalendarClock className="size-3.5" />Planned{" "}<span className="tabular-nums">{plans}</span>
@@ -296,6 +298,12 @@ function Family({ session, under }: { session: Session; under: Map<string, Sessi
   );
 }
 
+/** Whether a flow's agent takes pictures, as far as this page knows. Others read them as files. */
+const sees = (flow: string) => {
+  const detail = useWork.getState().chats[flow]?.detail;
+  return !!detail && "images" in detail && detail.images;
+};
+
 const line = "group/row flex items-center rounded-sm hover:bg-muted aria-[current]:bg-muted";
 const inner = "flex min-h-7 min-w-0 flex-1 items-center gap-2 pl-1.5 text-left text-body pointer-coarse:min-h-11";
 
@@ -304,16 +312,35 @@ const SessionRow = memo(function SessionRow({ session, flows = 0, opened, onFold
   /** How many subflows it has, and whether they show. */
   flows?: number; opened?: boolean; onFold?: () => void;
 }) {
-  const { items, rename, box } = useSessionItems(session, flows);
+  const { items, rename, box } = useSessionItems(session);
   const shown = useLayout(shows(session));
+  const chosen = useChosen((s) => s.ids.includes(session.id));
+  const [over, setOver] = useState(false);
+  const takes = session.kind === "agent" && !session.archived && !workflowOf(session.harness);
   const lasts = session.kind !== "terminal";
   const run = session.kind === "run";
   const strong = session.state === "blocked" || session.state === "done" || session.state === "failed";
   if (box) return <li className="flex min-h-7 items-center px-1.5 pointer-coarse:min-h-11">{box}</li>;
   return (
-    <li className={line} data-session={session.id} aria-current={shown || undefined} onContextMenu={openMenu}>
-      <button type="button" className={inner} title={session.title} onClick={() => showSession(session)} onDoubleClick={rename}>
-        <StateIcon state={session.state} terminal={!lasts} />
+    <li className={cn(line, chosen && "bg-primary/15! hover:bg-primary/20!", over && "ring-1 ring-primary ring-inset")} data-session={session.id} aria-current={shown || undefined} onContextMenu={openMenu}
+      onDragOver={(e) => {
+        if (!takes || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false);
+        if (!takes || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        for (const file of e.dataTransfer.files) void attach(session.id, file, sees(session.id));
+        showSession(session);
+      }}>
+      <button type="button" className={inner} title={session.title} aria-pressed={chosen || undefined} onDoubleClick={rename}
+        // The browser would mark text up to here.
+        onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
+        onClick={(e) => { if (!choose(e, session.id)) showSession(session); }}>
+        {chosen ? <CircleCheck role="img" aria-label="Chosen" className="size-3.5 shrink-0 text-primary" /> : <StateIcon state={session.state} terminal={!lasts} />}
         <span className={cn("min-w-0 flex-1", strong ? "text-foreground" : "text-foreground/85")}>
           <span className="block truncate max-lg:text-sm">{session.title}</span>
           {session.line && <span className="block truncate text-label text-muted-foreground lg:hidden">{session.line}</span>}
@@ -330,7 +357,8 @@ const SessionRow = memo(function SessionRow({ session, flows = 0, opened, onFold
         </button>
       )}
       <span className="hidden group-focus-within/row:flex group-hover/row:flex has-[[aria-expanded=true]]:flex pointer-coarse:flex">
-        <Menu label={`Actions for ${session.title}`} items={items}>
+        <Menu label={`Actions for ${session.title}`}
+          items={isTouch() ? [{ label: "Choose several", icon: <CircleCheck />, onSelect: () => toggleChosen(session.id) }, ...items] : items}>
           <IconButton label={`More for ${session.title}`} className="size-6"><EllipsisVertical /></IconButton>
         </Menu>
       </span>

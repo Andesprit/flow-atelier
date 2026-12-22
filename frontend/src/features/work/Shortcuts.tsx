@@ -15,7 +15,7 @@ export const showShortcuts = () => useShown.setState({ shown: true });
 const FIXED = [
   ["Find anything", "Mod+K"], ["Open a file", "Mod+P"], ["Go to a tab", "Alt+1 … 9"], ["Go to the pane before or after", "Alt+[ ]"],
   ["Send the message", "Enter"], ["A new line", "Shift+Enter"], ["Send, and go on somewhere else", "Mod+Enter"], ["Put the message aside", "Mod+S"],
-  ["Your messages before", "↑ in an empty message"], ["Answer a question", "1 … 9"],
+  ["Your messages before", "↑ in an empty message"], ["Answer a question", "1 … 9"], ["Choose several flows in the list", "Mod+click"], ["Choose all up to a flow", "Shift+click"],
 ];
 
 export const slot = (command: Command) => command.shortcut ?? command.id;

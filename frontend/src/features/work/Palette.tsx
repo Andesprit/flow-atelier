@@ -59,7 +59,7 @@ function Search({ mode, commands, space, flow, onClose }: {
   const files = useFiles(space ?? "")?.files;
   const workflows = useWorkflows(space ?? "");
   const inView = sessions.find((s) => s.id === flow);
-  const { items } = useSessionItems(inView, sessions.filter((s) => flow && s.parent === flow).length);
+  const { items } = useSessionItems(inView);
   const ofFlow = items.flatMap((item): Command[] => !item || item.label === "Rename" ? [] : [{
     id: `flow ${item.label}`, name: item.label, hint: item.hint ?? "This flow", icon: item.icon, run: item.onSelect,
   }]);

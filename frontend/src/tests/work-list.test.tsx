@@ -80,6 +80,52 @@ describe("the list of flows", () => {
     screen.getByRole("button", { name: "Pin to the top" });
   });
 
+  it("does one thing with several flows", async () => {
+    show([flow("a"), flow("b"), flow("c"), flow("d", { parent: "b" }), flow("e")]);
+    const row = (id: string) => screen.getByRole("button", { name: new RegExp(`Flow ${id}`), description: `Flow ${id}` });
+    // They are listed from a to e, with d folded away under b.
+    fireEvent.click(row("a"), { metaKey: true });
+    fireEvent.click(row("c"), { shiftKey: true });
+    const bar = screen.getByRole("toolbar", { name: "Chosen flows" });
+    expect(bar.textContent).toBe("3 flows chosen");
+    expect(called("changeChat")).toEqual([]);
+    expect(useLayout.getState().desks).toEqual({});
+
+    fireEvent.click(within(bar).getByRole("button", { name: "Archive them" }));
+    expect(called("changeChat").map((c) => c.slice(1))).toEqual(["a", "b", "c"].map((id) => [id, { archived: true }]));
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(called("changeChat").slice(3).map((c) => c.slice(1))).toEqual(["a", "b", "c"].map((id) => [id, { archived: false }]));
+
+    // A subflow goes with its flow, and is not deleted a second time.
+    fireEvent.click(screen.getByRole("button", { name: "Show 1 subflow" }));
+    fireEvent.click(row("b"), { metaKey: true });
+    fireEvent.click(row("d"), { metaKey: true });
+    fireEvent.click(row("e"), { metaKey: true });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Delete them" }));
+    expect(confirm).toHaveBeenCalledWith("Delete 2 flows and their subflow? This cannot be undone.");
+    await waitFor(() => expect(called("deleteChat").map((c) => c[1])).toEqual(["b", "e"]));
+
+    // A plain click opens a flow, and ends the choice.
+    fireEvent.click(row("a"), { metaKey: true });
+    fireEvent.click(row("c"));
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    expect(useLayout.getState().desks["/demo"].tabs).toHaveLength(1);
+  });
+
+  it("takes files dropped on a flow", async () => {
+    show([flow("a"), flow("r", { kind: "run" })]);
+    const files = [new File(["x"], "notes.txt")];
+    const row = (id: string) => document.querySelector(`[data-session=${id}]`)!;
+    expect(fireEvent.dragOver(row("r"), { dataTransfer: { types: ["Files"], files } })).toBe(true);
+    expect(fireEvent.dragOver(row("a"), { dataTransfer: { types: ["Files"], files } })).toBe(false);
+    fireEvent.drop(row("a"), { dataTransfer: { types: ["Files"], files } });
+    await waitFor(() => expect(useDrafts.getState().drafts.a.attached).toHaveLength(1));
+    expect(called("attach")[0][1]).toBe(files[0]);
+    expect(useLayout.getState().desks["/demo"].tabs).toHaveLength(1);
+  });
+
   it("keeps a flow whose worktree was deleted, and makes the worktree again to show it", async () => {
     show([flow("a"), flow("t", { space: "/trees/one", was: "/demo", archived: true })]);
     fireEvent.click(screen.getByRole("button", { name: "Archived" }));

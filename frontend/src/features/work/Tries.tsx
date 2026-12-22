@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, FolderDown, GitCompareArrows, Plus, Scale, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { act, bring, deleteFlow, open, showSession, usePrefs } from "./actions";
+import { act, bring, deleteFlows, open, showSession, usePrefs } from "./actions";
 import { api } from "./api";
 import { Markdown } from "./Markdown";
 import { plural } from "./Steps";
@@ -26,7 +26,7 @@ export function Tries({ items, chat, space, busy }: {
   const names = items.map((item) => item.title).join(", ");
   const clear = async () => {
     if (!window.confirm(`Delete the ${flows.length} answers and their worktrees? What you did not bring here or commit is lost.`)) return;
-    for (const flow of flows) await deleteFlow(flow, true);
+    await deleteFlows(flows, true);
   };
   return (
     <section aria-label={`Answers of ${names}`} className="mt-5">

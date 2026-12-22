@@ -96,7 +96,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
       {(request?.state === "OPEN" || (request?.state === "MERGED" && !working && !detail.archived)) && (
         <RequestStrip request={request} space={space} repo="" className="mb-2 rounded-sm border border-border bg-card/60 py-1 pl-3 pr-1" onChange={read}
           minds={detail.minds === request.number} onMinds={(minds) => void act(api.changeChat(detail.id, { minds }))}
-          onDone={() => void archive(detail, true)}
+          onDone={() => void archive([detail], true)}
           onFix={working ? undefined : (text) => api.sendMessage(detail.id, { text })} />
       )}
       <Queue chat={detail} />

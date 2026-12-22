@@ -254,7 +254,7 @@ def test_push_sets_the_upstream_and_reports_a_missing_remote(serve, project, tmp
     assert branch == {"name": "main", "upstream": "origin/main", "ahead": 0, "behind": 0}
 
 
-def test_a_worktree_is_its_own_folder_and_keeps_its_branch(serve, project):
+def test_a_worktree_is_its_own_folder_and_keeps_a_branch_with_commits(serve, project):
     client = serve()
     made = client.post("/work/worktrees", json={
         "space": str(project), "task": "Fix the login page!"}).json()
@@ -264,6 +264,8 @@ def test_a_worktree_is_its_own_folder_and_keeps_its_branch(serve, project):
     listed = client.get("/work/spaces").json()["spaces"]
     assert [w["path"] for w in listed[0]["worktrees"]] == [str(tree)]
 
+    (tree / "app.py").write_text("saved\n")
+    git(tree, "commit", "-am", "Fix it")
     (tree / "app.py").write_text("work\n")
     params = {"space": str(project), "path": str(tree)}
     assert client.delete("/work/worktrees", params=params).status_code == 422
@@ -272,6 +274,13 @@ def test_a_worktree_is_its_own_folder_and_keeps_its_branch(serve, project):
     assert not tree.exists()
     branches = client.get("/work/branches", params={"space": str(project)}).json()["branches"]
     assert "atelier/fix-the-login-page" in branches
+
+    # One without commits of its own leaves nothing behind.
+    tree = client.post("/work/worktrees", json={"space": str(project), "task": "Empty"}).json()
+    params["path"] = tree["path"]
+    assert client.delete("/work/worktrees", params=params).status_code == 204
+    branches = client.get("/work/branches", params={"space": str(project)}).json()["branches"]
+    assert tree["branch"] not in branches
 
 
 # --- Chats --------------------------------------------------------------------------------

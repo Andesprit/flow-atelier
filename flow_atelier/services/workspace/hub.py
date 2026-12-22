@@ -24,6 +24,7 @@ from flow_atelier.services.workspace.agents import WORKFLOW, AgentSession, Erran
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.later import Later
 from flow_atelier.services.workspace.notices import Notices
+from flow_atelier.services.workspace.past import Past
 from flow_atelier.services.workspace.requests import Requests
 from flow_atelier.services.workspace.spaces import Spaces
 from flow_atelier.services.workspace.subflows import Subflows, head
@@ -119,6 +120,7 @@ class Workspace:
         self.notices = Notices(self)
         self.later = Later(self)
         self.requests = Requests(self)
+        self.past = Past(self)
         # Where this server answers on this computer, once it does. Agents get tools from it.
         self.address: str | None = None
         # The models and other choices each agent offered the last time it started.
@@ -393,6 +395,17 @@ class Workspace:
             one.archived = archived
             one._refresh()
 
+    async def delete_with_worktrees(self, session_id: str) -> None:
+        """Delete a chat and its subflows, and the worktrees that nothing else works in."""
+        session = self.chat(session_id)
+        used = {s.space for s in (session, *self.subflows.under(session))}
+        await self.delete_chat(session_id)
+        used -= {s.space for s in self.agents.values()}
+        for project in await self.spaces.view():
+            for tree in project["worktrees"]:
+                if tree["managed"] and tree["path"] in used:
+                    await self.remove_worktree(project["path"], tree["path"], True)
+
     async def delete_chat(self, session_id: str) -> None:
         """Delete a chat, its subflows, its saved file and its snapshots."""
         session = self.chat(session_id)
@@ -578,7 +591,7 @@ class Workspace:
         return {"path": str(path), "branch": branch}
 
     async def remove_worktree(self, project: str, path: str, force: bool) -> None:
-        """Close what runs in a worktree and delete its folder; its branch stays."""
+        """Close what runs in a worktree and delete its folder."""
         root = await self.spaces.repo(project)
         tree = await self.spaces.resolve(path)
         if tree == root:

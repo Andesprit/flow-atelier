@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AppWindow, BellRing, CalendarClock, Columns2, Files, GitCompare, MessageSquarePlus, PanelLeft, Play, Plus, Rows2, Search,
+  AppWindow, BellRing, CalendarClock, Columns2, Files, GitCompare, History, MessageSquarePlus, PanelLeft, Play, Plus, Rows2, Search,
   Smartphone, SquareArrowOutUpRight, SquareTerminal, Workflow, X,
 } from "lucide-react";
 import { HERE } from "@/config/env";
@@ -22,8 +22,10 @@ import {
 import { keep } from "./last";
 import { LaterDialogs, showPlans } from "./Later";
 import { Palette, type Command } from "./Palette";
+import { PastDialog, showPast } from "./Past";
 import { focusedPane, shut, splitHere, Start, TabPanes, useViewName } from "./Panes";
 import { OpenHeader, useFlowLink, usePhoneRoute, useVisibleHeight } from "./Phone";
+import { DeleteDialog } from "./SessionMenu";
 import { Sidebar } from "./Sidebar";
 import { connect, useWork } from "./store";
 import { IconButton, isMac, Menu, type MenuItem } from "./ui";
@@ -121,6 +123,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       ...(HERE ? editors : []).map((editor): Command => ({
         id: `editor ${editor.id}`, name: `Open in ${editor.name}`, icon: <SquareArrowOutUpRight />, run: here((s) => void act(api.openIn(editor.id, s))),
       })),
+      { id: "past", name: "Earlier conversations with agents", icon: <History />, run: here(showPast) },
       { id: "plans", name: "Planned messages", icon: <CalendarClock />, run: showPlans },
       { id: "folder", name: "Add a folder", run: () => setAdding(true) },
       ...(HERE ? [{ id: "phone", name: "Use on your phone", icon: <Smartphone />, run: () => setPairing(true) }] : []),
@@ -168,7 +171,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
           </SheetContent>
         </Sheet>
         <AddFolder opened={adding} onClose={() => setAdding(false)} />
-        <LaterDialogs />
+        <LaterDialogs /><DeleteDialog /><PastDialog />
       </div>
     );
   }
@@ -211,7 +214,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       )}
       <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} />
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
-      <LaterDialogs />
+      <LaterDialogs /><DeleteDialog /><PastDialog />
       {pairing && <Suspense fallback={null}><PhoneDialog onClose={() => setPairing(false)} /></Suspense>}
     </div>
   );

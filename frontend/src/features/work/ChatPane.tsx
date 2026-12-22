@@ -86,7 +86,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
       <Asks chat={detail} items={turn} focused={focused} />
       {plan && !asks.length && <PinnedPlan plan={plan} />}
       {run && working && <Requests flow={run.flow} focused={focused} />}
-      <AtWork id={detail.id} space={space} focused={focused && !waits} />
+      <AtWork id={detail.id} space={space} focused={focused && !waits} shown={turn.some((item) => item.kind === "flow" && !!item.group)} />
       {run && !working && (run.status === "failed" || run.status === "crashed") && <Failed run={run} chat={detail} />}
       {request?.state === "OPEN" && (
         <RequestStrip request={request} space={space} repo="" className="mb-2 rounded-sm border border-border bg-card/60 py-1 pl-3 pr-1" onChange={read}

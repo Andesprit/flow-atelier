@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { PHONE } from "@/hooks/useIsMobile";
 import { api, reason, type Message } from "./api";
-import { filesChanged, loadSpaces, useData } from "./data";
+import { filesChanged, loadSpaces, placeOf, useData } from "./data";
 import { closeView, EMPTY, panes, sameView, setView, split, useLayout, type Split, type View } from "./layout";
 import { RUN, useWork } from "./store";
 import type { Attached, ChangedFile, FolderAction, Harness, Level, Session } from "./types";
@@ -247,10 +247,33 @@ export async function rename(session: Session, title: string) {
   );
 }
 
+/** Delete a flow, and the worktrees that only it and its subflows used when asked. */
+export async function deleteFlow(session: Session, worktrees: boolean) {
+  await closeSession(session, worktrees);
+  if (!worktrees) return;
+  await loadSpaces();
+  const { space, setSpace } = useLayout.getState();
+  const { spaces } = useData.getState();
+  // The folder that was shown may be gone.
+  if (space && spaces?.length && !placeOf(spaces, space)) setSpace(spaces[0].path);
+}
+
+/** Put the work of a worktree in the files of another folder, with a way back. */
+export async function bring(space: string, source: string) {
+  const done = await act(api.bring(space, source));
+  if (!done) return;
+  filesChanged();
+  if (!done.paths.length) return void toast(`${spaceName(space)} has all of it already`);
+  toast(`Brought ${done.paths.length} file${done.paths.length === 1 ? "" : "s"} to ${spaceName(space)}. Nothing is committed yet.`, {
+    duration: 15_000,
+    action: { label: "Undo", onClick: () => void act(api.restore(space, "", done.snapshot, done.paths).then(filesChanged)) },
+  });
+}
+
 /** Close a session for good, and the panes that show it. */
-export async function closeSession(session: Session) {
+export async function closeSession(session: Session, worktrees = false) {
   const done = await act(
-    (session.kind === "agent" ? api.deleteChat(session.id)
+    (session.kind === "agent" ? api.deleteChat(session.id, worktrees)
       : session.kind === "run" ? api.deleteRun(session.id.slice(RUN.length))
       : api.closeTerminal(session.id)).then(() => true),
   );

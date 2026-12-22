@@ -1,8 +1,62 @@
 import { useState, type ReactNode } from "react";
+import { create } from "zustand";
 import { Archive, ArchiveRestore, CopyPlus, PencilLine, Pin, PinOff, Split, Trash2 } from "lucide-react";
-import { archive, closeSession, copyChat, pin, rename, sideFlow, workflowOf } from "./actions";
-import type { Session } from "./types";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { archive, closeSession, copyChat, deleteFlow, pin, rename, sideFlow, workflowOf } from "./actions";
+import { useData } from "./data";
+import { useWork } from "./store";
+import type { Session, Worktree } from "./types";
 import { RenameBox, type MenuItem } from "./ui";
+
+/** The worktrees made here that a flow and its subflows work in, and nothing else does. */
+function ownWorktrees(session: Session): Worktree[] {
+  const sessions = useWork.getState().sessions.filter((s) => s.kind === "agent");
+  const family = new Set([session.id]);
+  for (let found = 0; found < family.size;) {
+    found = family.size;
+    for (const s of sessions) if (s.parent && family.has(s.parent)) family.add(s.id);
+  }
+  const used = new Set(sessions.filter((s) => family.has(s.id)).map((s) => s.space));
+  const others = new Set(sessions.filter((s) => !family.has(s.id)).map((s) => s.space));
+  return (useData.getState().spaces ?? []).flatMap((space) => space.worktrees)
+    .filter((tree) => tree.managed && used.has(tree.path) && !others.has(tree.path));
+}
+
+const useDeleting = create<{ asked: { session: Session; ask: string; trees: Worktree[] } | null }>(() => ({ asked: null }));
+
+/** Asks before a flow with worktrees of its own goes. One serves the whole page. */
+export function DeleteDialog() {
+  const asked = useDeleting((s) => s.asked);
+  const [trees, setTrees] = useState(false);
+  const close = () => { useDeleting.setState({ asked: null }); setTrees(false); };
+  return (
+    <Dialog open={!!asked} onOpenChange={(next) => !next && close()}>
+      {asked && (
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this flow</DialogTitle>
+            <DialogDescription>{asked.ask}</DialogDescription>
+          </DialogHeader>
+          <label className="flex items-start gap-2 text-body">
+            <input type="checkbox" checked={trees} onChange={(e) => setTrees(e.target.checked)} className="mt-0.5 accent-primary" />
+            <span className="min-w-0">Delete {asked.trees.length === 1 ? "its worktree" : `its ${asked.trees.length} worktrees`} too
+              <span className="block break-words text-label text-muted-foreground">
+                {asked.trees.map((tree) => tree.branch ?? tree.name).join(", ")}. Changes there that are not in a commit are lost. A branch with commits of its own stays.
+              </span>
+            </span>
+          </label>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
+            <Button type="button" variant="destructive" onClick={() => { void deleteFlow(asked.session, trees); close(); }}>Delete</Button>
+          </DialogFooter>
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
 
 /** What can be done with a flow, a run or a terminal, and the box for a new name while it is open. */
 export function useSessionItems(session: Session | undefined, flows = 0): {
@@ -38,6 +92,8 @@ export function useSessionItems(session: Session | undefined, flows = 0): {
     label: lasts ? "Delete" : "Close", icon: <Trash2 />, danger: true,
     onSelect: () => {
       const ask = lasts ? `Delete “${session.title}”${flows ? ` and its ${flows === 1 ? "subflow" : `${flows} subflows`}` : ""}? This cannot be undone.` : `Close ${session.title}? The program in it stops.`;
+      const trees = session.kind === "agent" ? ownWorktrees(session) : [];
+      if (trees.length) return useDeleting.setState({ asked: { session, ask, trees } });
       const quiet = !lasts && (session.state === "idle" || session.state === "ended");
       if (quiet || window.confirm(ask)) void closeSession(session);
     },

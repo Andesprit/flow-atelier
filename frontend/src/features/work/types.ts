@@ -155,6 +155,8 @@ export interface FlowItem extends Base {
   flow: string;
   title: string;
   harness: string;
+  /** Set when a person gave one message to several agents: the message. */
+  group?: string;
 }
 export interface FormField {
   id: string;

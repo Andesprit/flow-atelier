@@ -410,6 +410,22 @@ async def restore(body: Restore, work: Work) -> Response:
     return Response(status_code=204)
 
 
+class Bring(Body):
+    space: str
+    source: str
+
+
+@router.post("/bring")
+async def bring(body: Bring, work: Work) -> dict[str, Any]:
+    """Put the work of another copy of the repository in this folder's files."""
+    root, source = [await work.spaces.repo(name) for name in (body.space, body.source)]
+    async with git.still(root):
+        for folder in (root, source):
+            work.check_quiet(str(folder))
+        kept, paths = await git.bring(root, source)
+    return {"snapshot": kept, "paths": paths}
+
+
 @router.get("/pull-request")
 async def pull_request(space: str, work: Work, repo: str = "") -> dict[str, Any]:
     """Describe the pull request of a folder's branch, with its checks."""
@@ -521,6 +537,27 @@ async def search_chats(q: Annotated[str, Query(min_length=2, max_length=200)],
     return work.find(q)
 
 
+@router.get("/past")
+async def list_past(space: str, harness: str, work: Work) -> list[dict[str, Any]]:
+    """List what a person talked about with an agent in a folder, outside Atelier."""
+    return await work.past.listed(await work.spaces.resolve(space), harness)
+
+
+class PastChat(Body):
+    space: str
+    harness: str
+    id: str = Field(min_length=1, max_length=300)
+    title: str = Field("", max_length=1000)
+    level: Level = "ask"
+
+
+@router.post("/past")
+async def open_past(body: PastChat, work: Work) -> dict[str, Any]:
+    """Go on here with a conversation that began outside Atelier."""
+    root = await work.spaces.resolve(body.space)
+    return (await work.past.open(root, body.harness, body.id, body.title, body.level)).view()
+
+
 @router.post("/chats")
 async def new_chat(body: NewChat, work: Work) -> dict[str, Any]:
     message = (await _message(work, body.space, body.harness, body.message)
@@ -569,8 +606,29 @@ async def change_chat(chat_id: str, body: ChatChange, work: Work) -> dict[str, A
 
 
 @router.delete("/chats/{chat_id}", status_code=204)
-async def delete_chat(chat_id: str, work: Work) -> Response:
-    await work.delete_chat(chat_id)
+async def delete_chat(chat_id: str, work: Work, worktrees: bool = False) -> Response:
+    """Delete a chat with its subflows, and the worktrees only they used when asked."""
+    await (work.delete_with_worktrees if worktrees else work.delete_chat)(chat_id)
+    return Response(status_code=204)
+
+
+class Agent(Body):
+    harness: str
+    picked: list[tuple[str, str]] = Field(default_factory=list)
+
+
+class Several(Body):
+    message: Message
+    agents: list[Agent]
+
+
+@router.post("/chats/{chat_id}/several", status_code=204)
+async def ask_several(chat_id: str, body: Several, work: Work) -> Response:
+    """Give the first message of a chat to several agents, each in its own worktree."""
+    chat = work.chat(chat_id)
+    await work.subflows.ask_several(
+        chat, await _message(work, chat.space, chat.harness, body.message),
+        [(agent.harness, dict(agent.picked)) for agent in body.agents])
     return Response(status_code=204)
 
 

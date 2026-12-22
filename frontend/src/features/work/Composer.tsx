@@ -12,6 +12,7 @@ import { loadFiles, loadSpaces, placeOf, useData, useFiles, useWorkflows } from 
 import { best } from "./fuzzy";
 import { LaterMenu } from "./Later";
 import { useWork } from "./store";
+import { Others, type Other } from "./Tries";
 import type { ChatDetail, Harness, Level, UserItem, WorkflowInfo } from "./types";
 import { fileName, folderOf, IconButton, isMac, isTouch, Menu, type MenuItem } from "./ui";
 import { Effects, EffectsMenu, Fields, missing, useReview } from "./WorkflowForm";
@@ -64,6 +65,9 @@ export function Composer({ chat, fresh, focused }: {
   const [closed, setClosed] = useState("");
   const [busy, setBusy] = useState(false);
   const [apart, setApart] = useState(false);
+  const [others, setOthers] = useState<Other[]>([]);
+  const [agents, setAgents] = useState<Harness[]>([]);
+  useEffect(() => { loadAgents().then(setAgents, () => {}); }, []);
   const [options, setOptions] = useState(false);
   const [attaching, setAttaching] = useState(0);
   // On a phone the box is one line until it is used, so the answer has the room.
@@ -71,6 +75,9 @@ export function Composer({ chat, fresh, focused }: {
   const place = placeOf(useData((s) => s.spaces), chat.space);
   const files = useFiles(chat.space)?.files;
   const working = chat.state === "working" || chat.state === "blocked";
+  // Agents that write need a copy of the files each.
+  const canAskMore = fresh && !workflowOf(chat.harness) && !chat.parent && (!!place?.space.git || chat.level === "plan");
+  const several = canAskMore && others.length > 0;
 
   const workflows = useWorkflows(chat.space);
   const workflow = workflowOf(chat.harness);
@@ -159,6 +166,13 @@ export function Composer({ chat, fresh, focused }: {
     if (aside) {
       const side = aside[1]?.trim() || message.images?.length || message.attached?.length ? { ...message, text: aside[1]?.trim() ?? "" } : undefined;
       if (await sideFlow(chat.space, chat.id, side)) clearSent(chat.id, draft);
+    } else if (several) {
+      const picked = chat.options.map((option): [string, string] => [option.id, option.current]);
+      const all = [{ harness: chat.harness!, picked }, ...others.map(({ harness, picked }) => ({ harness, picked }))];
+      if (await act(api.askSeveral(chat.id, message, all).then(() => true))) {
+        clearSent(chat.id, draft);
+        await loadSpaces();
+      }
     } else if (fresh && apart && place) {
       const tree = await act(api.newWorktree(place.space.path, { task: text }));
       const moved = tree && (await newChat(tree.path, message, chat.harness));
@@ -326,10 +340,10 @@ export function Composer({ chat, fresh, focused }: {
         <div className={cn("flex flex-wrap items-center gap-x-0.5 gap-y-1", small ? "p-1" : "px-2 pb-2", !writes && "pt-2")}
           onClick={(e) => {
             // After a choice in a menu, go on writing. A phone would open its keyboard.
-            const chose = (e.target as HTMLElement).closest("[role=dialog] button");
+            const chose = (e.target as HTMLElement).closest("[role=dialog] button:not([data-stay])");
             if (chose && !isTouch()) box.current?.focus();
           }}>
-          {fresh && !workflow && place?.space.git && (
+          {fresh && !workflow && !several && place?.space.git && (
             <Menu label="Where to work" heading="Where should the agent work?" items={[
               { label: `This folder${place.branch ? ` (${place.branch})` : ""}`, hint: "Next to your own changes", icon: <Folder />, checked: !apart, onSelect: () => setApart(false) },
               { label: "A new worktree", hint: "Its own branch and copy of the files", icon: <FolderGit2 />, checked: apart, onSelect: () => setApart(true) },
@@ -340,7 +354,8 @@ export function Composer({ chat, fresh, focused }: {
               </button>
             </Menu>
           )}
-          {!small && <Pickers chat={chat} working={working} workflows={workflows ?? []} />}
+          {!small && <Pickers chat={chat} working={working} workflows={workflows ?? []} agents={agents} />}
+          {canAskMore && <Others chat={chat} agents={agents} chosen={others} onChange={setOthers} apart={chat.level !== "plan"} className={picker} />}
           {info?.inputs?.some((input) => input.name !== info.main && input.default !== null) && (
             <button type="button" aria-pressed={options} onClick={() => setOptions(!options)} className={cn(picker, "aria-pressed:bg-muted aria-pressed:text-foreground")}>
               <SlidersHorizontal /> Options
@@ -355,7 +370,7 @@ export function Composer({ chat, fresh, focused }: {
                 <IconButton label="Attach files" onClick={() => chooser.current?.click()}><Paperclip /></IconButton>
               </>
             )}
-            {!small && (
+            {!small && !several && (
               <LaterMenu disabled={!ready || busy} chat={chat.id} git={!!place?.space.git} onDone={() => clearSent(chat.id, draft)}
                 body={() => ({
                   message: compose(), space: chat.space, harness: chat.harness ?? "", level: chat.level ?? "ask",
@@ -392,9 +407,7 @@ export function Composer({ chat, fresh, focused }: {
   );
 }
 
-function Pickers({ chat, working, workflows }: { chat: ChatDetail; working: boolean; workflows: WorkflowInfo[] }) {
-  const [agents, setAgents] = useState<Harness[]>([]);
-  useEffect(() => { loadAgents().then(setAgents, () => {}); }, []);
+function Pickers({ chat, working, workflows, agents }: { chat: ChatDetail; working: boolean; workflows: WorkflowInfo[]; agents: Harness[] }) {
   const level = chat.level ?? "ask";
   const usage = chat.usage;
   const full = usage?.size ? Math.round((usage.used / usage.size) * 100) : null;

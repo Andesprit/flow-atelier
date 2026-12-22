@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 DEPTH = 2
 RUNNING = 8
 TOTAL = 60
+# How many agents can get the same message.
+SEVERAL = 6
 # Agents give up on a tool that takes longer than a minute.
 WAIT_SECONDS = 50
 ANSWER_TEXT = 12_000
@@ -223,7 +225,8 @@ class Subflows:
             text = "[earlier messages left out]\n" + text[-READ_TEXT:]
         if child.turn is None:
             caller.untell(child.id)
-        return f"{self._status(child)}\n\n{text}"
+        where = "" if child.space == caller.space else f" Its folder is {child.space}."
+        return f"{self._status(child)}{where}\n\n{text}"
 
     async def _send_to_flow(self, caller: AgentSession, flow: str, message: str,
                             now: bool = False) -> str:
@@ -344,6 +347,55 @@ class Subflows:
         names = ", ".join(c["value"] for c in option["choices"])
         raise WorkspaceError(f"{harness} has no model {name}. It offers: {names}")
 
+    # --- The same message for several agents ------------------------------------------------
+
+    async def ask_several(self, parent: AgentSession, message: dict[str, Any],
+                          agents: list[tuple[str, dict[str, str]]]) -> None:
+        """Give one message to several agents, each in its own copy of the repository.
+
+        The flow they belong to answers nothing itself: it shows how each one did. Agents that
+        may only plan share the folder.
+
+        :param agents: who gets it, each with the model and other options picked for it.
+        """
+        if parent.items or parent.turn is not None:
+            raise WorkspaceError("Ask several agents in a new flow. They do not know this one.")
+        if not 2 <= len(agents) <= SEVERAL:
+            raise WorkspaceError(f"Choose between 2 and {SEVERAL} agents")
+        for harness, _ in agents:
+            if harness.startswith(WORKFLOW):
+                raise WorkspaceError("Only agents can get the same message, not workflows")
+            self.hub.usable(harness)
+        folders = [parent.space] * len(agents)
+        if parent.level != "plan":
+            if not (Path(parent.space) / ".git").exists():
+                raise WorkspaceError("They would all change the same files. Choose a folder with "
+                                     "Git, or let them only plan.")
+            folders = [(await self.hub.add_worktree(parent.space, task=message["text"], here=True))
+                       ["path"] for _ in agents]
+        parent.title = parent.title or _title(message["text"])
+        parent.updated_at = time.time()
+        asked = parent._add("user", to=parent.harness, inputs={}, **{
+            name: message.get(name, []) for name in ("text", "files", "images", "attached")})
+        children = []
+        for (harness, picked), space in zip(agents, folders, strict=True):
+            child = await self.hub.new_chat(space, harness, parent.level, picked, parent=parent.id)
+            child.title, child.named, child.trial = self._named(harness, picked), True, True
+            parent._add("flow", flow=child.id, title=child.title, harness=harness,
+                        group=asked["id"])
+            children.append(child)
+        for child in children:  # Together, so that none is over before the last one began.
+            child.send(message)
+        parent._refresh()
+
+    def _named(self, harness: str, picked: dict[str, str]) -> str:
+        """Return an agent's name with that of its model, when one is picked."""
+        for option in self.hub.offers.get(harness, []):
+            if option["category"] == "model" and option["id"] in picked:
+                return next((f"{harness} · {c['name']}" for c in option["choices"]
+                             if c["value"] == picked[option["id"]]), harness)
+        return harness
+
     # --- What agents are told ---------------------------------------------------------------
 
     def _status(self, child: AgentSession) -> str:
@@ -389,7 +441,13 @@ class Subflows:
         return parent.space if parent else child.space
 
     def rested(self, child: AgentSession) -> None:
-        """Tell the agent that started a flow that it ended."""
+        """Tell the agent that started a flow, or the person who did, that it ended."""
+        if child.trial and not self.hub.closing:
+            child.trial = False
+            parent = self.hub.agents.get(child.parent or "")
+            if parent and not any(s.trial for s in self.of(parent)):
+                parent.unseen, parent.updated_at = True, time.time()
+                parent._refresh()
         if not child.owes or self.hub.closing or self._awaited[child.id] > 0:
             return
         child.owes = False
@@ -422,6 +480,8 @@ class Subflows:
         """
         for child in list(self.hub.agents.values()):
             parent = self.hub.agents.get(child.parent or "")
+            if child.trial:
+                self.rested(child)
             if child.owes and not child.held and parent:
                 parent.paused = True
                 self.rested(child)

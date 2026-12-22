@@ -64,6 +64,8 @@ export interface MenuItem {
   checked?: boolean;
   danger?: boolean;
   disabled?: boolean;
+  /** The list stays open, to choose more than one. */
+  stay?: boolean;
   onSelect: () => void;
 }
 
@@ -138,7 +140,8 @@ export function Menu({
                 type="button"
                 disabled={item.disabled}
                 aria-pressed={item.checked}
-                onClick={() => { setOpen(false); item.onSelect(); }}
+                data-stay={item.stay}
+                onClick={() => { if (!item.stay) setOpen(false); item.onSelect(); }}
                 className={cn(
                   "flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-body outline-none hover:bg-muted focus-visible:bg-muted disabled:opacity-40 pointer-coarse:min-h-11 [&_svg]:size-3.5 [&_svg]:shrink-0",
                   item.danger && "text-destructive",

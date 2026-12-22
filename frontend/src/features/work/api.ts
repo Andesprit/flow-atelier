@@ -44,6 +44,13 @@ export interface NewPlan extends NewChat {
   every?: Every | null;
 }
 
+/** A conversation that an agent keeps by itself. */
+export interface PastTalk {
+  id: string;
+  title: string;
+  updatedAt: number | null;
+}
+
 export interface FileText {
   text: string | null;
   digest: string | null;
@@ -105,6 +112,9 @@ export const api = {
   pull: (space: string, repo: string) => send<void>("POST", "/work/pull", { space, repo }),
   push: (space: string, repo: string) =>
     send<{ branch: string }>("POST", "/work/push", { space, repo }),
+  /** Put the work of another copy of the repository in this folder's files. */
+  bring: (space: string, source: string) =>
+    send<{ snapshot: string; paths: string[] }>("POST", "/work/bring", { space, source }),
   discard: (space: string, repo: string, paths: string[]) =>
     send<{ snapshot: string; paths: string[] }>("POST", "/work/discard", { space, repo, paths }),
   restore: (space: string, repo: string, snapshot: string, paths: string[]) =>
@@ -118,10 +128,17 @@ export const api = {
     send<{ url: string }>("POST", "/work/pull-request", { space, repo, title, body, draft }),
 
   agents: () => get<Harness[]>("/work/agents"),
+  /** What an agent did in a folder outside Atelier. */
+  past: (space: string, harness: string) => get<PastTalk[]>("/work/past", { space, harness }),
+  openPast: (body: { space: string; harness: string; id: string; title: string; level: Level }) =>
+    send<Session>("POST", "/work/past", body),
   newChat: (body: NewChat) => send<Session>("POST", "/work/chats", body),
   changeChat: (id: string, body: { title?: string; level?: Level; harness?: string; option?: string; value?: string; archived?: boolean; pinned?: boolean; minds?: boolean }) =>
     send<Session>("PATCH", `/work/chats/${id}`, body),
-  deleteChat: (id: string) => send<void>("DELETE", `/work/chats/${id}`),
+  deleteChat: (id: string, worktrees = false) => send<void>("DELETE", `/work/chats/${id}`, undefined, { worktrees }),
+  /** Give the first message of a chat to several agents. */
+  askSeveral: (id: string, message: Message, agents: { harness: string; picked: [string, string][] }[]) =>
+    send<void>("POST", `/work/chats/${id}/several`, { message, agents }),
   sendMessage: (id: string, message: Message, now = false) =>
     send<void>("POST", `/work/chats/${id}/messages`, { ...message, now }),
   stop: (id: string) => send<void>("POST", `/work/chats/${id}/stop`),

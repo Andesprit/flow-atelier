@@ -25,6 +25,11 @@ PATCH_LIMIT = 400_000
 # File names are sent on standard input, and never read as patterns.
 LISTED = ("--pathspec-from-file=-", "--pathspec-file-nul")
 LITERAL = {"GIT_LITERAL_PATHSPECS": "1"}
+# Who makes the commits that no branch shows.
+AUTHOR = {
+    "GIT_AUTHOR_NAME": "Atelier", "GIT_AUTHOR_EMAIL": "atelier@localhost",
+    "GIT_COMMITTER_NAME": "Atelier", "GIT_COMMITTER_EMAIL": "atelier@localhost",
+}
 
 
 class WorkspaceError(ValueError):
@@ -385,11 +390,7 @@ async def snapshot(root: Path, ref: str | None = None) -> str:
         copy = Path(scratch) / "index"
         if index.is_file():  # Keeps git from reading every unchanged file again.
             shutil.copyfile(index, copy)
-        env = {
-            "GIT_INDEX_FILE": str(copy),
-            "GIT_AUTHOR_NAME": "Atelier", "GIT_AUTHOR_EMAIL": "atelier@localhost",
-            "GIT_COMMITTER_NAME": "Atelier", "GIT_COMMITTER_EMAIL": "atelier@localhost",
-        }
+        env = {"GIT_INDEX_FILE": str(copy), **AUTHOR}
         await run(root, "-c", "advice.addEmbeddedRepo=false", "add", "-A", "--ignore-errors",
                   env=env, ok=(0, 1))
         tree = (await run(root, "write-tree", env=env)).strip()
@@ -462,6 +463,32 @@ async def _put_back(root: Path, target: str, files: dict[str, str]) -> list[str]
     if failed:
         raise WorkspaceError("Some files could not be restored. " + " ".join(failed))
     return changed
+
+
+async def bring(root: Path, source: Path) -> tuple[str, list[str]]:
+    """Put the work of another checkout of the same repository in this one's files.
+
+    That is what its branch and its working files hold and this checkout does not. Nothing is
+    committed. When both sides changed the same lines, nothing changes at all.
+
+    :returns: a snapshot of the files as they were, and the paths that changed.
+    :raises WorkspaceError: when the two sides do not fit together.
+    """
+    folders = [await run(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+               for path in (root, source)]
+    if folders[0] != folders[1]:
+        raise WorkspaceError("These two folders are not copies of the same repository")
+    theirs = (await run(source, "rev-parse", "HEAD")).strip()
+    base = (await run(root, "merge-base", "HEAD", theirs)).strip()
+    now = await snapshot(root, "refs/atelier/brought")
+    sides = [(await run(root, "commit-tree", f"{side}^{{tree}}", "-p", base, "-m", "atelier",
+                        env=AUTHOR)).strip() for side in (now, await snapshot(source))]
+    merged, *clashes = (await run(root, "merge-tree", "--write-tree", "--name-only", "-z",
+                                  "--no-messages", *sides, ok=(0, 1))).split("\0")[:-1]
+    if clashes:
+        names = ", ".join(clashes[:5]) + (" and more" if len(clashes) > 5 else "")
+        raise WorkspaceError(f"Both sides changed the same lines in {names}. Nothing was changed.")
+    return now, await restore(root, merged, None, now)
 
 
 async def keep_snapshots(root: Path, refs: dict[str, str]) -> None:
@@ -553,9 +580,13 @@ async def add_worktree(root: Path, folder: Path, branch: str, base: str | None) 
 
 
 async def remove_worktree(root: Path, path: Path, force: bool) -> None:
-    """Delete a worktree's folder. Its branch stays."""
+    """Delete a worktree's folder. Its branch stays, unless all of it is in another one."""
+    branch = (await run(path, "branch", "--show-current")).strip()
     args = ["worktree", "remove", *(["--force"] if force else []), str(path)]
     await run(root, *args, timeout=300)
+    if branch.startswith("atelier/"):  # Named here, so nobody else counts on it.
+        with suppress(WorkspaceError):
+            await run(root, "branch", "-d", branch)
 
 
 async def clone(address: str, folder: Path) -> Path:

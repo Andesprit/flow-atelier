@@ -21,7 +21,8 @@ Script schema::
         },
         "reload": null | "resume" | "load",
         "reload_fails": null | "session not found",
-        "replay": ["text an earlier turn said"],
+        "replay": ["text an earlier turn said", {"user": "what the person said"}],
+        "past": null | [{"id": "old-1", "title": "...", "cwd": null | "/elsewhere"}],
         "resumed_turns": null | [{"chunks": ["restored session answer"]}],
         "turns": [
             {
@@ -58,7 +59,8 @@ assert which mode the harness selected by inspecting the run output.
 ``reload`` makes the agent advertise that it can continue an earlier session:
 ``resume`` restores it silently, ``load`` replays ``replay`` as message chunks
 before answering, the way a real agent replays the whole conversation.
-``reload_fails`` makes either refuse with that message.
+``reload_fails`` makes either refuse with that message. ``past`` makes it
+advertise ``session/list``, which answers one session a page.
 
 When ``efforts`` is set, the session carries a ``thought_level`` select
 alongside the model one. ``per_model`` makes it model-dependent the way a
@@ -88,6 +90,7 @@ from acp.schema import (
     Cost,
     Implementation,
     InitializeResponse,
+    ListSessionsResponse,
     LoadSessionResponse,
     ModelInfo,
     NewSessionResponse,
@@ -97,6 +100,8 @@ from acp.schema import (
     SessionCapabilities,
     SessionConfigOptionSelect,
     SessionConfigSelectOption,
+    SessionInfo,
+    SessionListCapabilities,
     SessionMode,
     SessionModelState,
     SessionModeState,
@@ -108,6 +113,7 @@ from acp.schema import (
     ToolCallUpdate,
     Usage,
     UsageUpdate,
+    UserMessageChunk,
 )
 from acp.schema import (
     PermissionOption as AcpPermissionOption,
@@ -128,8 +134,9 @@ class FakeAgent:
         record_path: str | None = None,
         reload: str | None = None,
         reload_fails: str | None = None,
-        replay: list[str] | None = None,
+        replay: list[str | dict[str, str]] | None = None,
         resumed_turns: list[dict[str, Any]] | None = None,
+        past: list[dict[str, Any]] | None = None,
     ) -> None:
         """Initialize the fake agent with a scripted turn list.
 
@@ -150,6 +157,7 @@ class FakeAgent:
             continuing an earlier session; ``None`` advertises neither.
         :param reload_fails: when set, continuing a session raises with this message.
         :param replay: message chunks ``load_session`` replays before answering.
+        :param past: what ``session/list`` answers with; ``None`` advertises no such method.
         """
         self._turns = list(turns)
         self._resumed_turns = resumed_turns
@@ -163,6 +171,7 @@ class FakeAgent:
         self._reload = reload
         self._reload_fails = reload_fails
         self._replay = replay or []
+        self._past = past
         self._conn: acp.Client | None = None
 
     def _log(self, event: str, **fields: Any) -> None:
@@ -207,7 +216,8 @@ class FakeAgent:
             agent_capabilities=AgentCapabilities(
                 load_session=self._reload == "load",
                 session_capabilities=SessionCapabilities(
-                    resume=SessionResumeCapabilities() if self._reload == "resume" else None
+                    resume=SessionResumeCapabilities() if self._reload == "resume" else None,
+                    list=None if self._past is None else SessionListCapabilities(),
                 ),
                 prompt_capabilities=PromptCapabilities(
                     audio=False, embedded_context=False, image=False
@@ -460,17 +470,32 @@ class FakeAgent:
             raise RequestError(-32002, self._reload_fails)
         if self._resumed_turns is not None:
             self._turns = self._resumed_turns
-        for text in self._replay:
-            await self._echo(session_id, text)
+        for said in self._replay:
+            if isinstance(said, str):
+                await self._echo(session_id, said)
+            elif self._conn is not None:
+                await self._conn.session_update(session_id=session_id, update=UserMessageChunk(
+                    session_update="user_message_chunk",
+                    content=TextContentBlock(type="text", text=said["user"]),
+                ))
         return LoadSessionResponse()
 
-    async def list_sessions(self, *args, **kwargs):
-        """Stub list_sessions to satisfy the Agent protocol.
+    async def list_sessions(self, cwd=None, cursor=None, **kwargs) -> ListSessionsResponse:
+        """Answer with the scripted sessions, one a page.
 
-        :param args: positional arguments accepted by the protocol.
+        :param cwd: the folder the client asks about.
+        :param cursor: where the last page ended.
         :param kwargs: keyword arguments accepted by the protocol.
         """
-        raise NotImplementedError
+        at = int(cursor or 0)
+        past = self._past or []
+        return ListSessionsResponse(
+            sessions=[SessionInfo(
+                session_id=s["id"], title=s.get("title"), cwd=s.get("cwd") or cwd,
+                updated_at=s.get("updated_at"),
+            ) for s in past[at:at + 1]],
+            next_cursor=str(at + 1) if at + 1 < len(past) else None,
+        )
 
     async def set_session_mode(
         self, mode_id: str, session_id: str, **kwargs
@@ -620,6 +645,7 @@ async def _main() -> None:
         reload_fails=script.get("reload_fails"),
         replay=script.get("replay"),
         resumed_turns=script.get("resumed_turns"),
+        past=script.get("past"),
     )
     # `session/set_model` is unstable in ACP; the real adapters serve it, so
     # the fake must opt in to be routed the request at all.

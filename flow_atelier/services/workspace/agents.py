@@ -24,6 +24,7 @@ from contextlib import AsyncExitStack, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 from uuid import uuid4
 
 import acp
@@ -51,6 +52,7 @@ from acp.schema import (
     ToolCallProgress,
     ToolCallStart,
     UsageUpdate,
+    UserMessageChunk,
 )
 
 from flow_atelier.services.executor.harness import (
@@ -119,6 +121,9 @@ CLIENT = ClientCapabilities(
 # Colours and cursor moves in a command's output, which the chat shows as plain text.
 _ESCAPES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
 
+# A file that a message named, the way an agent repeats it.
+_FILE_LINK = re.compile(r"\[@[^\]]*\]\(file://([^)\s]+)\)")
+
 # Mode names for each level, most wanted first. The engine's own picks cover ``full``.
 _LEVEL_MODES = {
     "plan": ("plan", "read-only", "readonly"),
@@ -185,6 +190,8 @@ class AgentSession(_ProbeClient):
         # The flow this one belongs to. ``owes`` while that flow's agent waits for its end.
         self.parent: str | None = saved.get("parent")
         self.owes: bool = saved.get("owes", False)
+        # One of several agents that got the same message, until it answers.
+        self.trial: bool = saved.get("trial", False)
         # An agent wants to run this, and the person has to allow it first.
         self.held: bool = saved.get("held", False)
         # The pull request it looks after, and what it knows of it.
@@ -214,6 +221,7 @@ class AgentSession(_ProbeClient):
         self.note: str | None = None
         self.connecting = False
         self.closed = False
+        self.replays = False  # It began elsewhere, and its agent tells here what was said.
         self._stopping = False
         self._heard = False  # The agent got this turn's message.
         self._resets: datetime | None = None  # When the agent said that its plan goes on.
@@ -268,6 +276,9 @@ class AgentSession(_ProbeClient):
                 text = re.sub(r"\*\*|`", "", item["text"] or item.get("name", ""))
                 return next((line.strip("#*> ")[:LINE_TEXT] for line in text.splitlines()
                              if line.strip("#*> ")), "")
+            if item["kind"] == "flow" and item.get("group"):
+                asked = sum(i.get("group") == item["group"] for i in self.items)
+                return f"Asked {asked} agents"
             if item["kind"] == "user":
                 break
         return ""
@@ -339,6 +350,7 @@ class AgentSession(_ProbeClient):
             "usage": self.usage, "queue": self.queue, "outcome": self.outcome,
             "working": self.turn is not None, "told": self.told, "parked": self.parked,
             "parent": self.parent, "owes": self.owes, "held": self.held, "minds": self.minds,
+            "trial": self.trial,
             "items": self.items,
         }
 
@@ -398,7 +410,8 @@ class AgentSession(_ProbeClient):
                 self.connecting = False
                 self._refresh()
 
-    async def _start(self) -> None:
+    async def launch(self) -> Any:
+        """Start the agent's process, without a session, and return what it can do."""
         assert self.executor is not None
         cmd, *args = self.executor.launch_cmd
         spawn = acp.spawn_agent_process if sys.platform == "win32" else _spawn_agent
@@ -412,7 +425,10 @@ class AgentSession(_ProbeClient):
         self._stack.callback(drain.cancel)
         init = await self._conn.initialize(protocol_version=acp.PROTOCOL_VERSION,
                                            client_capabilities=CLIENT)
-        caps = init.agent_capabilities
+        return init.agent_capabilities
+
+    async def _start(self) -> None:
+        caps = await self.launch()
         self.images = bool(caps and caps.prompt_capabilities and caps.prompt_capabilities.image)
         opened = None
         if self.agent_session:
@@ -437,6 +453,10 @@ class AgentSession(_ProbeClient):
         sessions = getattr(caps, "session_capabilities", None)
         options: dict[str, Any] = {"cwd": self.space, "session_id": self.agent_session,
                                    "mcp_servers": self._servers(caps)}
+        if self.replays:
+            opened = await self._conn.load_session(**options)
+            await self.await_pending_updates()
+            return opened
         self._ignore = True  # A reload repeats the whole conversation.
         try:
             if getattr(sessions, "resume", None) is not None:
@@ -743,7 +763,7 @@ class AgentSession(_ProbeClient):
         self.last_used = time.monotonic()
         self.outcome = "failed" if end["reason"] == "failed" else "idle"
         # The end of a subflow is news for the agent that waits for it, not for the person.
-        self.unseen = end["reason"] != "cancelled" and not self.owes
+        self.unseen = end["reason"] != "cancelled" and not (self.owes or self.trial)
         # After a stop or an error the person decides whether the rest still applies. A stop
         # may also come when the agent is done and only its changes are being listed.
         self.paused = bool(self.queue) and (
@@ -825,6 +845,9 @@ class AgentSession(_ProbeClient):
                 parts.append(f"(Assistant used a tool: {item['title']})")
             elif item["kind"] == "notice" and item.get("snapshot"):
                 parts.append(f"(The user changed the files here. {item['text']})")
+            elif item["kind"] == "flow":
+                parts.append(f"(The subflow {item['flow'][:8]} “{item['title']}” "
+                             f"({item['harness']}) worked on this. read_flow shows what it did.)")
             elif item["kind"] == "run" and not item.get("continued"):
                 said = [item["text"], *(r["text"] for r in item.get("results", []))]
                 parts.append(
@@ -1054,6 +1077,10 @@ class AgentSession(_ProbeClient):
             kind = "assistant" if isinstance(update, AgentMessageChunk) else "thought"
             self._text(kind, getattr(update.content, "text", None) or "", update.message_id,
                        _within(update))
+        elif isinstance(update, UserMessageChunk):
+            if self.replays:
+                self._text("user", self._was_said(getattr(update.content, "text", None) or ""),
+                           update.message_id)
         elif isinstance(update, ToolCallStart | ToolCallProgress):
             self._tool(update)
         elif isinstance(update, AgentPlanUpdate):
@@ -1098,8 +1125,22 @@ class AgentSession(_ProbeClient):
             return
         if not text.strip():
             return
-        item = self._add(kind, text=text, **({"within": within} if within else {}))
+        item = self._add(kind, text=text, **({"within": within} if within else {}), **(
+            {"files": [], "images": [], "attached": [], "inputs": {}, "to": self.harness}
+            if kind == "user" else {}))
         self._open[within] = (kind, message_id, item)
+
+    def _was_said(self, text: str) -> str:
+        """Return a person's old message the way they wrote it, without what the agent added."""
+        if text.startswith("[Request interrupted by user"):
+            return ""
+
+        def name(link: re.Match[str]) -> str:
+            path = self._short(unquote(link[1]))
+            return "@" + (Path(path).name if Path(path).is_absolute() else path)
+
+        # A link is a part of its own, with no space before it.
+        return (" " if _FILE_LINK.match(text) else "") + _FILE_LINK.sub(name, text)
 
     def _tool(self, update: Any) -> None:
         item_id = f"tool-{update.tool_call_id}"

@@ -14,7 +14,8 @@ the ones that need you.
 
 A new chat can work in the folder itself or in a new worktree: a second copy of
 the files on its own branch, so two agents do not get in each other's way.
-Worktrees are made under `~/.atelier/worktrees`. Removing one keeps its branch.
+Worktrees are made under `~/.atelier/worktrees`. Removing one keeps its branch, unless the
+branch has no commits of its own.
 One with changes that are not committed is not removed.
 
 The play button keeps the commands you run often in a folder, such as the tests

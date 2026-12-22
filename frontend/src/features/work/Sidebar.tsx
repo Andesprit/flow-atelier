@@ -1,18 +1,19 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import {
-  Archive, CalendarClock, ChevronDown, ChevronRight, EllipsisVertical, FolderGit2, FolderMinus, FolderPlus, MessageSquarePlus, Pin, Plus, Smartphone,
+  Archive, CalendarClock, ChevronDown, ChevronRight, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, History, MessageSquarePlus, Pin, Plus, Smartphone,
   SquareTerminal, Trash2, Workflow,
 } from "lucide-react";
 import { HERE } from "@/config/env";
 import { PHONE } from "@/hooks/useIsMobile";
 import { cn } from "@/lib/cn";
-import { act, open, openChat, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
+import { act, bring, open, openChat, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
 import { api } from "./api";
 import { AddFolder, NewWorktree } from "./dialogs";
 import { showPlans } from "./Later";
 import { loadSpaces, placeOf, useData } from "./data";
 import { panes, sameView, useLayout } from "./layout";
 import { current, ListHeader, Now } from "./Phone";
+import { showPast } from "./Past";
 import { useSessionItems } from "./SessionMenu";
 import { useWork } from "./store";
 import type { Session, SessionState, Space } from "./types";
@@ -74,6 +75,8 @@ export function Sidebar({ phone, onPhone }: {
     }
     return { bySpace: groups, under, pinned };
   }, [sessions, archived]);
+  // Worktrees that only subflows work in. Those show under the flow they belong to.
+  const borrowed = useMemo(() => new Set([...under.values()].flat().map((session) => session.space)), [under]);
   const states = (path: string) => (bySpace.get(path) ?? []).flatMap((session) => statesOf(session, under));
 
   return (
@@ -98,8 +101,8 @@ export function Sidebar({ phone, onPhone }: {
             <Group path={space.path} space={space} title={space.name} branch={space.branch} group={bySpace.get(space.path)} under={under}
               states={[space.path, ...space.worktrees.map((w) => w.path)].flatMap(states)}
               onWorktree={() => setBranching(space)} />
-            {space.worktrees.map((tree) => (
-              <Group key={tree.path} path={tree.path} space={space} title={tree.branch ?? tree.name} branch={null} worktree={tree.managed ? "managed" : "own"}
+            {space.worktrees.filter((tree) => bySpace.has(tree.path) || !borrowed.has(tree.path)).map((tree) => (
+              <Group key={tree.path} path={tree.path} space={space} title={(tree.branch ?? tree.name).replace(/^atelier\//, "")} branch={null} worktree={tree.managed ? "managed" : "own"}
                 group={bySpace.get(tree.path)} under={under} states={states(tree.path)} />
             ))}
           </div>
@@ -172,14 +175,18 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
   const actions: (MenuItem | null)[] = [
     { label: "New flow", icon: <MessageSquarePlus />, shortcut: "Alt+N", onSelect: () => void openChat(path) },
     { label: "New terminal", icon: <SquareTerminal />, onSelect: () => void openTerminal(path) },
+    { label: "Earlier conversations", hint: "From Claude Code, Codex and others", icon: <History />, onSelect: () => showPast(path) },
     { label: "Run a workflow", icon: <Workflow />, onSelect: () => open(path, { kind: "workflow", ref: "" }) },
   ];
   if (space.git && onWorktree) actions.push({ label: "New worktree", icon: <FolderGit2 />, onSelect: onWorktree });
   if (worktree === "managed") {
-    actions.push(null, {
+    actions.push({
+      label: `Bring its work to ${space.name}`, hint: "To the files there. Nothing is committed.", icon: <FolderDown />,
+      onSelect: () => void bring(space.path, path),
+    }, null, {
       label: "Delete this worktree", icon: <Trash2 />, danger: true,
       onSelect: () => {
-        if (window.confirm(`Delete the worktree ${title}? Its folder goes away. The branch stays. A worktree with changes that are not committed is kept.`)) {
+        if (window.confirm(`Delete the worktree ${title}? Its folder goes away. A branch with commits of its own stays. A worktree with changes that are not committed is kept.`)) {
           void removeWorktree(space.path, path);
         }
       },

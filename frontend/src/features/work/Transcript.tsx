@@ -15,7 +15,8 @@ import { RunCard } from "./RunThread";
 import { blocks, Fold, Plan, plural, Steps } from "./Steps";
 import { more, useWork, whole } from "./store";
 import { FlowCard, Reported } from "./Subflows";
-import type { Item, TurnEndItem, UserItem } from "./types";
+import { Tries } from "./Tries";
+import type { FlowItem, Item, TurnEndItem, UserItem } from "./types";
 import { Counts, fileName, IconButton, took } from "./ui";
 
 const restoreFiles = async (session: string, message: string) => {
@@ -273,6 +274,10 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
           case "run":
             return <RunCard key={item.id} item={item} space={space} last={item.id === lastRun} />;
           case "flow":
+            if (item.group) {
+              const tries = items.filter((one): one is FlowItem => one.kind === "flow" && one.group === item.group);
+              return tries[0].id === item.id && <Tries key={item.id} items={tries} chat={session} space={space} busy={working} />;
+            }
             return <FlowCard key={item.id} item={item} space={space} />;
           case "form":
             return <Answered key={item.id} form={item} />;

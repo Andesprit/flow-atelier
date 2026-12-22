@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useRef, type ReactNode } from "react";
 import {
-  AppWindow, Columns2, FileText, GitCompare, Maximize2, MessageSquare, MessageSquarePlus, Minimize2,
+  AppWindow, Columns2, FileText, GitCompare, History, Maximize2, MessageSquare, MessageSquarePlus, Minimize2,
   SquareTerminal, Workflow, X,
 } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -15,6 +15,7 @@ import {
   closePane, focusPane, panes, setRatio, split, toggleZoom, useLayout,
   type Node, type Pane, type Split, type Tab, type View,
 } from "./layout";
+import { showPast } from "./Past";
 import { RunPane } from "./RunPane";
 import { RUN, useWork } from "./store";
 import type { Session } from "./types";
@@ -249,6 +250,7 @@ export function Start({ space, pane }: { space: string; pane?: string }) {
           <button type="button" className={choice} onClick={() => void openTerminal(space, where)}><SquareTerminal />Open a terminal<kbd className={hint}>{keys("Mod+J")}</kbd></button>
           <button type="button" className={choice} onClick={() => open(space, { kind: "workflow", ref: "" }, where)}><Workflow />Run a workflow</button>
           <button type="button" className={choice} onClick={() => open(space, { kind: "browser", ref: "" }, where)}><AppWindow />View a local site</button>
+          <button type="button" className={choice} onClick={() => showPast(space)}><History />Go on with an earlier conversation</button>
         </div>
         {recent.length > 0 && (
           <>

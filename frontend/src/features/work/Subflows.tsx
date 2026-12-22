@@ -62,7 +62,11 @@ export const Reported = memo(function Reported({ item }: { item: UserItem }) {
 });
 
 /** Above the message box: the subflows that work now, and what they ask the person. */
-export function AtWork({ id, space, focused }: { id: string; space: string; focused: boolean }) {
+export function AtWork({ id, space, focused, shown }: {
+  id: string; space: string; focused: boolean;
+  /** The flow itself shows how they are doing. */
+  shown?: boolean;
+}) {
   const going = useSubflows(id).filter((s) => GOING.includes(s.state));
   const [opened, setOpened] = useState(false);
   // One that shows next to this flow asks there.
@@ -77,7 +81,7 @@ export function AtWork({ id, space, focused }: { id: string; space: string; focu
   return (
     <>
       {blocked && !near.includes(blocked.id) && <Blocked key={blocked.id} session={blocked} focused={focused} />}
-      <div className="mb-2 rounded-sm border border-border bg-card/60">
+      {!shown && <div className="mb-2 rounded-sm border border-border bg-card/60">
         <button type="button" aria-expanded={opened} onClick={() => setOpened(!opened)}
           className="flex min-h-9 w-full items-center gap-2 px-3 text-left text-body pointer-coarse:min-h-11">
           <StateIcon state={blocked ? "blocked" : "working"} />
@@ -102,7 +106,7 @@ export function AtWork({ id, space, focused }: { id: string; space: string; focu
             ))}
           </ul>
         )}
-      </div>
+      </div>}
     </>
   );
 }

@@ -550,17 +550,35 @@ class Workspace:
         """
         if session.turn is not None:
             raise WorkspaceError("Stop the agent before you move this flow")
+        if session.moving:
+            raise WorkspaceError("This flow is on its way to another folder")
+        session.moving, made = True, None
+        try:
+            await self.back(session)
+            if space is None:
+                made = space = (await self.add_worktree(
+                    session.space, task=session.title or "", here=True))["path"]
+            await self._move(session, await self.spaces.resolve(space), files)
+        except BaseException:
+            if made and session.space != made:
+                with suppress(WorkspaceError):
+                    await self.remove_worktree(session.space, made, True)
+            raise
+        finally:
+            session.moving = False
+            if session.queue and not session.paused:  # Written meanwhile.
+                session.resume_queue()
+
+    async def _move(self, session: AgentSession, there: Path, files: bool) -> None:
         old = Path(session.space)
-        if space is None:
-            space = (await self.add_worktree(str(old), task=session.title or "", here=True))["path"]
-        there = await self.spaces.resolve(space)
         if there == old:
             return
         if (old / ".git").exists():
             await git.check_same(there, old)
             if files:
-                self.check_quiet(str(there))
-                await git.bring(there, old)
+                async with git.still(there):  # No turn begins there meanwhile.
+                    self.check_quiet(str(there))
+                    await git.bring(there, old)
         trees = [tree for project in await self.spaces.view() for tree in project["worktrees"]]
         await session.move(str(there), next(
             (t["branch"] or t["name"] for t in trees if t["path"] == str(there)), there.name))

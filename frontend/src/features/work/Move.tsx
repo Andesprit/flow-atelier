@@ -25,7 +25,8 @@ export function MoveDialog() {
 function Where({ session, onClose }: { session: Session; onClose: () => void }) {
   const spaces = useData((s) => s.spaces);
   const [files, setFiles] = useState(true);
-  const place = placeOf(spaces, session.space);
+  // A deleted worktree comes back before the flow leaves it.
+  const place = placeOf(spaces, session.space) ?? (session.was ? placeOf(spaces, session.was) : undefined);
   const git = !!place?.space.git;
   // Its earlier files are in this repository, so it stays in it. A flow without one can go anywhere.
   const folders = (spaces ?? []).filter((space) => !git || space === place!.space).flatMap((space) => [

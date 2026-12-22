@@ -6,7 +6,7 @@ import {
 import { HERE } from "@/config/env";
 import { PHONE } from "@/hooks/useIsMobile";
 import { cn } from "@/lib/cn";
-import { act, bring, open, openChat, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
+import { act, bring, open, openChat, openComputer, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
 import { api, computerUrl } from "./api";
 import { snoozedOnes } from "./attention";
 import { AddFolder, NewWorktree, showSettings } from "./dialogs";
@@ -161,7 +161,7 @@ function NowMenu() {
   const now = useMemo(() => [
     ...current(sessions).map((session) => ({ session, where: placeOf(spaces, session.space)?.name, go: () => showSession(session) })),
     ...computers.flatMap((c) => current(c.flows).map((session) => ({
-      session, where: c.name, go: () => void window.open(computerUrl(c.id, session.id), `atelier-${c.id}`),
+      session, where: c.name, go: () => openComputer(c.id, session.id),
     }))),
   ], [sessions, computers, spaces]);
   if (!now.length) return "Folders";
@@ -345,7 +345,7 @@ const SAY: Partial<Record<Computer["state"], [string, string]>> = {
   refused: ["Not paired", "It does not know this computer any more. Connect it again, or remove it from the list."],
 };
 
-/** Another computer with its flows. Each opens on that computer's own page, in one tab for each computer. */
+/** Another computer with its flows. Each opens on that computer's own page, in a tab of its own. */
 function Away({ computer }: { computer: Computer }) {
   const { id, name, state, flows } = computer;
   const folded = useLayout((s) => s.folded.includes(id));
@@ -355,7 +355,6 @@ function Away({ computer }: { computer: Computer }) {
   const few = tops.filter((flow, index) => index < FEW || worst(statesOf(flow, under)));
   const need = folded ? worst(flows.map((flow) => flow.state)) : undefined;
   const said = SAY[state];
-  const target = `atelier-${id}`;
   if (renaming) {
     return <div className="flex min-h-8 items-center px-1.5"><RenameBox label="New name" value={name} onDone={(next) => {
       setRenaming(false);
@@ -375,7 +374,7 @@ function Away({ computer }: { computer: Computer }) {
         </button>
         <span className="hidden group-focus-within/space:flex group-hover/space:flex has-[[aria-expanded=true]]:flex pointer-coarse:flex">
           <Menu label={`Actions for ${name}`} items={[
-            { label: "Open it", icon: <SquareArrowOutUpRight />, onSelect: () => window.open(computerUrl(id), target) },
+            { label: "Open it", icon: <SquareArrowOutUpRight />, onSelect: () => openComputer(id) },
             { label: "Rename", icon: <PencilLine />, onSelect: () => setRenaming(true) },
             null,
             { label: "Remove from the list", hint: "Its flows stay on that computer", icon: <Trash2 />, onSelect: () => void act(api.removeComputer(id)) },
@@ -390,7 +389,7 @@ function Away({ computer }: { computer: Computer }) {
             const shown = worst(statesOf(flow, under)) ?? flow.state;
             return (
               <li key={flow.id} className={line}>
-                <a href={computerUrl(id, flow.id)} target={target} title={`${flow.title}, in ${flow.space}`} className={inner}>
+                <a href={computerUrl(id, flow.id)} target="_blank" rel="noopener" title={`${flow.title}, in ${flow.space}`} className={inner}>
                   <StateIcon state={shown} />
                   <span className="min-w-0 flex-1 truncate text-foreground/85">{flow.title}</span>
                   <span className="max-w-24 shrink-0 truncate pr-1 text-micro text-muted-foreground">{flow.space}</span>

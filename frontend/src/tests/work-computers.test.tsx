@@ -39,7 +39,7 @@ describe("another computer in the list", () => {
     render(<Sidebar />);
     const row = screen.getByRole("link", { name: /Flow a/ });
     expect(row.getAttribute("href")).toBe("/computers/x/open?flow=a");
-    expect(row.getAttribute("target")).toBe("atelier-x");
+    expect([row.getAttribute("target"), row.getAttribute("rel")]).toEqual(["_blank", "noopener"]);
     // Its subflow has no line of its own, but what it needs shows.
     expect(screen.queryByRole("link", { name: /Flow b/ })).toBeNull();
     expect(row.querySelector("svg")!.getAttribute("aria-label")).toMatch(/need/i);
@@ -96,6 +96,6 @@ it("tells the person when a flow there needs them, and leads there", () => {
   act(() => useWork.setState({ computers: [attic([flow("a", { state: "blocked" })])] }));
   expect(notices.map(({ title, body }) => [title, body])).toEqual([["Flow a needs you", "On Attic"]]);
   notices[0].onclick!();
-  expect(opened).toHaveBeenCalledWith("/computers/x/open?flow=a", "atelier-x");
+  expect(opened).toHaveBeenCalledWith("/computers/x/open?flow=a", "_blank", "noopener");
   vi.restoreAllMocks();
 });

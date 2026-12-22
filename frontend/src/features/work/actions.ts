@@ -2,7 +2,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { PHONE } from "@/hooks/useIsMobile";
-import { api, reason, type Message } from "./api";
+import { api, computerUrl, reason, type Message } from "./api";
 import { filesChanged, loadSpaces, placeOf, useData } from "./data";
 import { closeView, EMPTY, panes, sameView, setView, split, useLayout, type Split, type View } from "./layout";
 import { RUN, useWork } from "./store";
@@ -290,6 +290,9 @@ export const openFile = (space: string, path: string, line?: number) =>
 export function openNamed(space: string, path: string, line?: number) {
   openFile(space, path.startsWith(`${space}/`) ? path.slice(space.length + 1) : path.replace(/^\.\//, ""), line);
 }
+
+/** Open a page of another computer, which gets no hold on this one. */
+export const openComputer = (id: string, flow?: string) => void window.open(computerUrl(id, flow), "_blank", "noopener");
 
 /** Open a chat that a workflow answers. */
 export async function openWorkflow(space: string, name: string, where?: Where) {

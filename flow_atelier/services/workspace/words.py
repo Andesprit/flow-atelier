@@ -69,26 +69,34 @@ async def places(root: Path, word: str, path: str, line: int) -> dict[str, Any]:
     :param path: the file it was asked from, with the ``line``. Places near it come first.
     :returns: the ``hits``, and whether each of them ``defines`` the name.
     """
-    looks = _defines(word)
-    asked_there = False
-    found: list[dict[str, Any]] = []
+    listed: list[tuple[str, str]] = []
     for some in batched(await asyncio.to_thread(repositories, root), AT_ONCE, strict=False):
         texts = await asyncio.gather(*(git.run(
             root / name, "grep", "--untracked", "-I", "-n", "-w", "-F", "-z", "--no-color",
             "-e", word, ok=(0, 1),
         ) for name in some))
-        for name, text in zip(some, texts, strict=True):
-            for row in text.split("\n"):
-                if row.count("\0") < 2:
-                    continue
-                file, number, content = row.split("\0", 2)
-                if len(content) > LINE:  # Built files, which nobody reads.
-                    continue
-                file = f"{name}/{file}" if name else file
-                if (file, int(number)) == (path, line):
-                    asked_there = any(look.search(content) for look in looks)
-                else:
-                    found.append({"path": file, "line": int(number), "text": content.rstrip()})
+        listed += zip(some, texts, strict=True)
+    # A common word is on very many lines.
+    return await asyncio.to_thread(_choose, listed, word, path, line)
+
+
+def _choose(listed: list[tuple[str, str]], word: str, path: str, line: int) -> dict[str, Any]:
+    """Choose from the lines that ``git grep`` found in each repository."""
+    looks = _defines(word)
+    asked_there = False
+    found: list[dict[str, Any]] = []
+    for name, text in listed:
+        for row in text.split("\n"):
+            if row.count("\0") < 2:
+                continue
+            file, number, content = row.split("\0", 2)
+            if len(content) > LINE:  # Built files, which nobody reads.
+                continue
+            file = f"{name}/{file}" if name else file
+            if (file, int(number)) == (path, line):
+                asked_there = any(look.search(content) for look in looks)
+            else:
+                found.append({"path": file, "line": int(number), "text": content.rstrip()})
     family = _family(path)
 
     def near(hit: dict[str, Any]) -> tuple[Any, ...]:

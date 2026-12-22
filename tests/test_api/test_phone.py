@@ -58,7 +58,7 @@ def test_a_code_pairs_one_device_once(door):
     assert "httponly" in cookie and "samesite=lax" in cookie and "secure" not in cookie
     assert first.get("/work/spaces").status_code == 200
     assert "atelier-workspace" in first.get("/", headers=PAGE).text
-    assert first.get("/pair", headers=PAGE).headers["location"] == "/"
+    assert first.get("/pair", headers=PAGE).headers["location"] == "/#"
     assert second.post("/phone/pair", json={"code": code}).status_code == 403
     [device] = door.get("/phone").json()["devices"]
     assert (device["name"], device["connected"]) == ("iPhone", False)

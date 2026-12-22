@@ -258,6 +258,8 @@ class AgentSession(_ProbeClient):
         self.closed = False
         # Its turn was stopped for a message that begins the next one in a moment.
         self.between = False
+        # On the way to another folder: messages wait until it is there.
+        self.moving = False
         self.replays = False  # It began elsewhere, and its agent tells here what was said.
         self._stopping = False
         self.sign_ins: list[Any] = []  # The ways to sign in that the agent offers.
@@ -666,7 +668,7 @@ class AgentSession(_ProbeClient):
         :returns: the message's id.
         """
         message = {"id": uuid4().hex, **message}
-        if self.turn is not None:
+        if self.turn is not None or self.moving:
             self.queue.append(message)
             self._refresh()
         else:
@@ -682,7 +684,7 @@ class AgentSession(_ProbeClient):
             ``text``.
         """
         last = self.queue[-1] if self.queue else None
-        if self.turn is None and not self.paused:
+        if self.turn is None and not self.paused and not self.moving:
             self._begin({"id": uuid4().hex, **message})
             return
         if last and last.get("flows"):
@@ -1058,7 +1060,7 @@ class AgentSession(_ProbeClient):
     def resume_queue(self) -> None:
         """Send the messages that were held back after a stop, an error or a restart."""
         self.paused = False
-        if self.queue and self.turn is None:
+        if self.queue and self.turn is None and not self.moving:
             self._begin(self.queue.pop(0))
 
     def unqueue(self, message_id: str) -> dict[str, Any]:
@@ -1190,14 +1192,12 @@ class AgentSession(_ProbeClient):
 
     async def move(self, space: str, name: str) -> None:
         """Go on in another folder. The agent hears of it with the next message."""
-        if self.turn is not None:
-            raise WorkspaceError("Stop the agent before you move this flow")
         if self._signing is not None:
             self._signing.cancel()
-        async with self._lock:
-            await self._disconnect()
         self.space, self.tree = space, None
         self._add("notice", tone="info", text=f"This flow goes on in {name}.", moved=space)
+        async with self._lock:
+            await self._disconnect()
         self._refresh()
 
     async def halt(self) -> None:

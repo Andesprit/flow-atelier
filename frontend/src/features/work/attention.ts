@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { notificationsOn } from "@/hooks/useRunNotifications";
-import { showSession } from "./actions";
+import { openComputer, showSession } from "./actions";
 import { useLayout } from "./layout";
-import { computerUrl } from "./api";
 import { useWork } from "./store";
 import type { Session, SessionState } from "./types";
 import { isTouch } from "./ui";
@@ -66,7 +65,7 @@ export function useAttention() {
       const notice = new Notification(`${session.title} ${said}`, { tag: session.id, body: computer && `On ${computer.name}` });
       notice.onclick = () => {
         window.focus();
-        if (computer) window.open(computerUrl(computer.id, session.id), `atelier-${computer.id}`);
+        if (computer) openComputer(computer.id, session.id);
         else showSession(session);
         notice.close();
       };

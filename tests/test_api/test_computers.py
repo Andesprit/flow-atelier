@@ -1,10 +1,17 @@
 """One computer shows the flows of another, and leads the browser there."""
+import json
+import threading
 import time
+from contextlib import contextmanager
+from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from websockets.datastructures import Headers
+from websockets.http11 import Response
+from websockets.sync.server import serve as listen
 
 from flow_atelier.core.atelier import Atelier
 from flow_atelier.core.settings import AtelierSettings
@@ -100,9 +107,10 @@ def test_the_browser_gets_in_with_a_pass_that_works_once(door, desk):  # noqa: F
     assert httpx.post(f"{door.address}/phone/pair", json=ticket).status_code == 403
     # The two are one device. A browser that is in already goes straight to the flow.
     assert len(door.get("/phone").json()["devices"]) == 1
-    assert browser.get(way, headers=PAGE).headers["location"] == "/work/flow/run%3Aa%2Fb"
+    # The end of the address is empty, so that the browser does not keep the pass there.
+    assert browser.get(way, headers=PAGE).headers["location"] == "/work/flow/run%3Aa%2Fb#"
     for to in ("//evil.example", "https://evil.example", "/work\\evil", "/phone"):
-        assert browser.get("/pair", params={"to": to}).headers["location"] == "/", to
+        assert browser.get("/pair", params={"to": to}).headers["location"] == "/#", to
     # Old, or of a device that was unpaired since.
     old = door.app.state.phone
     ticket = {"pass": old.new_pass("nobody")}
@@ -147,6 +155,85 @@ def test_a_phone_sees_no_other_computers(door, desk):  # noqa: F811
     assert httpx.post(f"{door.address}/phone/pass").status_code == 401
     assert other.delete("/phone/me").status_code == 204
     assert other.get("/work/spaces").status_code == 401
+
+
+@contextmanager
+def listening(talk, **more):
+    with listen(talk, "127.0.0.1", 0, **more) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield server.socket.getsockname()[1]
+
+
+@contextmanager
+def stand_in(desk, talk, **more):  # noqa: F811
+    """Put something else in the place of a computer that is known here."""
+    with listening(talk, **more) as port:
+        desk.app.state.computers.known["x"] = {
+            "id": "x", "name": "Attic", "url": f"http://127.0.0.1:{port}", "key": "k"}
+        with desk.websocket_connect("ws://localhost/ws/work") as page:
+            yield page
+
+
+def test_a_computer_that_speaks_another_way_breaks_nothing(desk):  # noqa: F811
+    def talk(page):
+        page.send(json.dumps({"type": "sessions", "sessions": [
+            {"id": "a", "kind": "agent", "space": "C:\\Users\\ann\\shop", "title": {"new": 1},
+             "state": "dreaming", "updated_at": "now", "created_at": float("nan"), "parent": 7},
+            {"id": "b", "kind": "agent", "space": "/code/api", "title": "B", "state": "working",
+             "updated_at": 5, "pinned": True},
+            {"kind": "agent"}, {"id": "c", "kind": "hologram", "space": "/x"},
+        ]}))
+        page.send(json.dumps({"type": "weather", "is": "fine"}))
+        page.recv()
+
+    with stand_in(desk, talk) as page:
+        there = news(page, lambda one: one["flows"])
+        json.dumps(there, allow_nan=False)
+        assert there["flows"] == [
+            {"id": "b", "kind": "agent", "title": "B", "state": "working", "parent": None,
+             "pinned": True, "created_at": None, "updated_at": 5, "space": "api"},
+            {"id": "a", "kind": "agent", "title": "{'new': 1}", "state": "idle", "parent": "7",
+             "pinned": False, "created_at": None, "updated_at": None, "space": "shop"}]
+
+
+def test_a_computer_cannot_lead_this_one_elsewhere_or_fill_it(desk, monkeypatch):  # noqa: F811
+    reached = []
+    with listening(reached.append) as port:
+        def lead(connection, request):
+            return Response(HTTPStatus.FOUND, "Found",
+                            Headers({"Location": f"ws://127.0.0.1:{port}/ws/work"}))
+
+        with stand_in(desk, lambda page: None, process_request=lead) as page:
+            news(page, lambda one: one["state"] == "away")
+            time.sleep(0.3)
+            assert not reached
+
+    monkeypatch.setattr(computers, "MESSAGE_BYTES", 1000)
+    flow = {"id": "a", "kind": "agent", "space": "/x", "title": "x" * 2000}
+    with stand_in(desk, lambda page: page.send(json.dumps(
+            {"type": "sessions", "sessions": [flow]}))) as page:
+        assert news(page, lambda one: one["state"] == "away")["flows"] == []
+
+
+def test_a_computer_that_was_there_is_looked_for_at_once(desk, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(computers, "AGAIN", (0.05, 60))
+    times = []
+
+    def talk(page):
+        times.append(page)
+        page.send(json.dumps({"type": "sessions", "sessions": []}))
+
+        time.sleep(0.05)
+        if len(times) < 4:
+            page.socket.close()  # As when it falls asleep.
+        else:
+            page.recv()
+
+    with stand_in(desk, talk):
+        until = time.monotonic() + 5
+        while len(times) < 4:
+            assert time.monotonic() < until
+            time.sleep(0.05)
 
 
 @pytest.mark.parametrize(("given", "read"), [

@@ -10,11 +10,12 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import re
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path, PurePath
+from pathlib import Path, PureWindowsPath
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -29,9 +30,13 @@ AGAIN = (1, 2, 5, 10, 20)
 # News of the same moment goes to the pages together.
 TELL_SECONDS = 0.2
 WAIT_SECONDS = 8
+# How many flows of a computer the pages show, and how many are kept to choose from.
 MOST = 200
-# What a page here shows of a flow there.
-_FIELDS = ("id", "kind", "title", "state", "parent", "pinned", "created_at", "updated_at")
+KEPT = 5_000
+# The largest message and the largest answer taken from another computer.
+MESSAGE_BYTES = 16_000_000
+ANSWER_BYTES = 1_000_000
+STATES = ("working", "blocked", "failed", "done", "idle", "ended")
 
 
 class Unreachable(Exception):
@@ -72,9 +77,8 @@ class Computers:
         :raises Unreachable: when it is not there, or the code is wrong.
         """
         url, in_link = _read(address)
-        answer = await self._ask(url, "POST", "/phone/pair", json={
+        answer, said = await self._ask(url, "POST", "/phone/pair", json={
             "code": code.strip() or in_link, "name": f"Atelier on {computer_name()}"})
-        said = _json(answer)
         if answer.status_code != 200 or not (key := answer.cookies.get(COOKIE)):
             raise Unreachable(str(said.get("detail") or "This is no address of Atelier"))
         if itself := self.phone.device_of(key):
@@ -120,26 +124,36 @@ class Computers:
         :param flow: the flow to show there.
         """
         one = self.known[id]
-        answer = await self._ask(one["url"], "POST", "/phone/pass", key=one["key"])
+        answer, said = await self._ask(one["url"], "POST", "/phone/pass", key=one["key"])
         if answer.status_code == 401:
             raise Unreachable(f"{one['name']} no longer knows this computer. Remove it from the "
                               "list and connect it again.")
         to = "/work" + (f"/flow/{quote(flow, safe='')}" if flow else "")
-        if not (ticket := _json(answer).get("pass")):
+        if not (ticket := said.get("pass")):
             raise Unreachable(f"{one['name']} runs an Atelier that is too old for this.")
-        return f"{one['url']}/pair?to={quote(to, safe='')}#pass={ticket}"
+        return f"{one['url']}/pair?to={quote(to, safe='')}#pass={quote(str(ticket))}"
 
-    async def _ask(self, url: str, method: str, path: str, key: str = "", **more: Any) -> Any:
+    async def _ask(self, url: str, method: str, path: str, key: str = "",
+                   **more: Any) -> tuple[Any, dict[str, Any]]:
+        """Return a computer's answer, with what it says."""
         import httpx
 
+        cookie = {"Cookie": f"{COOKIE}={key}"} if key else None
+        body = b""
         try:
-            async with httpx.AsyncClient(timeout=WAIT_SECONDS, trust_env=False) as client:
-                return await client.request(
-                    method, url + path, headers={"Cookie": f"{COOKIE}={key}"} if key else None,
-                    **more)
+            async with (httpx.AsyncClient(timeout=WAIT_SECONDS, trust_env=False) as client,
+                        client.stream(method, url + path, headers=cookie, **more) as answer):
+                async for part in answer.aiter_bytes():
+                    body += part
+                    if len(body) > ANSWER_BYTES:
+                        raise Unreachable(f"There is something else than Atelier at {url}")
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise Unreachable(f"Nothing answers at {url}. Is that computer awake, on the same "
                               "network, and is phone access on there?") from exc
+        said = None
+        with contextlib.suppress(ValueError):
+            said = json.loads(body)
+        return answer, said if isinstance(said, dict) else {}
 
     # --- What goes on there ------------------------------------------------------------
 
@@ -166,9 +180,9 @@ class Computers:
     def looked_at(self, page: Page) -> Iterator[None]:
         """Follow the computers for as long as some page here shows them."""
         self._pages.add(page)
-        self._follow()
-        page.push(self.news())
         try:
+            self._follow()
+            page.push(self.news())
             yield
         finally:
             self._pages.discard(page)
@@ -200,12 +214,13 @@ class Computers:
         while True:
             try:
                 await self._listen(id)
-                tries = 0
             except PermissionError:
                 self._set(id, "refused")
                 return
             except Exception as exc:  # A computer that is off fails in many ways.
                 logger.debug("lost %s: %s", id, exc)
+            if self._states.get(id) == "open":
+                tries = 0
             self._set(id, "away")
             await asyncio.sleep(AGAIN[min(tries, len(AGAIN) - 1)])
             tries += 1
@@ -214,10 +229,16 @@ class Computers:
         from websockets.asyncio.client import connect
         from websockets.exceptions import InvalidStatus
 
+        class Straight(connect):
+            """Goes only where the person said, and not on to a server of this computer."""
+
+            def process_redirect(self, exc: Exception) -> Exception:
+                return exc
+
         one = self.known[id]
         try:
-            async with connect(
-                re.sub("^http", "ws", one["url"]) + "/ws/work", max_size=None, proxy=None,
+            async with Straight(
+                re.sub("^http", "ws", one["url"]) + "/ws/work", max_size=MESSAGE_BYTES, proxy=None,
                 additional_headers={"Cookie": f"{COOKIE}={one['key']}"},
                 open_timeout=WAIT_SECONDS,
             ) as there:
@@ -230,28 +251,45 @@ class Computers:
 
     def _hear(self, id: str, said: dict[str, Any]) -> None:
         flows = self._flows.setdefault(id, {})
-        before, kind = dict(flows), said["type"]
+        before, kind = dict(flows), said.get("type")
         if kind == "sessions":
             flows.clear()
             self._set(id, "open")
         elif kind == "gone":
-            flows.pop(said["session"], None)
-        for flow in (said["sessions"] if kind == "sessions" else
+            flows.pop(str(said.get("session")), None)
+        for told in (said["sessions"] if kind == "sessions" else
                      [said["session"]] if kind == "session" else ()):
+            flow = _flow(told)
             flows.pop(flow["id"], None)
-            if flow["kind"] != "terminal" and not (flow.get("archived") or flow.get("snoozed")):
-                flows[flow["id"]] = {
-                    **{field: flow.get(field) for field in _FIELDS},
-                    "space": PurePath(flow.get("was") or flow["space"]).name}
+            if flow["id"] and flow["kind"] in ("agent", "run") and len(flows) < KEPT and not (
+                told.get("archived") or told.get("snoozed")
+            ):
+                flows[flow["id"]] = flow
         if flows != before:
             self._tell()
 
 
-def _json(answer: Any) -> dict[str, Any]:
-    with contextlib.suppress(ValueError):
-        if isinstance(said := answer.json(), dict):
-            return said
-    return {}
+def _flow(told: dict[str, Any]) -> dict[str, Any]:
+    """Return what a page here shows of a flow there.
+
+    That computer may run another version of Atelier, so nothing is taken as it comes.
+    """
+    def text(field: str) -> str:
+        return str(told.get(field) or "")[:500]
+
+    def number(field: str) -> float | None:
+        value = told.get(field)
+        return value if isinstance(value, int | float) and math.isfinite(value) else None
+
+    state = text("state")
+    return {
+        "id": text("id"), "kind": text("kind"), "title": text("title") or "New flow",
+        "state": state if state in STATES else "idle", "parent": text("parent") or None,
+        "pinned": told.get("pinned") is True, "created_at": number("created_at"),
+        "updated_at": number("updated_at"),
+        # The name of its folder. This reads the paths of every system.
+        "space": PureWindowsPath(text("was") or text("space")).name,
+    }
 
 
 def _read(address: str) -> tuple[str, str]:

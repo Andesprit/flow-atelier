@@ -295,7 +295,8 @@ class Phone:
             return await self._stranger(scope, receive, send, headers)
         if scope["path"] == "/pair":  # Paired before.
             to = Request(scope).query_params.get("to", "")
-            return await RedirectResponse(to if _INSIDE.fullmatch(to) else "/")(
+            # With an empty end, or the browser would keep the pass in the address.
+            return await RedirectResponse((to if _INSIDE.fullmatch(to) else "/") + "#")(
                 scope, receive, send)
         scope[DEVICE] = device["id"]
         if scope["type"] == "http":

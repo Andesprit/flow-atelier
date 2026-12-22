@@ -1,9 +1,14 @@
 """A flow that goes on in another folder, and an agent that starts anew."""
+import asyncio
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
+from flow_atelier.services.workspace import git as repository
+from flow_atelier.services.workspace.git import WorkspaceError
 from tests.test_api.conftest import git
 from tests.test_api.test_work import new_chat, said, wait
 
@@ -89,6 +94,85 @@ def test_a_flow_stays_in_its_repository_and_moves_only_when_it_rests(serve, proj
     assert "not copies of the same" in move(client, chat, str(other)).json()["detail"]
     assert "not one of your open folders" in move(client, chat, "/nowhere").json()["detail"]
     assert len(client.get("/work/spaces").json()["spaces"][0]["worktrees"]) == 0
+
+
+@pytest.fixture
+def slowly(monkeypatch):
+    """Make the work take a second to arrive, and return a way to do more meanwhile."""
+    bring = repository.bring
+
+    async def late(*folders):
+        await asyncio.sleep(1)
+        return await bring(*folders)
+
+    monkeypatch.setattr(repository, "bring", late)
+    with ThreadPoolExecutor() as pool:
+        def begin(*what, **more):
+            going = pool.submit(move, *what, **more)
+            time.sleep(0.6)
+            return going
+
+        yield begin
+
+
+def test_a_message_written_during_a_move_waits_for_it(serve, project, heard, slowly):
+    client = serve(record_path=heard.path, turns=[{"chunks": ["a"]}, {"chunks": ["b"]}])
+    chat = new_chat(client, project, "one")
+    wait(client, chat)
+    going = slowly(client, chat, files=True)
+    client.post(f"/work/chats/{chat}/messages", json={"text": "Go on"}).raise_for_status()
+    assert "on its way" in move(client, chat).json()["detail"]
+    there = going.result().json()["space"]
+    view = wait(client, chat, state=("done",))
+    assert [i["kind"] for i in view["items"]][-4:] == ["notice", "user", "assistant", "turn_end"]
+    assert there in json.dumps(heard()[-1])
+
+
+def test_an_agent_in_the_other_folder_begins_after_the_work_arrived(serve, project, slowly):
+    client = serve(turns=[{"chunks": ["a"], "write": {"path": "new.txt", "text": "its own\n"}}])
+    chat = new_chat(client, project)
+    tree = client.post("/work/worktrees", json={"space": str(project), "branch": "side"}).json()
+    other = new_chat(client, tree["path"])
+    (project / "new.txt").write_text("brought\n")
+    going = slowly(client, chat, tree["path"], files=True)
+    client.post(f"/work/chats/{other}/messages", json={"text": "Write"}).raise_for_status()
+    assert going.result().status_code == 200
+    turn = next(i for i in wait(client, other, state=("done",))["items"]
+                if i["kind"] == "turn_end")
+    assert (Path(tree["path"]) / "new.txt").read_text() == "its own\n"
+    patch = client.get("/work/diff", params={
+        "space": tree["path"], "path": "new.txt", "before": turn["before"],
+        "after": turn["after"]}).json()["patch"]
+    assert "-brought" in patch and "+its own" in patch
+
+
+def test_a_move_that_fails_leaves_no_worktree(serve, project, monkeypatch):
+    async def fail(*_):
+        raise WorkspaceError("The disk is full")
+
+    client = serve(turns=[])
+    chat = new_chat(client, project)
+    monkeypatch.setattr(repository, "bring", fail)
+    assert "disk is full" in move(client, chat, files=True).json()["detail"]
+    assert client.get("/work/spaces").json()["spaces"][0]["worktrees"] == []
+    monkeypatch.undo()
+    assert move(client, chat, files=True).status_code == 200
+
+
+def test_a_flow_of_a_deleted_worktree_stays_in_its_repository(serve, project, tmp_path):
+    client = serve(turns=[{"chunks": ["a"]}])
+    other = tmp_path / "other"
+    other.mkdir()
+    git(other, "init", "-b", "main")
+    client.post("/work/spaces", json={"path": str(other)})
+    tree = client.post("/work/worktrees", json={"space": str(project), "branch": "side"}).json()
+    chat = new_chat(client, tree["path"], "one")
+    wait(client, chat)
+    client.request("DELETE", "/work/worktrees", params={
+        "space": str(project), "path": tree["path"]}).raise_for_status()
+    assert not Path(tree["path"]).exists()
+    assert "not copies of the same" in move(client, chat, str(other)).json()["detail"]
+    assert move(client, chat, str(project), files=True).json()["space"] == str(project)
 
 
 def test_a_flow_without_a_project_can_get_one(serve, project):

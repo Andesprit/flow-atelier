@@ -174,18 +174,18 @@ function wake() {
   }, 3000);
 }
 
-function tell(type: "watch" | "unwatch" | "seen" | "more", session: string, from?: string) {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, session, from }));
+function tell(type: "watch" | "unwatch" | "seen" | "more", session: string, from?: string, to?: string) {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, session, from, to }));
 }
 
 const asked = new Map<string, string>();
 
-/** Ask for what comes before the part of a transcript that is here. */
-export function more(session: string) {
+/** Ask for what comes before the part of a transcript that is here, or for all of it back `to` an item. */
+export function more(session: string, to?: string) {
   const first = useWork.getState().chats[session]?.items[0]?.id;
   if (!first || asked.get(session) === first) return;
   asked.set(session, first);
-  tell("more", session, first);
+  tell("more", session, first, to);
 }
 
 /** An item with all it holds, asked for when it is first needed. */

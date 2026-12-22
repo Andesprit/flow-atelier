@@ -6,6 +6,7 @@ import { PHONE } from "@/hooks/useIsMobile";
 import { openChat, openFile, openWorkflow, showSession } from "./actions";
 import { api } from "./api";
 import { useData, useFiles, useWorkflows } from "./data";
+import { goTo } from "./Find";
 import { best } from "./fuzzy";
 import { useLayout } from "./layout";
 import { useWork } from "./store";
@@ -78,7 +79,7 @@ function Search({ mode, commands, space, onClose }: {
   }, [mode, sessions, commands, workflows, spaces, space]);
 
   // What was said in chats is on the server only.
-  const [said, setSaid] = useState<{ session: string; text: string }[]>([]);
+  const [said, setSaid] = useState<{ session: string; item: string; text: string }[]>([]);
   const words = mode === "all" ? query.trim() : "";
   useEffect(() => {
     if (words.length < 3) return setSaid([]);
@@ -95,10 +96,10 @@ function Search({ mode, commands, space, onClose }: {
     });
     if (mode === "files") return best(files ?? [], query, (path) => path, 50).map(asFile);
     const named = best(others, query, (c) => c.name, 40);
-    const chats = said.flatMap(({ session: id, text }): Command[] => {
+    const chats = said.flatMap(({ session: id, item, text }): Command[] => {
       const session = sessions.find((s) => s.id === id);
       return !session || named.some((c) => c.id === id) ? []
-        : [{ id: `said ${id}`, name: session.title, hint: text, icon: <MessageSquare />, run: () => showSession(session) }];
+        : [{ id: `said ${id}`, name: session.title, hint: text, icon: <MessageSquare />, run: () => { showSession(session); goTo(id, item, query.trim()); } }];
     });
     return query.trim().length > 1 ? [...named, ...chats, ...best(files ?? [], query, (path) => path, 15).map(asFile)] : named;
   }, [mode, others, files, query, space, said, sessions]);

@@ -16,6 +16,7 @@ export const isTouch = () => window.matchMedia("(pointer: coarse)").matches;
 
 /** Write a shortcut the way this computer's keyboard names it. */
 export function keys(shortcut: string): string {
+  shortcut = shortcut.replace("ArrowUp", "↑").replace("ArrowDown", "↓");
   if (!isMac) return shortcut.replace("Mod", "Ctrl");
   return shortcut.replace("Mod", "⌘").replace("Alt", "⌥").replace("Shift", "⇧").replace(/\+/g, "");
 }

@@ -802,6 +802,13 @@ async def read_words(chat_id: str, work: Work) -> dict[str, str]:
     return {"text": f"# {chat.title or 'New flow'}\n\n{chat.words()}\n"}
 
 
+@router.get("/chats/{chat_id}/find")
+async def find_messages(chat_id: str, work: Work,
+                        q: Annotated[str, Query(max_length=200)] = "") -> list[dict[str, Any]]:
+    """Find messages in a chat, or list those of the person."""
+    return work.chat(chat_id).find(q.strip())
+
+
 class Agent(Body):
     harness: str
     picked: list[tuple[str, str]] = Field(default_factory=list)
@@ -1109,8 +1116,8 @@ async def work_socket(websocket: WebSocket) -> None:
     """Push the sidebar's entries, and the transcripts the page watches.
 
     The page sends ``{"type": "watch" | "unwatch" | "seen", "session": <id>}``, ``more``
-    for the part of a transcript that comes before an item, or a ``ping`` to learn whether
-    the connection still works.
+    for the part of a transcript that comes before an item (back ``to`` another one), or a
+    ``ping`` to learn whether the connection still works.
     """
     work = await _accept(websocket)
     if work is None:
@@ -1135,7 +1142,7 @@ async def work_socket(websocket: WebSocket) -> None:
             elif kind == "watch":
                 work.watch(page, session, message.get("from"))
             elif kind == "more":
-                work.earlier(page, session, str(message.get("from")))
+                work.earlier(page, session, str(message.get("from")), message.get("to"))
             elif kind == "unwatch":
                 page.watching.discard(session)
             elif kind == "seen" and session in work.agents:

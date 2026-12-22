@@ -315,13 +315,16 @@ class Workspace:
         page.push({"type": "items", "session": session_id, **session.part(begin),
                    "detail": session.detail()})
 
-    def earlier(self, page: Page, session_id: str, end: str) -> None:
-        """Send a page the part of a chat that comes before one of its items."""
+    def earlier(self, page: Page, session_id: str, end: str, begin: str | None = None) -> None:
+        """Send a page the part of a chat that comes before one of its items.
+
+        :param begin: the item the page wants to show, for more than the usual part.
+        """
         session = self.agents.get(session_id)
         if session is not None:
             with suppress(ValueError):  # The item was taken out meanwhile.
                 page.push({"type": "earlier", "session": session_id, "to": end,
-                           **session.part(end=end)})
+                           **session.part(begin, end)})
 
     # --- Chats ------------------------------------------------------------------
 
@@ -537,17 +540,11 @@ class Workspace:
 
     def find(self, text: str) -> list[dict[str, Any]]:
         """Find chats in which something was said, the latest first."""
-        wanted, found = text.casefold(), []
+        found: list[dict[str, Any]] = []
         for session in sorted(self.agents.values(), key=lambda s: -s.updated_at):
-            for item in reversed(session.items):
-                said = item.get("text") if item["kind"] in ("user", "assistant") else None
-                if said and (at := said.casefold().find(wanted)) >= 0:
-                    begin = max(0, at - 40)
-                    found.append({
-                        "session": session.id,
-                        "text": ("…" if begin else "") + " ".join(said[begin:at + 120].split()),
-                    })
-                    break
+            if said := session.find(text):
+                found.append({"session": session.id, "item": said[-1]["id"],
+                              "text": said[-1]["text"]})
             if len(found) >= CHATS_FOUND:
                 break
         return found

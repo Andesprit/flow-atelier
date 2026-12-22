@@ -1,6 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown } from "lucide-react";
 import { markSeen, useWork } from "./store";
+
+/** Lets go of the end, before something moves the reader away from it. */
+export const Hold = createContext<() => void>(() => {});
+
+/** The part of a list that scrolls around an element. */
+export function scrollerOf(element: HTMLElement): HTMLElement {
+  let area = element.parentElement;
+  while (area && !/auto|scroll/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+  return area ?? document.documentElement;
+}
 
 /** A conversation that keeps its end in view while the reader is there, and only then. */
 export function Follow({ children, header, footer, reset }: {
@@ -27,6 +37,7 @@ export function Follow({ children, header, footer, reset }: {
     follow.observe(scroller.current!);
     return () => follow.disconnect();
   }, []);
+  const letGo = useCallback(() => { stick.current = false; }, []);
   useLayoutEffect(() => { stick.current = true; setAway(false); toEnd(); }, [reset]);
   return (
     <div className="flex h-full flex-col">
@@ -43,7 +54,7 @@ export function Follow({ children, header, footer, reset }: {
         }}
         className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
       >
-        <div ref={content} className="mx-auto w-full max-w-3xl px-4 py-6 max-lg:py-4">{children}</div>
+        <div ref={content} className="mx-auto w-full max-w-3xl px-4 py-6 max-lg:py-4"><Hold.Provider value={letGo}>{children}</Hold.Provider></div>
       </div>
       <div className="relative mx-auto w-full max-w-3xl shrink-0 px-4 pb-4 max-lg:px-2 max-lg:pb-[calc(0.5rem+var(--safe-bottom))]">
         {away && (

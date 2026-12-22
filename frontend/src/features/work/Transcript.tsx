@@ -9,6 +9,8 @@ import { act, addTo, copyChat, nameFlow, newChat, open, setDraft, showSession, w
 import { api } from "./api";
 import { Answered } from "./Asks";
 import { filesChanged } from "./data";
+import { useGoal } from "./Find";
+import { scrollerOf } from "./follow";
 import { GoOn } from "./Later";
 import { CopyIcon, Markdown } from "./Markdown";
 import { RunCard } from "./RunThread";
@@ -101,7 +103,7 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
   const [back, setBack] = useState(false);
   useEffect(() => { whole(session, item).catch(() => {}); }, [session, item]);
   return (
-    <div className="group/user mt-6 flex flex-col items-end first:mt-0">
+    <div data-item={item.id} data-mine className="group/user mt-6 flex flex-col items-end first:mt-0">
       {named && item.to && (
         <p className="mb-1 flex items-center gap-1.5 text-label text-muted-foreground"><CornerDownRight className="size-3" /> To {workflowOf(item.to) ?? item.to}</p>
       )}
@@ -207,13 +209,6 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy }: {
 
 const PAGE = 30;
 
-/** The part of a list that scrolls around an element. */
-function scrollerOf(element: HTMLElement): HTMLElement {
-  let area = element.parentElement;
-  while (area && !/auto|scroll/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
-  return area ?? document.documentElement;
-}
-
 export const Transcript = memo(function Transcript({ items, earlier = 0, before, session, parent, space, working, pinned }: {
   items: Item[];
   /** How many items come before these, and the last of them. */
@@ -257,6 +252,13 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
     near.observe(top.current);
     return () => near.disconnect();
   }, [begin, earlier, rest]);
+  useGoal(session, (wanted) => {
+    const place = all.findIndex((block) => block.id === wanted);
+    if (place < 0 && earlier) more(session, wanted);
+    else if (place >= 0 && place < begin) setFirst(all[Math.max(0, place - 3)].id);
+    else return true;
+    return false;
+  });
   const lastRun = items.filter((item) => item.kind === "run").pop()?.id;
   // The messages after which someone else answers.
   const turns = useMemo(() => {
@@ -293,7 +295,7 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
             return <Answered key={item.id} form={item} />;
           case "assistant":
             return (
-              <div key={item.id} className="my-2 text-sm leading-relaxed">
+              <div key={item.id} data-item={item.id} className="my-2 text-sm leading-relaxed">
                 <Markdown text={item.text} space={space} />
               </div>
             );

@@ -7,6 +7,7 @@ import { api } from "./api";
 import { Asks, waiting } from "./Asks";
 import { Composer, LEVEL_NAMES, Queue } from "./Composer";
 import { placeOf, useData } from "./data";
+import { FindBar } from "./Find";
 import { Follow, useSeen } from "./follow";
 import { PlannedHere } from "./Later";
 import { Quote } from "./Quote";
@@ -119,8 +120,11 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
   }
 
   return (
-    <Follow footer={composer} reset={said} header={detail.parent ? <Parent id={detail.parent} space={space} /> : <Snoozed session={detail} />}>
-      <div ref={talk}><Transcript items={items} earlier={earlier} before={before} session={detail.id} parent={detail.parent ?? undefined} space={space} working={working} pinned={plan?.id} /></div>
+    <Follow footer={composer} reset={said} header={<>
+      {detail.parent ? <Parent id={detail.parent} space={space} /> : <Snoozed session={detail} />}
+      <FindBar flow={detail.id} />
+    </>}>
+      <div ref={talk} data-flow={detail.id}><Transcript items={items} earlier={earlier} before={before} session={detail.id} parent={detail.parent ?? undefined} space={space} working={working} pinned={plan?.id} /></div>
       <Quote area={talk} session={detail.id} />
       {detail.state === "working" && (
         <p role="status" className="mt-3 flex items-center gap-2 text-body text-muted-foreground">

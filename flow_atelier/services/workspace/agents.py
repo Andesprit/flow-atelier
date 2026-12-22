@@ -340,7 +340,7 @@ class AgentSession(_ProbeClient):
         """
         ids = [item["id"] for item in self.items]
         stop = ids.index(end) if end else len(ids)
-        if begin in ids:
+        if begin in ids[:stop]:
             start = ids.index(begin)
         else:
             start = max(0, stop - PART)
@@ -349,6 +349,24 @@ class AgentSession(_ProbeClient):
                           if self.items[i]["kind"] == "user"), start)
         return {"items": [light(item) for item in self.items[start:stop]], "earlier": start,
                 "before": ids[start - 1] if start else None}
+
+    def find(self, text: str) -> list[dict[str, Any]]:
+        """Return the messages in which something was said, the first one first.
+
+        :param text: what to look for; with nothing, every message of the person.
+        """
+        wanted, found = text.casefold(), []
+        for item in self.items:
+            mine = item["kind"] == "user" and not item.get("flows")
+            told = item["kind"] == "assistant" and not item.get("within")
+            said = item.get("text") if mine or told else None
+            if said and (wanted or mine) and (at := said.casefold().find(wanted)) >= 0:
+                begin = max(0, at - 40)
+                found.append({
+                    "id": item["id"], "mine": mine, "at": item.get("at"),
+                    "text": ("…" if begin else "") + " ".join(said[begin:at + 120].split()),
+                })
+        return found
 
     def item(self, id: str) -> dict[str, Any]:
         """Return one item of the transcript with all that it holds."""

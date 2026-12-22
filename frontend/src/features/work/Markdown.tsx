@@ -5,6 +5,7 @@ import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { open as openPane, openNamed } from "./actions";
 import { api } from "./api";
+import { Diagram } from "./Diagram";
 import { useColour, type CodeLine } from "./highlight";
 import { Picture, shownAs } from "./Shown";
 import { copyText, IconButton } from "./ui";
@@ -37,7 +38,11 @@ export function CopyIcon({ text, label = "Copy" }: { text: string; label?: strin
   );
 }
 
-export function CodeBlock({ code, name }: { code: string; name: string }) {
+export function CodeBlock({ code, name, also }: {
+  code: string; name: string;
+  /** Another button, before the one that copies. */
+  also?: ReactNode;
+}) {
   const lines = useColour(code, name);
   return (
     <div className="group/code relative my-3 rounded-sm border border-border bg-card">
@@ -48,7 +53,8 @@ export function CodeBlock({ code, name }: { code: string; name: string }) {
           ))}
         </code>
       </pre>
-      <div className="absolute right-1 top-1 rounded-sm bg-card opacity-0 transition-opacity focus-within:opacity-100 group-hover/code:opacity-100 pointer-coarse:opacity-100">
+      <div className="absolute right-1 top-1 flex rounded-sm bg-card opacity-0 transition-opacity focus-within:opacity-100 group-hover/code:opacity-100 pointer-coarse:opacity-100">
+        {also}
         <CopyIcon text={code} label="Copy code" />
       </div>
     </div>
@@ -85,6 +91,7 @@ function parts(space?: string): Components {
     code: ({ className, children }) => {
       const text = String(children);
       const language = /language-(\S+)/.exec(className ?? "")?.[1];
+      if (language === "mermaid") return <Diagram code={text.replace(/\n$/, "")} />;
       if (language || text.includes("\n")) {
         return <CodeBlock code={text.replace(/\n$/, "")} name={language ?? "text"} />;
       }

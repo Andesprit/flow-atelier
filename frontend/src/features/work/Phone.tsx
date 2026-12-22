@@ -10,6 +10,7 @@ import { open, openChat, openTerminal, showSession, useOpened } from "./actions"
 import { snoozedOnes } from "./attention";
 import { placeOf, useData } from "./data";
 import { showSettings } from "./dialogs";
+import { findIn } from "./Find";
 import { focusedPane, focusPane, panes, useLayout, type Desk, type SidePanel } from "./layout";
 import { shut, viewName } from "./Panes";
 import { useSessionItems } from "./SessionMenu";
@@ -231,6 +232,7 @@ export function OpenHeader({ space, desk, onPanel, commands }: {
       )}
       <IconButton label="Changes" onClick={() => onPanel("changes")}><GitCompare /></IconButton>
       <Menu label="More" align="end" items={[
+        ...(view.kind === "chat" ? [{ label: "Find in this flow", icon: <Search />, onSelect: () => findIn(view.ref) }] : []),
         { label: "Files", icon: <Files />, onSelect: () => onPanel("files") },
         { label: "Search in files", icon: <Search />, onSelect: () => onPanel("search") },
         { label: "New flow here", icon: <MessageSquarePlus />, onSelect: () => void openChat(space) },

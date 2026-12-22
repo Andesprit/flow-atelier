@@ -1,5 +1,5 @@
 import { BASE_URL, fetchJson } from "@/services/client";
-import type { Attached, ChangedFile, Changes, CommitInfo, Every, FolderAction, FormValue, Harness, Issue, Item, Level, PlanLimit, QueuedMessage, Scope, Session, Space, WorkflowInfo } from "./types";
+import type { Attached, ChangedFile, Changes, CommitInfo, Every, FolderAction, FormValue, Harness, Hit, Issue, Item, Level, PlanLimit, QueuedMessage, Scope, Session, Space, WorkflowInfo } from "./types";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 
@@ -191,7 +191,9 @@ export const api = {
   /** Open a new chat with this conversation, up to one of its items. */
   copyChat: (id: string, until?: string, side = false) =>
     send<Session>("POST", `/work/chats/${id}/copy`, { until, side }),
-  searchChats: (q: string) => get<{ session: string; text: string }[]>("/work/chats/search", { q }),
+  searchChats: (q: string) => get<{ session: string; item: string; text: string }[]>("/work/chats/search", { q }),
+  /** Messages of one flow with these words in them, or all those of the person. */
+  findInChat: (chat: string, q: string) => get<Hit[]>(`/work/chats/${chat}/find`, { q }),
   /** One item of a transcript, with the long output a transcript leaves out. */
   item: (chat: string, id: string) => get<Item>(`/work/chats/${chat}/item`, { id }),
   /** What was said in a flow, as plain text. */

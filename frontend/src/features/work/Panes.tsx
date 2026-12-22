@@ -80,6 +80,20 @@ export function viewName(space: string, view: View, sessions: Session[]): { name
   }
 }
 
+/** What was closed, the last one at the end. */
+const closed: { space: string; view: View }[] = [];
+
+/** Open the pane that was closed last and still has something to show. */
+export function reopen() {
+  for (let last = closed.pop(); last; last = closed.pop()) {
+    const { space, view } = last;
+    const known = !["chat", "terminal", "run"].includes(view.kind) || sessionOf(view, useWork.getState().sessions);
+    if (!known || !placeOf(useData.getState().spaces, space)) continue;
+    useLayout.getState().setSpace(space);
+    return open(space, view);
+  }
+}
+
 /** Close a pane. A shell that waits for a command ends; a running program stays in the sidebar. */
 export async function shut(space: string, pane: Pane) {
   const { view } = pane;
@@ -90,6 +104,7 @@ export async function shut(space: string, pane: Pane) {
     unsaved.delete(key);
   }
   useLayout.getState().edit(space, (desk) => closePane(desk, pane.id));
+  if (view.kind !== "start") closed.push({ space, view });
   if (view.kind !== "terminal") return;
   const session = useWork.getState().sessions.find((s) => s.id === view.ref);
   if (session && (session.state === "idle" || session.state === "ended") && !session.agent) {

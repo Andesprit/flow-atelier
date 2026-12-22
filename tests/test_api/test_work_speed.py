@@ -55,6 +55,29 @@ def test_a_long_flow_opens_at_its_end_and_gives_the_rest_in_parts(long_chat):
         assert len(ask(type="watch", **{"from": "gone"})["items"]) < 160
         socket.send_json({"type": "more", "session": chat, "from": "gone"})
         assert ask(type="more", **{"from": "u1"})["to"] == "u1"
+        # All of it back to an item that a person looked for.
+        found = ask(type="more", **{"from": "u90", "to": "u5"})
+        assert ids(found) == everything[20:360] and found["earlier"] == 20
+        assert len(ask(type="more", **{"from": "u50", "to": "u60"})["items"]) < 160
+
+
+def test_a_message_is_found_in_a_flow_wherever_it_is(long_chat):
+    client, chat, session = long_chat
+    session._add("assistant", id="deep", text="The WALRUS of a subagent", within="t1")
+    session._add("user", id="report", text="A walrus, it says", files=[], images=[],
+                 flows=[{"id": "x", "title": "x"}])
+    session._add("assistant", id="last", text="long " * 20 + "the Walrus is here " + "and " * 60)
+
+    def find(**q):
+        return client.get(f"/work/chats/{chat}/find", params=q).json()
+
+    (hit,) = find(q="walrus")
+    assert (hit["id"], hit["mine"]) == ("last", False)
+    assert hit["text"].startswith("…") and "the Walrus is here" in hit["text"] and hit["at"]
+    assert [h["id"] for h in find(q="message 9")] == ["u9", *(f"u{n}" for n in range(90, 100))]
+    # Without words, what the person wrote.
+    assert [h["id"] for h in find()] == [f"u{n}" for n in range(100)]
+    assert len(find(q="an answer")) == 100
 
 
 def test_a_very_long_turn_is_cut_where_it_must_be(long_chat):

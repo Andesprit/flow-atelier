@@ -187,7 +187,8 @@ def test_chats_are_found_by_what_was_said(serve, project):
     chat = new_chat(client, project, "Where is it?")
     wait(client, chat)
     found = client.get("/work/chats/search", params={"q": "WALRUS"}).json()
-    assert found == [{"session": chat, "text": "The walrus is in the garden"}]
+    said = next(i for i in chat_view(client, chat)["items"] if i["kind"] == "assistant")
+    assert found == [{"session": chat, "item": said["id"], "text": "The walrus is in the garden"}]
     assert client.get("/work/chats/search", params={"q": "penguin"}).json() == []
 
 

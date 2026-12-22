@@ -1,8 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AppWindow, BellRing, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, MessageSquarePlus, PanelLeft, Play, Plus, Power, Rows2, Search,
-  Settings, Smartphone, SquareArrowOutUpRight, SquareTerminal, Workflow, X,
+  AppWindow, ArrowDown, ArrowUp, BellRing, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, MessageSquarePlus, PanelLeft, Play, Plus, Power, Rows2, Search,
+  Settings, Smartphone, SquareArrowOutUpRight, SquareTerminal, Undo2, Workflow, X,
 } from "lucide-react";
 import { HERE } from "@/config/env";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -16,6 +16,7 @@ import { CommandMenu, OpenIn, useEditors, useFolder } from "./Commands";
 import { filesChanged, loadSpaces, placeOf, useData, usePoll } from "./data";
 import { AddFolder, SettingsDialog, showSettings } from "./dialogs";
 import { FilesPanel, SearchPanel } from "./FilesPanel";
+import { findIn, stepMessage } from "./Find";
 import { IssuesDialog, showIssues } from "./Issues";
 import {
   EMPTY, focusedPane, focusPane, moveTab, openTab, panes, stepPane, toggleZoom, useLayout, type SidePanel, type Tab,
@@ -24,7 +25,7 @@ import { keep } from "./last";
 import { LaterDialogs, showPlans } from "./Later";
 import { Palette, type Command } from "./Palette";
 import { PastDialog, showPast } from "./Past";
-import { shut, splitHere, Start, TabPanes, useViewName } from "./Panes";
+import { reopen, shut, splitHere, Start, TabPanes, useViewName } from "./Panes";
 import { OpenHeader, useFlowLink, usePhoneRoute, useVisibleHeight } from "./Phone";
 import { DeleteDialog } from "./SessionMenu";
 import { Sidebar } from "./Sidebar";
@@ -99,6 +100,8 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
   const tab = desk.tabs.find((t) => t.id === desk.active);
   const view = tab && panes(tab.root).find((p) => p.id === tab.focus)?.view;
 
+  const flow = view?.kind === "chat" ? view.ref : null;
+
   const showPanel = useCallback((name: SidePanel) => {
     if (phone) setDrawer(name);
     else setPanel(useLayout.getState().panel === name ? null : name);
@@ -113,11 +116,17 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       { id: "workflow", name: "Run a workflow", icon: <Workflow />, run: here((s) => open(s, { kind: "workflow", ref: "" })) },
       { id: "browser", name: "View a local site", icon: <AppWindow />, run: here((s) => open(s, { kind: "browser", ref: "" }, "row")) },
       { id: "next", name: "Go to the next that needs you", shortcut: "Alt+U", icon: <BellRing />, run: nextWaiting },
+      ...(flow ? [
+        { id: "find", name: "Find in this flow", shortcut: "Mod+F", icon: <Search />, run: () => findIn(flow) },
+        { id: "before", name: "Go to your message before", shortcut: "Alt+ArrowUp", icon: <ArrowUp />, run: () => stepMessage(flow, -1) },
+        { id: "after", name: "Go to your message after", shortcut: "Alt+ArrowDown", icon: <ArrowDown />, run: () => stepMessage(flow, 1) },
+      ] : []),
       ...(phone ? [] : [
         { id: "right", name: "Split to the right", shortcut: "Mod+\\", icon: <Columns2 />, run: here((s) => splitHere(s, "row")) },
         { id: "down", name: "Split down", shortcut: "Mod+Shift+\\", icon: <Rows2 />, run: here((s) => splitHere(s, "column")) },
         { id: "zoom", name: "Fill the tab with this pane", shortcut: "Alt+Z", run: here((s) => edit(s, toggleZoom)) },
         { id: "close", name: "Close this pane", shortcut: "Alt+W", run: here((s) => { const pane = focusedPane(s); if (pane) void shut(s, pane); }) },
+        { id: "reopen", name: "Open again what was closed last", shortcut: "Alt+T", icon: <Undo2 />, run: reopen },
         { id: "sidebar", name: "Show or hide the sidebar", shortcut: "Mod+B", icon: <PanelLeft />, run: toggleSidebar },
       ]),
       ...PANELS.map((p): Command => ({ id: p.id, name: p.name, shortcut: p.shortcut, icon: <p.icon />, run: () => showPanel(p.id) })),
@@ -137,7 +146,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       { id: "designer", name: "Open the workflow designer", run: () => navigate("/designer") },
       { id: "dashboard", name: "Open the run history", run: () => navigate("/dashboard") },
     ];
-  }, [space, edit, showPanel, toggleSidebar, navigate, editors, actions, phone]);
+  }, [space, flow, edit, showPanel, toggleSidebar, navigate, editors, actions, phone]);
   useShortcuts(space, commands, setPalette);
 
   const panelBody = (name: SidePanel | null) =>
@@ -374,6 +383,8 @@ function useShortcuts(space: string | null, commands: Command[], setPalette: (mo
         if (key === "BracketLeft" || key === "BracketRight") {
           return run(() => edit(space, (desk) => stepPane(desk, key === "BracketRight" ? 1 : -1)));
         }
+        // In a text they move the cursor.
+        if (key.startsWith("Arrow") && (event.target as HTMLInputElement).value) return;
         const work = byKeys.get(`Alt+${key}`);
         if (work) run(work);
         return;

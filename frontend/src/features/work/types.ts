@@ -58,6 +58,9 @@ export interface FolderAction {
 }
 
 /** A file from outside the folder, given to one message. */
+/** A message in which something was found. */
+export interface Hit { id: string; mine: boolean; at?: number; text: string }
+
 export interface Attached {
   id: string;
   name: string;

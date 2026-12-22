@@ -200,6 +200,12 @@ html[data-theme="light"] {
   }
 }
 
+/* The words a person looked for in a flow. */
+::highlight(found) {
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+}
+
 @layer components {
   .anim-overlay[data-state="open"] {
     animation: overlay-in 150ms ease-out;

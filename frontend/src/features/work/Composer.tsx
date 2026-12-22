@@ -281,10 +281,6 @@ export function Composer({ chat, fresh, focused }: {
     }
     // Shift with it pastes long text as it is.
     asItIs.current = event.shiftKey;
-    if (event.key === "." && (isMac ? event.metaKey : event.ctrlKey) && working) {
-      event.preventDefault();
-      void act(api.stop(chat.id));
-    }
   }
 
   /** Pictures go in the message when the agent can see them. Anything else is a file it can read. */
@@ -326,7 +322,7 @@ export function Composer({ chat, fresh, focused }: {
     : workflow ? info?.inputs?.find((input) => input.name === info.main)?.about || `What should ${workflow} work on?`
     : "Ask for a change. @ for a file or a flow, # an issue, / a command or a workflow.";
   return (
-    <div className="relative">
+    <div className="relative" data-composer={chat.id}>
       {listed && (
         <div role="listbox" aria-label={mention?.kind === "file" ? "Files and flows" : mention?.kind === "issue" ? "Issues and pull requests" : "Commands"}
           className="absolute inset-x-0 bottom-full z-dropdown mb-1 max-h-72 overflow-y-auto rounded-sm border border-border bg-card p-1 shadow-xl">
@@ -510,7 +506,7 @@ function Pickers({ chat, working, workflows, agents, onLook }: {
   return (
     <>
       <Menu label="Who answers" heading="An agent or a workflow" items={answers} onOpen={onLook}>
-        <button type="button" aria-label={`Answers: ${workflow ?? chat.harness}`} className={cn(picker, "text-foreground")}>
+        <button type="button" data-pick="agent" aria-label={`Answers: ${workflow ?? chat.harness}`} className={cn(picker, "text-foreground")}>
           {workflow && <Workflow />}<span className="truncate">{workflow ?? chat.harness}</span><ChevronDown />
         </button>
       </Menu>
@@ -519,7 +515,7 @@ function Pickers({ chat, working, workflows, agents, onLook }: {
       )}
       {chat.options.filter(usual).map((option) => (
         <Menu key={option.id} label={option.name} heading={option.name} items={choicesOf(chat, option)}>
-          <button type="button" title={option.name} className={picker}>
+          <button type="button" data-pick={option.category} title={option.name} className={picker}>
             <span className="truncate">{chosen(option)?.name ?? option.current}</span><ChevronDown />
           </button>
         </Menu>
@@ -532,7 +528,7 @@ function Pickers({ chat, working, workflows, agents, onLook }: {
           void act(api.changeChat(chat.id, { level: name }));
         },
       }))}>
-        <button type="button" title={chat.note ?? "What the agent may do"} className={cn(picker, level === "full" && "text-warning")}>
+        <button type="button" data-pick="level" title={chat.note ?? "What the agent may do"} className={cn(picker, level === "full" && "text-warning")}>
           <span className="truncate">{LEVEL_NAMES[level].name}{chat.note && " *"}</span><ChevronDown />
         </button>
       </Menu>}

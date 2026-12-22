@@ -1,14 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AppWindow, ArrowDown, ArrowUp, BellRing, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, MessageSquarePlus, PanelLeft, Play, Plus, Power, Rows2, Search,
-  Settings, Smartphone, SquareArrowOutUpRight, SquareTerminal, Undo2, Workflow, X,
+  AppWindow, Archive, ArrowDown, ArrowUp, BellRing, Bot, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, Keyboard, MessageSquarePlus, PanelLeft,
+  PencilLine, Play, Plus, Power, Rows2, Search, Settings, ShieldCheck, Smartphone, Square, SquareArrowOutUpRight, SquareTerminal, Undo2, Workflow, X,
 } from "lucide-react";
 import { HERE } from "@/config/env";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { cn } from "@/lib/cn";
-import { act, open, openChat, openTerminal, runAction } from "./actions";
+import { act, archive, open, openChat, openTerminal, runAction, showSession } from "./actions";
 import { api } from "./api";
 import { nextWaiting, useAttention } from "./attention";
 import { ChangesPanel } from "./ChangesPanel";
@@ -21,6 +21,7 @@ import { IssuesDialog, showIssues } from "./Issues";
 import {
   EMPTY, focusedPane, focusPane, moveTab, openTab, panes, stepPane, toggleZoom, useLayout, type SidePanel, type Tab,
 } from "./layout";
+import { isMac, pressed, useKeys, writes } from "./keys";
 import { keep } from "./last";
 import { LaterDialogs, showPlans } from "./Later";
 import { Palette, type Command } from "./Palette";
@@ -28,15 +29,18 @@ import { PastDialog, showPast } from "./Past";
 import { reopen, shut, splitHere, Start, TabPanes, useViewName } from "./Panes";
 import { OpenHeader, useFlowLink, usePhoneRoute, useVisibleHeight } from "./Phone";
 import { DeleteDialog } from "./SessionMenu";
+import { ShortcutsDialog, showShortcuts, slot } from "./Shortcuts";
 import { Sidebar } from "./Sidebar";
 import { SnoozeDialog } from "./Snooze";
 import { connect, useWork } from "./store";
-import { IconButton, isMac, Menu, type MenuItem } from "./ui";
+import { IconButton, Menu, type MenuItem } from "./ui";
 
 const PhoneDialog = lazy(() => import("./PhoneDialog"));
 
 // Tabs already looked at stay alive behind the current one, so going back is instant.
 const KEPT_TABS = 12;
+
+const session = (id: string) => useWork.getState().sessions.find((s) => s.id === id);
 
 const PANELS: { id: SidePanel; name: string; icon: typeof Files; shortcut: string }[] = [
   { id: "files", name: "Files", icon: Files, shortcut: "Mod+Shift+E" },
@@ -120,6 +124,13 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         { id: "find", name: "Find in this flow", shortcut: "Mod+F", icon: <Search />, run: () => findIn(flow) },
         { id: "before", name: "Go to your message before", shortcut: "Alt+ArrowUp", icon: <ArrowUp />, run: () => stepMessage(flow, -1) },
         { id: "after", name: "Go to your message after", shortcut: "Alt+ArrowDown", icon: <ArrowDown />, run: () => stepMessage(flow, 1) },
+        { id: "write", name: "Write a message", shortcut: "Alt+I", icon: <PencilLine />, run: () => document.querySelector<HTMLElement>(`[data-composer="${flow}"] textarea`)?.focus() },
+        { id: "agent", name: "Choose who answers", shortcut: "Alt+A", icon: <Bot />, run: () => choose(flow, "agent") },
+        { id: "model", name: "Choose the model", shortcut: "Alt+M", icon: <Bot />, run: () => choose(flow, "model") },
+        { id: "effort", name: "Choose the effort", shortcut: "Alt+E", icon: <Bot />, run: () => choose(flow, "thought_level") },
+        { id: "level", name: "Choose what the agent may do", shortcut: "Alt+P", icon: <ShieldCheck />, run: () => choose(flow, "level") },
+        { id: "stop", name: "Stop the agent", shortcut: "Mod+.", icon: <Square />, run: () => { if (["working", "blocked"].includes(session(flow)?.state ?? "")) void act(api.stop(flow)); } },
+        { id: "archive", name: "Put this flow in the archive", icon: <Archive />, run: () => { const one = session(flow); if (one) void archive(one, true); } },
       ] : []),
       ...(phone ? [] : [
         { id: "right", name: "Split to the right", shortcut: "Mod+\\", icon: <Columns2 />, run: here((s) => splitHere(s, "row")) },
@@ -127,6 +138,9 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         { id: "zoom", name: "Fill the tab with this pane", shortcut: "Alt+Z", run: here((s) => edit(s, toggleZoom)) },
         { id: "close", name: "Close this pane", shortcut: "Alt+W", run: here((s) => { const pane = focusedPane(s); if (pane) void shut(s, pane); }) },
         { id: "reopen", name: "Open again what was closed last", shortcut: "Alt+R", icon: <Undo2 />, run: reopen },
+        { id: "below", name: "Go to the flow below in the list", shortcut: "Alt+J", icon: <ArrowDown />, run: () => stepFlow(1) },
+        { id: "above", name: "Go to the flow above in the list", shortcut: "Alt+K", icon: <ArrowUp />, run: () => stepFlow(-1) },
+        { id: "shortcuts", name: "Keyboard shortcuts", shortcut: "Mod+/", icon: <Keyboard />, run: showShortcuts },
         { id: "sidebar", name: "Show or hide the sidebar", shortcut: "Mod+B", icon: <PanelLeft />, run: toggleSidebar },
       ]),
       ...PANELS.map((p): Command => ({ id: p.id, name: p.name, shortcut: p.shortcut, icon: <p.icon />, run: () => showPanel(p.id) })),
@@ -170,6 +184,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} />
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
       <LaterDialogs /><DeleteDialog /><PastDialog /><IssuesDialog /><SnoozeDialog /><SettingsDialog />
+      <ShortcutsDialog commands={commands} />
     </>
   );
 
@@ -360,44 +375,51 @@ function Edge({ at, label, width, onResize }: { at: "left" | "right"; label: str
   );
 }
 
+/** Go to the flow above or below in the list. */
+function stepFlow(by: 1 | -1) {
+  const rows = [...document.querySelectorAll<HTMLElement>("nav li[data-session]")];
+  const at = rows.findIndex((row) => row.getAttribute("aria-current"));
+  const next = rows[at < 0 ? (by > 0 ? 0 : rows.length - 1) : at + by];
+  const session = useWork.getState().sessions.find((s) => s.id === next?.dataset.session);
+  if (!session) return;
+  next.scrollIntoView({ block: "nearest" });
+  showSession(session);
+}
+
+/** Open one of the choices under the message of a flow. */
+const choose = (flow: string, what: string) =>
+  document.querySelector<HTMLElement>(`[data-composer="${flow}"] [data-pick="${what}"]`)?.click();
+
 function useShortcuts(space: string | null, commands: Command[], setPalette: (mode: "all" | "files") => void) {
+  const own = useKeys((s) => s.own);
   useEffect(() => {
-    const byKeys = new Map(commands.flatMap((c) => (c.shortcut ? [[c.shortcut, c.run] as const] : [])));
+    const byKeys = new Map(commands.map((c) => [own[slot(c)] ?? c.shortcut, c.run]));
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented) return;
+      const wanted = pressed(event);
       // Dialogs keep their keys.
-      if (document.querySelector("[role=dialog][data-state=open]")) return;
-      const inTerminal = !!(event.target as HTMLElement).closest?.(".xterm");
-      const mod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-      const key = event.code.replace(/^(Key|Digit)/, "").replace("Backslash", "\\").replace("Comma", ",");
+      if (!wanted || writes(event) || document.querySelector("[role=dialog][data-state=open]")) return;
+      // Control keys belong to the program in a terminal.
+      if (!isMac && event.ctrlKey && !event.shiftKey && (event.target as HTMLElement).closest?.(".xterm")) return;
       const run = (work: () => void) => {
         event.preventDefault();
         event.stopPropagation();
         work();
       };
-      if (event.altKey && !mod && !event.shiftKey && !event.ctrlKey && space) {
-        const { edit } = useLayout.getState();
-        if (/^[1-9]$/.test(key)) {
-          return run(() => edit(space, (desk) => (desk.tabs[Number(key) - 1] ? { ...desk, active: desk.tabs[Number(key) - 1].id } : desk)));
-        }
-        if (key === "BracketLeft" || key === "BracketRight") {
-          return run(() => edit(space, (desk) => stepPane(desk, key === "BracketRight" ? 1 : -1)));
-        }
-        // In a text they move the cursor.
-        if (key.startsWith("Arrow") && (event.target as HTMLInputElement).value) return;
-        const work = byKeys.get(`Alt+${key}`);
-        if (work) run(work);
-        return;
+      if (wanted === "Mod+K" || wanted === "Mod+Shift+P") return run(() => setPalette("all"));
+      if (wanted === "Mod+P") return run(() => setPalette("files"));
+      const { edit } = useLayout.getState();
+      const digit = /^Alt\+([1-9])$/.exec(wanted);
+      if (digit && space) {
+        return run(() => edit(space, (desk) => (desk.tabs[Number(digit[1]) - 1] ? { ...desk, active: desk.tabs[Number(digit[1]) - 1].id } : desk)));
       }
-      if (!mod || event.altKey) return;
-      // Control keys belong to the program in a terminal.
-      if (!isMac && inTerminal && !event.shiftKey) return;
-      if (key === "K" && !event.shiftKey) return run(() => setPalette("all"));
-      if (key === "P") return run(() => setPalette(event.shiftKey ? "all" : "files"));
-      const work = byKeys.get(`Mod+${event.shiftKey ? "Shift+" : ""}${key}`);
+      if ((wanted === "Alt+[" || wanted === "Alt+]") && space) return run(() => edit(space, (desk) => stepPane(desk, wanted === "Alt+]" ? 1 : -1)));
+      // In a text they move the cursor.
+      if (wanted.includes("Arrow") && (event.target as HTMLInputElement).value) return;
+      const work = byKeys.get(wanted);
       if (work) run(work);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [space, commands, setPalette]);
+  }, [space, commands, setPalette, own]);
 }

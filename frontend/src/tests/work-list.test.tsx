@@ -141,7 +141,9 @@ describe("the list of flows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     // It is tried at once.
     await screen.findByText(/2 tools: greet, wave/);
-    expect(called("addTools")).toEqual([["addTools", "npx one"]]);
+    // What many people want is one click away.
+    fireEvent.click(screen.getByRole("button", { name: "Add playwright" }));
+    await waitFor(() => expect(called("addTools")).toEqual([["addTools", "npx one"], ["addTools", "npx @playwright/mcp@latest --headless --isolated"]]));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
   });
 

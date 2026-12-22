@@ -302,7 +302,7 @@ const SessionRow = memo(function SessionRow({ session, flows = 0, opened, onFold
   const strong = session.state === "blocked" || session.state === "done" || session.state === "failed";
   if (box) return <li className="flex min-h-7 items-center px-1.5 pointer-coarse:min-h-11">{box}</li>;
   return (
-    <li className={line} aria-current={shown || undefined}>
+    <li className={line} data-session={session.id} aria-current={shown || undefined}>
       <button type="button" className={inner} title={session.title} onClick={() => showSession(session)} onDoubleClick={rename}>
         <StateIcon state={session.state} terminal={!lasts} />
         <span className={cn("min-w-0 flex-1", strong ? "text-foreground" : "text-foreground/85")}>

@@ -115,6 +115,8 @@ _FLOW_TOOL_TITLES = {
     "read_flow": "Read a subflow", "send_to_flow": "Write to a subflow",
     "stop_flow": "Stop a subflow", "list_flows": "List the subflows",
     "list_agents": "List the agents", "list_workflows": "List the workflows",
+    "show": "Show something", "ask_for_secret": "Ask for a secret",
+    "write_later": "Plan to come back",
 }
 # Every agent process says what this client can do: questions shown as a form, and the
 # steps of an agent's own subagents.
@@ -898,6 +900,9 @@ class AgentSession(_ProbeClient):
                 parts.append(f"Assistant: {item['text']}")
             elif item["kind"] == "tool" and item.get("status") == "completed":
                 parts.append(f"(Assistant used a tool: {item['title']})")
+            elif item["kind"] == "shown":
+                parts.append(f"(Assistant showed the user {item['attached'][0]['name']}: "
+                             f"{item['text']})")
             elif item["kind"] == "notice" and item.get("snapshot"):
                 parts.append(f"(The user changed the files here. {item['text']})")
             elif item["kind"] == "flow":

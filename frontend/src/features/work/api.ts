@@ -104,8 +104,8 @@ export const api = {
   /** Where a picture, sound, video or PDF is. */
   raw: (space: string, path: string, stamp?: string) => url("/work/raw", { space, path, stamp }),
   kept: ({ id, name }: Attached) => url(`/work/kept/${id}/${encodeURIComponent(name)}`),
-  preview: async (space: string, path: string) =>
-    BASE_URL + (await send<{ address: string }>("POST", "/work/preview", { space, path })).address,
+  preview: async (page: { space: string; path: string } | { kept: string; path: string }) =>
+    BASE_URL + (await send<{ address: string }>("POST", "/work/preview", page)).address,
   saveFile: (space: string, path: string, text: string, digest: string | null) =>
     send<{ digest: string }>("PUT", "/work/file", { space, path, text, digest }),
   moveFile: (space: string, path: string, to: string) =>

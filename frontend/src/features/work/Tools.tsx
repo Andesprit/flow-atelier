@@ -1,9 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { act } from "./actions";
 import { api, reason, type AgentTools } from "./api";
 import { IconButton } from "./ui";
+
+/** What many people want their agents to have, as far as they do not have it yet. */
+const READY = [
+  { name: "playwright", text: "npx @playwright/mcp@latest --headless --isolated", about: "A browser: agents open pages, click, and look at what they build" },
+  { name: "context7", text: "npx -y @upstash/context7-mcp", about: "The current documentation of libraries" },
+];
 
 type Tried = { busy: true } | { tools: string[] } | { failed: string };
 
@@ -21,17 +27,18 @@ export function Tools() {
     said({ busy: true });
     await api.tryTools(name).then(({ tools }) => said({ tools }), (error) => said({ failed: reason(error) }));
   };
-  const add = async (event: FormEvent) => {
-    event.preventDefault();
+  const add = async (what: string) => {
     try {
-      const { added, ...next } = await api.addTools(text);
+      const { added, ...next } = await api.addTools(what);
       setNow(next);
-      setText("");
+      if (what === text) setText("");
       setWrong("");
       for (const name of added) void test(name);
     } catch (error) { setWrong(reason(error)); }
   };
   if (!now) return null;
+  const has = (name: string) => [...now.servers, ...now.found].some((one) => one.name.includes(name) || one.about.includes(name));
+  const ready = READY.filter(({ name }) => !has(name));
   return (
     <section aria-label="Tools for agents" className="grid min-w-0 gap-3 border-t border-border pt-5">
       <h3 className="font-sans text-body font-normal">Tools for every agent
@@ -65,7 +72,18 @@ export function Tools() {
           })}
         </ul>
       )}
-      <form onSubmit={(e) => void add(e)} className="grid gap-1.5">
+      {ready.length > 0 && (
+        <ul className="grid grid-cols-1">
+          {ready.map((one) => (
+            <li key={one.name} className="flex min-h-8 min-w-0 items-center gap-2 text-body">
+              <span className="shrink-0">{one.name}</span>
+              <span className="min-w-0 flex-1 truncate text-label text-muted-foreground" title={one.text}>{one.about}</span>
+              <IconButton label={`Add ${one.name}`} onClick={() => void add(one.text)}><Plus /></IconButton>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={(e) => { e.preventDefault(); void add(text); }} className="grid gap-1.5">
         <label className="grid gap-1.5 text-body">Add one
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={text.includes("\n") ? 6 : 2} spellCheck={false}
             placeholder={"npx @playwright/mcp@latest"}

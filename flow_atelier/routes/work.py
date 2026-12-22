@@ -324,15 +324,22 @@ async def show_kept(id: Annotated[str, PathParam(pattern="^[0-9a-f]{32}$")], nam
 
 
 class Preview(Body):
-    space: str
+    """A page in a folder, or the only file of what an agent showed."""
+
+    space: str = ""
     path: str
+    kept: str = Field("", pattern="^([0-9a-f]{32})?$")
 
 
 @router.post("/preview")
 async def open_preview(body: Preview, request: Request, work: Work) -> dict[str, str]:
     """Give a web page in a folder an address that opens it in a sandbox."""
-    root = await work.spaces.resolve(body.space)
-    file = await work.spaces.file(body.space, body.path)
+    if body.kept:
+        file = Path(work.attachment(body.kept, body.path)["path"])
+        root = file.parent
+    else:
+        root = await work.spaces.resolve(body.space)
+        file = await work.spaces.file(body.space, body.path)
     return {"address": work.previews.open(root, file, request.scope.get(DEVICE))}
 
 

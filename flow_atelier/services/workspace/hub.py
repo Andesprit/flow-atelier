@@ -27,9 +27,10 @@ from flow_atelier.services.workspace.later import Later
 from flow_atelier.services.workspace.notices import Notices
 from flow_atelier.services.workspace.offers import Offers
 from flow_atelier.services.workspace.past import Past
+from flow_atelier.services.workspace.person import Person
 from flow_atelier.services.workspace.quota import Quotas
 from flow_atelier.services.workspace.requests import Requests
-from flow_atelier.services.workspace.shown import PICTURES, Previews
+from flow_atelier.services.workspace.shown import PICTURES, Previews, file_name
 from flow_atelier.services.workspace.spaces import Spaces
 from flow_atelier.services.workspace.subflows import Subflows, head
 from flow_atelier.services.workspace.terminals import Terminal
@@ -129,6 +130,7 @@ class Workspace:
         self.subflows = Subflows(self)
         self.notices = Notices(self)
         self.later = Later(self)
+        self.person = Person(self)
         self.requests = Requests(self)
         self.past = Past(self)
         self.tools = ToolServers(global_dir)
@@ -213,6 +215,7 @@ class Workspace:
             if time.monotonic() > tidy:
                 tidy = time.monotonic() + 3600
                 self.tidy()
+                self.person.tidy()
             watched = {id for page in self.pages for id in page.watching}
             for session in list(self.agents.values()):
                 if time.monotonic() - session.last_used < REST_SECONDS:
@@ -517,6 +520,7 @@ class Workspace:
         self._dirty.discard(session_id)
         (self.folder / f"{session_id}.json").unlink(missing_ok=True)
         self.later.forget(session_id)
+        self.person.forget(session_id)
         for id in session.attached - self.attached_ids():
             shutil.rmtree(self.attached / id, ignore_errors=True)
         root = Path(session.space)
@@ -732,17 +736,6 @@ class Workspace:
             await self.close_terminal(terminal.id)
         await git.remove_worktree(root, tree, force)
         await self.spaces.view()
-
-
-_UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
-
-
-def file_name(name: str) -> str:
-    """Return a name from a browser as one that any disk takes."""
-    clean = _UNSAFE.sub("_", name).strip().rstrip(" .")
-    if len(clean) > 150:
-        clean = clean[-150:].lstrip(" .")
-    return clean or "file"
 
 
 _BRANCH = re.compile(r"[^a-z0-9]+")

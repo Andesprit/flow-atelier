@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { ExternalLink, RotateCw } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ExternalLink, FileText, Maximize2, RotateCw } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import { api, reason } from "./api";
+import type { Attached, ShownItem } from "./types";
 import { IconButton } from "./ui";
 
 const KINDS = {
@@ -55,25 +56,85 @@ export function Picture({ src, alt, className }: { src: string; alt: string; cla
   );
 }
 
-/** A web page from a folder, with its own styles and scripts, that can reach nothing else here. */
-function Page({ space, path, stamp }: { space: string; path: string; stamp: string }) {
+const SANDBOX = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox";
+
+/** The address at which a page opens in a sandbox. It changes with each `stamp`. */
+function usePreview(page: Parameters<typeof api.preview>[0], stamp: string) {
   const [address, setAddress] = useState("");
   const [error, setError] = useState("");
-  const [round, setRound] = useState(0);
+  const which = JSON.stringify(page);
   useEffect(() => {
     let active = true;
-    api.preview(space, path).then(
+    api.preview(JSON.parse(which)).then(
       (found) => { if (active) { setAddress(found); setError(""); } },
       (caught) => active && setError(reason(caught)),
     );
     return () => { active = false; };
-  }, [space, path, stamp, round]);
+  }, [which, stamp]);
+  return { address, error };
+}
+
+/** A page that an agent shows, as high as it wants to be, within reason. */
+function ShownPage({ id, name, title }: Attached & { title: string }) {
+  const { address, error } = usePreview({ kept: id, path: name }, "");
+  const [height, setHeight] = useState(240);
+  const [large, setLarge] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    const hear = ({ source, data }: MessageEvent) => {
+      if (source === frame.current?.contentWindow && data?.atelier === "height" && data.height > 0) setHeight(Math.min(Number(data.height), 720));
+    };
+    window.addEventListener("message", hear);
+    return () => window.removeEventListener("message", hear);
+  }, []);
+  if (error) return <p role="alert" className="p-3 text-body text-destructive">{error}</p>;
+  return (
+    <div className="group/page relative">
+      {address ? <iframe ref={frame} src={address} title={title} loading="lazy" style={{ height }} className="block w-full bg-white" sandbox={SANDBOX} />
+        : <div style={{ height }} className="animate-pulse bg-muted" />}
+      <div className="absolute right-2 top-2 flex rounded-sm border border-border bg-card opacity-0 shadow-lg transition-opacity focus-within:opacity-100 group-hover/page:opacity-100 pointer-coarse:opacity-90">
+        <IconButton label="Show it large" onClick={() => setLarge(true)}><Maximize2 /></IconButton>
+        {address && <NewTab href={address} />}
+      </div>
+      <Dialog open={large} onOpenChange={setLarge}>
+        <DialogContent aria-describedby={undefined} className="flex h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col gap-0 p-0 sm:h-[calc(100dvh-4rem)] sm:w-[calc(100vw-4rem)] sm:max-w-none">
+          <DialogTitle className="truncate px-3 py-2.5 pr-12 font-sans text-body">{title}</DialogTitle>
+          {large && <iframe src={address} title={title} className="min-h-0 w-full flex-1 bg-white" sandbox={SANDBOX} />}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/** What an agent shows in the conversation. */
+export function Showing({ item }: { item: ShownItem }) {
+  return item.attached.map((file) => {
+    const kind = shownAs(file.name);
+    const src = api.kept(file);
+    const title = item.text || file.name;
+    return (
+      <figure key={file.id} data-item={item.id} aria-label={title} className="my-4">
+        {item.text && <figcaption className="mb-1.5 text-body text-muted-foreground">{item.text}</figcaption>}
+        {kind === "page" ? <div className="overflow-hidden rounded-sm border border-border"><ShownPage {...file} title={title} /></div>
+          : kind === "video" ? <video controls playsInline src={src} className="max-h-[70dvh] max-w-full rounded-sm border border-border" />
+          : kind === "sound" ? <audio controls src={src} className="w-full" />
+          : kind === "pdf" ? <a href={src} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-sm border border-border px-3 text-body text-primary hover:bg-muted"><FileText className="size-4" /> Open {file.name}</a>
+          : <Picture src={src} alt={title} className="max-h-[70dvh]" />}
+      </figure>
+    );
+  });
+}
+
+/** A web page from a folder, with its own styles and scripts, that can reach nothing else here. */
+function Page({ space, path, stamp }: { space: string; path: string; stamp: string }) {
+  const [round, setRound] = useState(0);
+  const { address, error } = usePreview({ space, path }, `${stamp} ${round}`);
   if (error) return <p role="alert" className="p-6 text-body text-destructive">{error}</p>;
   return (
     <div className="relative h-full">
       {address && (
         <iframe key={address} src={address} title={path} className="size-full bg-white"
-          sandbox="allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox" />
+          sandbox={SANDBOX} />
       )}
       <div className="absolute bottom-3 right-3 flex rounded-sm border border-border bg-card shadow-lg">
         <IconButton label="Load the page again" onClick={() => setRound(round + 1)}><RotateCw /></IconButton>

@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import FilePane from "@/features/work/FilePane";
 import { CopyIcon, Markdown } from "@/features/work/Markdown";
-import { shownAs } from "@/features/work/Shown";
+import { shownAs, Showing } from "@/features/work/Shown";
 import { Steps } from "@/features/work/Steps";
 import type { ToolItem } from "@/features/work/types";
 
@@ -79,4 +79,23 @@ it("copies without the browser's newer way, which plain http does not have", asy
   await screen.findByRole("button", { name: "Copied" });
   expect(taken).toBe("two words");
   expect(document.querySelector("textarea")).toBeNull();
+});
+
+it("shows what an agent wants to show: a picture, or a page as high as it is", async () => {
+  answers["/work/preview"] = { address: "/work/page/key/page.html" };
+  const at = { id: "s1", at: 0, kind: "shown" as const };
+  render(<><Showing item={{ ...at, text: "Sales", attached: [{ id: "a".repeat(32), name: "chart.png" }] }} />
+    <Showing item={{ ...at, text: "Report", attached: [{ id: "b".repeat(32), name: "page.html" }] }} /></>);
+  expect(new URL((screen.getByRole("img", { name: "Sales" }) as HTMLImageElement).src).pathname).toContain("/work/kept/aaa");
+  const page = await screen.findByTitle<HTMLIFrameElement>("Report");
+  expect(page.getAttribute("sandbox")).not.toContain("allow-same-origin");
+  const tell = (height: number, source: Window) => act(() => { window.dispatchEvent(new MessageEvent("message", { data: { atelier: "height", height }, source })); });
+  tell(333, window);
+  expect(page.style.height).toBe("240px");
+  tell(333, page.contentWindow!);
+  expect(page.style.height).toBe("333px");
+  tell(9000, page.contentWindow!);
+  expect(page.style.height).toBe("720px");
+  fireEvent.click(screen.getByRole("button", { name: "Show it large" }));
+  await screen.findByRole("dialog", { name: "Report" });
 });

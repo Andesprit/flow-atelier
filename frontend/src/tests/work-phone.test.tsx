@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { openFile } from "@/features/work/actions";
 import { useData } from "@/features/work/data";
+import { useKeys } from "@/features/work/keys";
 import { useLayout } from "@/features/work/layout";
 import { current } from "@/features/work/Phone";
 import PhoneDialog from "@/features/work/PhoneDialog";
@@ -159,5 +160,37 @@ describe("pairing", () => {
     expect(box.checked).toBe(false);
     fireEvent.click(box);
     await waitFor(() => expect(box.checked).toBe(true));
+  });
+});
+
+describe("with a keyboard", () => {
+  const press = (code: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(document.body, { code, key: code, ...init });
+
+  it("goes through the list, and has keys for what a flow offers", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    const detail = { ...flow("b"), level: "ask", options: [], commands: [], images: false, usage: null, queue: [], paused: false, connecting: false, note: null };
+    useWork.setState({ chats: { b: { detail, items: [{ id: "u", at: 1, kind: "user", text: "Hi", files: [], images: [] }], earlier: 0 } } as never });
+    const router = createMemoryRouter([{ path: "/work/*", element: <Workspace /> }], { initialEntries: ["/work"] });
+    render(<ThemeProvider><RouterProvider router={router} /></ThemeProvider>);
+    await screen.findByRole("navigation", { name: "Folders and flows" });
+    const shown = () => screen.queryAllByRole("tab", { selected: true }).map((tab) => tab.textContent);
+    press("KeyJ", { altKey: true });
+    await waitFor(() => expect(shown()).toEqual(["Flow a"]));
+    press("KeyJ", { altKey: true });
+    await waitFor(() => expect(shown()).toEqual(["Flow b"]));
+    // The last one stays.
+    press("KeyJ", { altKey: true });
+    expect(shown()).toEqual(["Flow b"]);
+    await screen.findByRole("textbox", { name: /^Message/ });
+    press("KeyP", { altKey: true });
+    fireEvent.keyDown(await screen.findByRole("dialog", { name: "Permissions" }), { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Permissions" })).toBeNull());
+    // Other keys, once a person chose them.
+    act(() => useKeys.setState({ own: { "Alt+K": "Mod+Y" } }));
+    press("KeyK", { altKey: true });
+    expect(shown()).toEqual(["Flow b"]);
+    press("KeyY", { ctrlKey: true });
+    await waitFor(() => expect(shown()).toEqual(["Flow a"]));
+    act(() => useKeys.setState({ own: {} }));
   });
 });

@@ -164,6 +164,12 @@ export interface ToolItem extends Base {
   /** What a subagent did in this step. */
   inside?: Item[];
 }
+/** Something the agent shows: a picture, a video, a PDF or a page. */
+export interface ShownItem extends Base {
+  kind: "shown";
+  text: string;
+  attached: Attached[];
+}
 /** An agent started another flow. */
 export interface FlowItem extends Base {
   kind: "flow";
@@ -271,6 +277,7 @@ export type RunStatus = "running" | "completed" | "failed" | "crashed" | "stoppe
 export type Item =
   | RunItem
   | FlowItem
+  | ShownItem
   | FormItem
   | StepItem
   | GateItem

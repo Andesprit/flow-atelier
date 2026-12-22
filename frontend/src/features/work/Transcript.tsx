@@ -16,7 +16,7 @@ import { GoOn } from "./Later";
 import { CopyIcon, Markdown } from "./Markdown";
 import { RunCard } from "./RunThread";
 import { blocks, Fold, Plan, plural, Steps } from "./Steps";
-import { Picture, shownAs } from "./Shown";
+import { Picture, shownAs, Showing } from "./Shown";
 import { more, useWork, whole } from "./store";
 import { FlowCard, Reported } from "./Subflows";
 import { Tries } from "./Tries";
@@ -308,6 +308,8 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
               return tries[0].id === item.id && <Tries key={item.id} items={tries} chat={session} space={space} busy={working} />;
             }
             return <FlowCard key={item.id} item={item} space={space} />;
+          case "shown":
+            return <Showing key={item.id} item={item} />;
           case "form":
             return <Answered key={item.id} form={item} />;
           case "assistant":

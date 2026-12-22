@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from flow_atelier.services.workspace import git
 from flow_atelier.services.workspace.agents import WORKFLOW, AgentSession, _title
 from flow_atelier.services.workspace.git import WorkspaceError
+from flow_atelier.services.workspace.person import tools
 
 if TYPE_CHECKING:
     from flow_atelier.services.workspace.hub import Workspace
@@ -45,12 +46,13 @@ branch before you finish: the agent that started you gets it from there."""
 INSTRUCTIONS = """\
 Tools to work with other agents in Atelier. A flow is one conversation with an agent, or one run \
 of a workflow. Start subflows for work that can go on beside yours, for another agent's opinion, \
-or for a workflow the person asks for. Do small things yourself."""
+or for a workflow the person asks for. Do small things yourself. Other tools show the person \
+something, ask them for a secret, and bring you back later."""
 
 _ID = {"type": "string", "description": "A subflow's id, as start_flow returned it."}
 
 
-def _tool(name: str, about: str, needs: tuple[str, ...] = (), reads: bool = False,
+def _tool(name: str, about: str, /, needs: tuple[str, ...] = (), reads: bool = False,
           **fields: Any) -> dict[str, Any]:
     return {
         "name": name, "description": about,
@@ -112,6 +114,7 @@ TOOLS = [
     _tool("list_agents", "List the agents on this computer, with the models known for each.",
           reads=True),
     _tool("list_workflows", "List the workflows of this folder, with their inputs.", reads=True),
+    *tools(_tool),
 ]
 _NAMES = {tool["name"]: tool for tool in TOOLS}
 
@@ -170,6 +173,11 @@ class Subflows:
             raise WorkspaceError(f"{name} needs {', '.join(missing)}")
         if name == "wait_for_flows":
             return await self._wait(caller, given.get("flows") or [], bool(given.get("any")), gone)
+        person = self.hub.person
+        if name == "ask_for_secret":
+            return await person.ask_for_secret(caller, **given, seconds=WAIT_SECONDS)
+        if name in ("show", "write_later"):
+            return str(await getattr(person, name)(caller, **given))
         return str(await getattr(self, f"_{name}")(caller, **given))
 
     async def _start_flow(self, caller: AgentSession, task: str, title: str = "",

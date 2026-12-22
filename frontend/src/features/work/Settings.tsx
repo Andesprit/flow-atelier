@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -7,7 +8,9 @@ import { act } from "./actions";
 import { api, type WorkSettings } from "./api";
 import { AtLogin } from "./AtLogin";
 import { Plans } from "./Meter";
+import { showShortcuts } from "./Shortcuts";
 import { Tools } from "./Tools";
+import { isTouch } from "./ui";
 
 const DAYS = [3, 7, 14, 30];
 
@@ -48,6 +51,12 @@ export default function Settings({ onClose }: { onClose: () => void }) {
                 <option value="">Never</option>
               </select>
             </label>
+            {!isTouch() && (
+              <button type="button" onClick={() => { onClose(); showShortcuts(); }} className="flex min-h-8 items-center gap-2 text-left text-body hover:text-primary">
+                <span className="flex-1">Keyboard shortcuts<span className="block text-label text-muted-foreground">See them all, and choose your own.</span></span>
+                <ChevronRight className="size-4 text-muted-foreground" />
+              </button>
+            )}
             <Plans />
             <Tools />
           </div>

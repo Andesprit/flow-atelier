@@ -7,19 +7,13 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { isMac, keys } from "./keys";
 import type { SessionState } from "./types";
 
-export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+export { isMac, keys };
 
 /** True on a phone or tablet, where a finger does the work and the keyboard covers half of the screen. */
 export const isTouch = () => window.matchMedia("(pointer: coarse)").matches;
-
-/** Write a shortcut the way this computer's keyboard names it. */
-export function keys(shortcut: string): string {
-  shortcut = shortcut.replace("ArrowUp", "↑").replace("ArrowDown", "↓");
-  if (!isMac) return shortcut.replace("Mod", "Ctrl");
-  return shortcut.replace("Mod", "⌘").replace("Alt", "⌥").replace("Shift", "⇧").replace(/\+/g, "");
-}
 
 /** Put text in the clipboard. Over plain http, as on a phone in the same Wi-Fi, a browser has only the old way. */
 export async function copyText(text: string): Promise<boolean> {

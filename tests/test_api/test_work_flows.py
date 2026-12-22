@@ -1,5 +1,6 @@
 """Flows that start other flows, and agents that ask questions."""
 import json
+import os
 import time
 
 from flow_atelier.services.workspace import subflows
@@ -20,7 +21,7 @@ def ask(client, id, method, params=None, key=None):
                        headers={"Authorization": f"Bearer {key or session(client, id).key}"})
 
 
-def use(client, id, name, fails=False, **given):
+def use(client, id, name, /, fails=False, **given):
     """Use one of the flow tools, as the agent of a flow does."""
     result = ask(client, id, "tools/call", {"name": name, "arguments": given}).json()["result"]
     assert result["isError"] == fails, result
@@ -350,3 +351,68 @@ def test_a_conversation_is_read_as_plain_text(serve, project):
     wait(client, chat)
     text = client.get(f"/work/chats/{chat}/text").json()["text"]
     assert text == "# Add a discount\n\nUser: Add a discount\n\nAssistant: It is done.\n"
+
+
+def test_an_agent_shows_pictures_and_pages_in_the_conversation(serve, project):
+    client = serve(turns=[{"chunks": ["ok"]}])
+    id = new_chat(client, project, "Show me")
+    wait(client, id)
+    (project / "chart.png").write_bytes(b"\x89PNG chart")
+    use(client, id, "show", path="chart.png", title="Sales")
+    use(client, id, "show", html="<!doctype html><h1>Report</h1>", title="Report")
+    assert "no file" in use(client, id, "show", fails=True, path="gone.png")
+    assert "not a picture" in use(client, id, "show", fails=True, path="app.py")
+    chart, page = (i for i in chat_view(client, id)["items"] if i["kind"] == "shown")
+    # It stays when the file goes, and after the hour in which unused files are deleted.
+    (project / "chart.png").unlink()
+    [kept] = chart["attached"]
+    assert (chart["text"], kept["name"]) == ("Sales", "chart.png")
+    assert client.get(f"/work/kept/{kept['id']}/chart.png").content == b"\x89PNG chart"
+    assert {kept["id"], page["attached"][0]["id"]} <= client.app.state.workspace.attached_ids()
+    opened = client.post("/work/preview", json={"kept": page["attached"][0]["id"],
+                                                "path": "page.html"}).json()
+    shown = client.get(opened["address"])
+    assert "<h1>Report</h1>" in shown.text and "sandbox" in shown.headers["content-security-policy"]
+
+
+def test_a_secret_reaches_the_agent_as_a_file_only(serve, project, monkeypatch):
+    monkeypatch.setattr(subflows, "WAIT_SECONDS", 0.2)
+    client = serve(turns=[SLOW])
+    id = new_chat(client, project, "Deploy it")
+    wait(client, id, "working")
+    asked = {"name": "API_KEY", "why": "To deploy. It is in the dashboard."}
+    assert "letters" in use(client, id, "ask_for_secret", fails=True, name="../key", why="x")
+    assert "not answered yet" in use(client, id, "ask_for_secret", **asked)
+    [form] = (i for i in chat_view(client, id)["items"] if i["kind"] == "form")
+    assert form["fields"][0]["secret"] and form["answer"] is None
+    client.post(f"/work/chats/{id}/forms/{form['id']}", json={"answer": [["value", "s3cret"]]})
+    said = use(client, id, "ask_for_secret", **asked)
+    assert "s3cret" not in said
+    file = next((client.app.state.workspace.folder / "secrets" / id).iterdir())
+    assert str(file) in said and file.read_text() == "s3cret" and file.stat().st_mode & 0o77 == 0
+    # Nor is it in what is saved or shown.
+    wait(client, id)
+    assert "s3cret" not in json.dumps(chat_view(client, id)["items"])
+    os.utime(file, (0, 0))
+    client.app.state.workspace.person.tidy()
+    assert not file.exists()
+    assert "while you work" in use(client, id, "ask_for_secret", fails=True, **asked)
+
+
+def test_an_agent_comes_back_later(serve, project):
+    client = serve(turns=[{"chunks": ["on it"]}, {"chunks": ["green now"]}])
+    id = new_chat(client, project, "Watch the build")
+    wait(client, id)
+    assert "Planned for" in use(client, id, "write_later", message="Look again", minutes=5)
+    assert "a week" in use(client, id, "write_later", fails=True, message="x", minutes=0.5)
+    later = client.app.state.workspace.later
+    [plan] = later.plans
+    assert (plan["chat"], plan["by"], plan["every"]) == (id, "agent", None)
+    plan["at"] = 0
+    client.portal.call(later.due)
+    assert said(wait(client, id)) == ["on it", "green now"]
+    asked = [i for i in chat_view(client, id)["items"] if i["kind"] == "user"][-1]
+    assert "a note to itself" in asked["text"] and "Look again" in asked["text"]
+    for _ in range(3):
+        use(client, id, "write_later", message="Look again", minutes=5)
+    assert "already" in use(client, id, "write_later", fails=True, message="More", minutes=5)

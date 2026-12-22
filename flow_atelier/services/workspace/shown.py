@@ -38,12 +38,13 @@ _READABLE = {
     ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript",
     ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
 }
-_PAGES = {".html": "text/html", ".htm": "text/html"}
-_IN_A_PAGE = _PAGES | _READABLE | MEDIA
+PAGES = {".html": "text/html", ".htm": "text/html"}
+_IN_A_PAGE = PAGES | _READABLE | MEDIA
+_UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
 _DOCTYPE = re.compile(rb"\s*(?:\xef\xbb\xbf)?\s*<!doctype[^>]*>", re.IGNORECASE)
 # The sandbox has no storage, and a page that asks for it would stop there. This one
-# forgets what it is given when the page is closed.
-_STORAGE = b"""<script>for (const name of ["localStorage", "sessionStorage"]) {
+# forgets what it is given when the page is closed. And only the page knows how high it is.
+_FIRST = b"""<script>for (const name of ["localStorage", "sessionStorage"]) {
   const kept = new Map();
   Object.defineProperty(window, name, { value: {
     getItem: (key) => kept.get(String(key)) ?? null, key: (at) => [...kept.keys()][at] ?? null,
@@ -51,7 +52,18 @@ _STORAGE = b"""<script>for (const name of ["localStorage", "sessionStorage"]) {
     removeItem: (key) => void kept.delete(String(key)), clear: () => kept.clear(),
     get length() { return kept.size; },
   } });
-}</script>"""
+}
+if (window.parent !== window) new ResizeObserver(() => window.parent.postMessage({
+  atelier: "height", height: Math.ceil(document.documentElement.getBoundingClientRect().height),
+}, "*")).observe(document.documentElement);</script>"""
+
+
+def file_name(name: str) -> str:
+    """Return a name from a browser as one that any disk takes."""
+    clean = _UNSAFE.sub("_", name).strip().rstrip(" .")
+    if len(clean) > 150:
+        clean = clean[-150:].lstrip(" .")
+    return clean or "file"
 
 
 def show(file: Path, asked: Mapping[str, str]) -> Response:
@@ -103,7 +115,7 @@ class Previews:
         :param file: the page.
         :param device: the paired phone that asks, if one does.
         """
-        if file.suffix.lower() not in _PAGES:
+        if file.suffix.lower() not in PAGES:
             raise WorkspaceError(f"{file.name} is not a web page")
         key = secrets.token_urlsafe(32)
         self._keys[key] = _Key(root, device, time.time() + KEY_SECONDS)
@@ -152,4 +164,4 @@ class Previews:
             return _answer(file, kind, headers, asked)
         text = file.read_bytes()
         start = begin.end() if (begin := _DOCTYPE.match(text)) else 0
-        return Response(text[:start] + _STORAGE + text[start:], media_type=kind, headers=headers)
+        return Response(text[:start] + _FIRST + text[start:], media_type=kind, headers=headers)

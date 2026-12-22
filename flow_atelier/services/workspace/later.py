@@ -97,14 +97,14 @@ class Later:
 
         :param chat: the flow that gets it, or ``None`` to open a new one each time.
         :param new: how to open one: its ``space``, ``harness``, ``level`` and ``picked``, and
-            ``apart`` when it works in a new worktree.
+            ``apart`` when it works in a new worktree. Or ``by``, when no person planned it.
         """
         if len(self.plans) >= PLANS:
             raise WorkspaceError(f"There can be up to {PLANS} planned messages")
         at = self._time(at, every)
         if chat:
             session = self.hub.chat(chat)
-            new = {"space": session.space, "harness": session.harness}
+            new |= {"space": session.space, "harness": session.harness}
             if not session.title:  # It is in use now, so it stays.
                 session.title = _title(message["text"], session.workflow)
                 session._refresh()

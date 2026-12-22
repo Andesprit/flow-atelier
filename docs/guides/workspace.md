@@ -1,22 +1,29 @@
 # The workspace
 
-`atelier serve` opens on the workspace: one page for your folders, with agent
-chats, terminals, files, git changes and workflow runs side by side. The agents
-are the ones already installed and signed in on the computer that runs the
-server.
+`atelier serve` opens on the workspace: one page for your folders, with agents,
+terminals, files, git changes and workflow runs side by side. The agents are the
+ones already installed and signed in on the computer that runs the server. You
+can use the same page [on your phone](phone.md).
+
+Everything in the list on the left is a **flow**: one conversation with an
+agent, or one run of a workflow. A flow that another flow started is its
+**subflow**. A **workflow** is the recipe, a conduit you can run again.
 
 ## Folders and worktrees
 
-The sidebar lists folders. The project you started the server in is there from
-the start. The folder button at the top adds others, or clones a repository.
-Under each folder are its chats, terminals and workflow runs, with a mark for
-the ones that need you.
+The project you started the server in is there from the start. The folder button
+at the top adds others, clones a repository or starts a new project. Under each
+folder are its flows and terminals, with a mark for the ones that need you.
 
-A new chat can work in the folder itself or in a new worktree: a second copy of
+A new flow can work in the folder itself or in a new worktree: a second copy of
 the files on its own branch, so two agents do not get in each other's way.
-Worktrees are made under `~/.atelier/worktrees`. Removing one keeps its branch, unless the
-branch has no commits of its own.
-One with changes that are not committed is not removed.
+Worktrees are made under `~/.atelier/worktrees`. Removing one keeps its branch,
+unless the branch has no commits of its own. A worktree with changes that are
+not committed is not removed. The flow stays, and brings its worktree back when
+you open it again.
+
+**New flow without a project** is for a question that belongs to no folder.
+These flows share one folder of their own.
 
 The play button keeps the commands you run often in a folder, such as the tests
 or a local server, and runs them in a terminal. A command can also run by itself
@@ -25,13 +32,14 @@ in each new worktree, to install what the project needs. They are saved in
 else cannot bring its own. The button beside it opens the folder, or the file on
 show, in VS Code, Cursor, Zed or another program on the server's computer.
 
-## Chats
+## Write to an agent
 
-Write a message and press Enter. `@` adds a file of the folder, and `/` lists
-the agent's own commands and the folder's workflows. Pictures and other files,
-up to 50 MB each, can be pasted, dropped or chosen with the paper clip. The
-up arrow brings back the last message you sent. Under the message, choose who
-answers, its model, and what it may do:
+Write a message and press Enter. `@` adds a file or names another flow, `#`
+names an issue or a pull request, and `/` lists the agent's own commands and the
+folder's workflows. An agent that gets the name of a flow can read it. Files up
+to 50 MB each can be pasted, dropped or chosen with the paper clip. The up arrow
+brings back the last message you sent. Under the message, choose who answers,
+its model, and what it may do:
 
 | Level | What the agent may do |
 | --- | --- |
@@ -44,78 +52,189 @@ Not every agent can be held to a level. A `*` beside the level means this one
 cannot; hover over it for the reason.
 
 A message sent while the agent works waits for the turn to end. The lightning
-button stops the turn and sends it now. Each turn that changed files ends with a
-list of them: **Review** shows the diff, **Undo** puts the files back as they
-were before that turn, later changes included, after asking you. The line that
-says so has an **Undo** of its own. This needs a git repository, and files that
-git ignores are never touched.
+button stops the turn and sends it now. More ways to send:
+
+- `Mod+Enter` sends it and lets you go on: to another new flow, or to the next
+  flow that needs you. `Mod` is `⌘` on a Mac and `Ctrl` elsewhere.
+- `Mod+S` puts the message aside. The archive button in the box brings it back,
+  in any flow.
+- The clock sends it later: at a time, or again and again, in this flow or in a
+  new one each time. The computer has to be on, with Atelier running. What it
+  missed is sent once when it is back.
+
+When an agent is signed out, the flow offers to sign in. When a message fails or
+a turn is cut short, it offers to send it again or to continue. When your plan
+is used up, it offers to go on by itself once the plan allows it.
+
+## Read and correct
+
+Each turn that changed files ends with a list of them: **Review** shows the
+diff, **Undo** puts the files back as they were before that turn, later changes
+included, after asking you. The line that says so has an **Undo** of its own.
+This needs a git repository, and files that git ignores are never touched.
 
 The pencil under a message takes it back, with everything after it, to write it
 again. The files can go back too, or the new message can go in a copy of the
-chat. The button at the end of a turn copies the chat up to there. An agent
+flow. The button at the end of a turn copies the flow up to there. An agent
 starts a new session after both, and is told what was said before: in a long
-chat, only the last part.
+flow, only the last part.
 
-Chats and terminals belong to the server, so closing the page leaves them
-working. Chats are saved in `~/.atelier/chats` and continue after the server
+Select text in an answer to quote it in your next message. Select text in a
+terminal to give it to the agent. An answer can be copied, or read aloud, and a
+whole flow copied as text. A plan can be approved with one press. Diagrams in
+`mermaid` blocks are drawn. An agent can show you a picture, a file or a small
+page in the flow. It can also ask for a password or key: the agent gets a file
+it can read for 24 hours, and the value is not in the conversation.
+
+The meter in the message box shows how full the agent's memory is or, when it
+matters more, what is left of your plan. **Settings** lists every plan.
+
+## Several flows at once
+
+An agent can start subflows: other agents, or workflows, that work beside it. It
+gets a message when they end. They are listed above its message box and under it
+in the sidebar, and you can open, answer or stop each of them. A workflow
+started this way waits for your approval first, unless the agent has full
+access. A flow can have eight subflows at work, and a subflow can start its own.
+
+- `/side` and a question asks something beside a flow, in a subflow that knows
+  what was said, while the flow goes on.
+- **Also ask** under a new message gives it to up to six agents, each in its own
+  worktree. Compare what they did, and bring the work of one into your folder.
+  They start from the last commit, without changes you have not committed. Each
+  uses its own plan.
+- An agent can plan a message to itself, to look again at something slow. After
+  ten rounds without a word from you, it stops.
+
+A flow in the list can be pinned, renamed, snoozed until a time, or put in the
+archive. Quiet flows go to the archive by themselves after 14 days. **Settings**
+changes that, and can also delete the worktree of an archived flow when all its
+work is committed. Files that git ignores go with the worktree.
+
+**Earlier conversations** in the menu of a folder lists what you did with Claude
+Code, Codex and others in a terminal. Close it there before you go on with it
+here.
+
+Flows and terminals belong to the server, so closing the page leaves them
+working. Flows are saved in `~/.atelier/chats` and continue after the server
 starts again. Terminals end with the server, and are not available on Windows
 yet.
 
-## Panes
+## Panes and keys
 
 Every tab can be split to the right or down, with a different thing in each
-pane.
+pane. Press `Mod+/` for all the keys, and click the keys of a command to choose
+your own. The most useful ones:
 
 | Keys on a Mac | Elsewhere | |
 | --- | --- | --- |
-| `⌘K` | `Ctrl+K` | Find any command, chat, file or workflow |
+| `⌘K` | `Ctrl+K` | Find any command, flow, file or workflow |
 | `⌘P` | `Ctrl+P` | Open a file |
-| `⌥N`, `⌘J` | `Alt+N`, `Ctrl+J` | New chat, new terminal |
+| `⌥N`, `⌘J` | `Alt+N`, `Ctrl+J` | New flow, new terminal |
+| `⌥⌘N` | `Ctrl+Alt+N` | New flow without a project |
+| `⌥U` | `Alt+U` | Go to the next flow that needs you |
+| `⌥J`, `⌥K` | `Alt+J`, `Alt+K` | Go to the flow below or above in the list |
+| `⌘F` | `Ctrl+F` | Find in this flow |
+| `⌥↑`, `⌥↓` | `Alt+↑`, `Alt+↓` | Go to your message before or after |
+| `⌥A`, `⌥M`, `⌥E`, `⌥P` | `Alt+A`, `M`, `E`, `P` | Choose who answers, the model, the effort, what it may do |
+| `⌘.` | `Ctrl+.` | Stop the agent |
 | `⌘\`, `⇧⌘\` | `Ctrl+\`, `Ctrl+Shift+\` | Split to the right, split down |
 | `⌥[`, `⌥]` | `Alt+[`, `Alt+]` | Go to the pane before or after |
-| `⌥Z`, `⌥W` | `Alt+Z`, `Alt+W` | Fill the tab with this pane, close it |
-| `⌥U` | `Alt+U` | Go to the next chat or run that needs you |
+| `⌥Z`, `⌥W`, `⌥R` | `Alt+Z`, `Alt+W`, `Alt+R` | Fill the tab with this pane, close it, open it again |
 | `⇧⌘E`, `⇧⌘G`, `⇧⌘F` | `Ctrl+Shift+E`, `G`, `F` | Files, changes, search |
+| `⌘B` | `Ctrl+B` | Show or hide the sidebar |
 
-In a terminal, `Ctrl` without `Shift` belongs to the program that runs there.
+In a terminal, `Ctrl` without `Shift` belongs to the program that runs there. On
+keyboards where Option writes a character, such as the first half of an `ñ`, the
+character wins while the message box has text in it.
 
-## Changes
+## Changes and pull requests
 
 The changes panel lists what is not committed, everything the branch adds, or
 the branch's earlier commits. Choose files, write a message or let the agent
 write it, commit and push. The name of the branch at the bottom opens the list
 of branches: go to another one, start a new one, or look for new commits on the
 server. **Pull** brings those in when nothing has to be merged. A folder does
-not change its branch while an agent works in it. Opening a pull request uses the
-GitHub command line tool, `gh`. A comment on a line of a diff goes to the agent
-as your next message. Discarded changes can be brought back from the notice that
-follows.
+not change its branch while an agent works in it. A comment on a line of a diff
+goes to the agent as your next message. Discarded changes can be brought back
+from the notice that follows.
+
+What follows needs the GitHub command line tool, `gh`, signed in. The panel can
+put a repository on GitHub and open a pull request. A strip in the flow then
+shows its checks, reviews and conflicts, and merges it. **Let the agent look
+after it** tells the agent about failed checks, conflicts and reviews, so it can
+fix them. It stops after ten rounds, and what strangers write goes to you, not
+to the agent. Once the pull request is merged, the flow offers to go to the
+archive.
+
+**Issues and pull requests** in the menu of a folder opens one as a flow, in a
+worktree of its own. A pull request from somebody else's copy of the repository
+can bring instructions, settings and commands that agents follow. The page names
+those files before you start, and the commands that prepare a worktree do not
+run for it.
+
+## Local sites
+
+**View a local site** shows a site that runs on the server's computer, at the
+width of a phone, a tablet or the pane. Click the pointer and then something in
+the page to tell the agent what should change there. The site loads again at
+another address for this, so a sign-in it keeps in the browser is not there.
+Errors of the page can go to the agent too.
+
+Pictures, videos, PDF files and HTML pages in a folder open as what they are. An
+HTML page runs in a sandbox: it cannot reach Atelier, but can load things from
+the web.
 
 ## Workflows
 
-A workflow answers in a chat, as an agent does. Choose it where you choose the
+A workflow answers in a flow, as an agent does. Choose it where you choose the
 agent, or type `/` and its name. Your message fills in its main input, and the
 other inputs are fields above it. Before the first run, the page lists what the
 workflow may do. A workflow that changes after you read that does not run until
 you read it again.
 
-The chat shows each step as it happens: what a command prints, what an agent
+The flow shows each step as it happens: what a command prints, what an agent
 does, and the steps of a workflow inside a workflow. Questions and approvals
 appear above the message box. The result comes last. Send another message to run
 it again, or choose an agent to go on from the result: it is told what the
 workflow did.
 
 After a failure, **Continue** keeps the steps that are done, and **Fix with an
-agent** hands the chat to an agent.
+agent** hands the flow to an agent.
 
 A run started from a terminal or a schedule is in the sidebar too, and reads the
 same way. It can be stopped or answered only where it was started. When it is
-over, **Run again** and **Ask an agent about it** open a chat that begins with
+over, **Run again** and **Ask an agent about it** open a flow that begins with
 it. The sidebar shows the last three runs you have read, and all that are new.
+
+## Tools for every agent
+
+**Settings** has a list of tool servers (MCP). Each agent in the workspace gets
+them, beside its own. Paste a command, a web address or the JSON from the docs
+of the server, and test it. Keys are saved in a file that only your user can
+read. Servers that need a sign-in page are not supported.
+
+## Keep it running
+
+Planned messages, schedules and your phone need Atelier to run. To start it each
+time you sign in to the computer, tick **Start Atelier when I sign in** in
+**Settings**, or run this in the project it should open on:
+
+```bash
+atelier service install
+```
+
+`atelier service status` shows whether it runs and where it logs, and `atelier
+service uninstall` stops it. Run `install` again after an update. While a server
+from a terminal has the port, the service waits and then takes its place.
+
+On a Mac, the computer does not go to sleep by itself while a flow works. The
+screen may turn off, and a laptop that is closed still sleeps.
 
 ## Limits
 
 - One server at a time can open the workspace on a computer.
-- The local site pane shows only sites on the computer your browser runs on.
-- A page you reach over the network can do all of this on the server's computer.
-  Read [Security](../configuration/security.md) before you expose the server.
+- Pages that call `localhost` addresses themselves do not work on a phone.
+- A page you reach over the network, and a paired phone, can do all of this on
+  the server's computer. Read [Security](../configuration/security.md) before you
+  expose the server.

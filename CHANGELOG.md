@@ -4,16 +4,35 @@
 
 ### The workspace
 
-- `atelier serve` now opens on a workspace. It shows agent chats, terminals,
-  files, git changes and workflow runs in tabs and split panes. Chats and
-  terminals keep going when the page closes, and chats continue after the
-  server restarts. The dashboard is one click away at `/dashboard`.
-- A chat can work in its own worktree, queue messages, ask before edits and
+- `atelier serve` now opens on a workspace. It shows agents, terminals, files,
+  git changes and workflow runs in tabs and split panes. Each conversation and
+  each run is a flow. Flows and terminals keep going when the page closes, and
+  flows continue after the server restarts. The dashboard is one click away at
+  `/dashboard`.
+- A flow can work in its own worktree, queue messages, ask before edits and
   commands, and undo the files of one turn. Take a message back to write it
-  again, copy a chat, and attach any file.
-- A workflow answers in a chat, as an agent does, and shows its steps as they
+  again, copy a flow, and attach any file.
+- An agent can start subflows: other agents or workflows that work beside it
+  and report back. Ask something beside a flow with `/side`, or give one
+  message to several agents and keep the best result.
+- Use the workspace on your phone. Pair it once with a code, on your Wi-Fi or
+  over Tailscale, and answer agents, read changes and see local sites from
+  there. Notifications need `https` and the new `push` extra. See
+  [the phone guide](https://flow-atelier.andesprit.com/docs/guides/phone/).
+- Send a message later, or again and again. A flow can go on by itself when
+  your plan allows it again. `atelier service install` starts the page at
+  login.
+- Open an issue or a pull request as a flow. A flow shows the checks and
+  reviews of its pull request, and the agent can look after them.
+- Go on with earlier conversations from Claude Code, Codex and others.
+- Point at something in a local site to tell the agent what should change.
+  Pictures, videos, PDF files, HTML pages and diagrams show in the page.
+- Pin, snooze, archive and search flows, find text in one, put a message aside,
+  and choose your own keys.
+- See what is left of each plan, and give the same tool servers to every agent.
+- A workflow answers in a flow, as an agent does, and shows its steps as they
   happen. Runs started from a terminal or a schedule are listed with the
-  chats. A run can be stopped, continued after a failure, started again with
+  flows. A run can be stopped, continued after a failure, started again with
   the same inputs, or handed to an agent to fix.
 - Commit, push, pull, change the branch, read earlier commits and open a pull
   request from the page. The agent can write the commit message. A comment on

@@ -79,8 +79,9 @@ and its code-review skill installed, ask for a result you can check.
 atelier ask "Use your code-review skill on the last commit. Give one regression with file, line and a way to reproduce it, or say no finding." --path . --harness codex --permissions read-only
 ```
 
-On the 0.15.0 preview, open the workspace: agent chats, terminals, files, git
-changes and workflow runs in one page. This command leaves the scheduler off.
+On the 0.15.0 preview, open the workspace: agents, terminals, files, git changes
+and workflow runs in one page, on your computer or your phone. This command
+leaves the scheduler off.
 
 ```bash
 atelier serve --no-scheduler

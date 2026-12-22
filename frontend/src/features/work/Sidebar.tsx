@@ -60,9 +60,11 @@ const below = "flex min-h-8 shrink-0 items-center gap-2 border-t border-border p
 type Shelf = "open" | "snoozed" | "archived";
 const TITLES: Record<Shelf, string> = { open: "Flows", snoozed: "Snoozed", archived: "Archived" };
 
-export function Sidebar({ phone, onPhone, onFind }: {
+export function Sidebar({ phone, hidden, onPhone, onFind }: {
   /** It fills the screen of a phone, where it is the way to everything. */
   phone?: boolean;
+  /** Something else is on that screen now. */
+  hidden?: boolean;
   /** Show how to use the workspace on a phone. */
   onPhone?: () => void;
   onFind?: () => void;
@@ -92,7 +94,7 @@ export function Sidebar({ phone, onPhone, onFind }: {
     if (before.current.front === front && before.current.kept && !kept && inFront) setShelf("open");
     before.current = { front, kept };
   }, [front, kept]); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayer(!!phone && !main, () => setShelf("open"));
+  useLayer(!!phone && !hidden && !main, () => setShelf("open"));
 
   const { bySpace, under, pinned } = useMemo(() => {
     const groups = new Map<string, Session[]>();
@@ -169,7 +171,7 @@ export function Sidebar({ phone, onPhone, onFind }: {
         {main && computers.map((computer) => <Away key={computer.id} computer={computer} />)}
         {phone && shelves}
       </div>
-      <Several key={shelf} />
+      <Several key={shelf} hidden={hidden} />
       {!phone && shelves}
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
       <NewWorktree space={branching} onClose={() => setBranching(null)} />

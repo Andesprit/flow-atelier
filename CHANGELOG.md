@@ -51,6 +51,7 @@
 - An agent that `npx` has fetched once starts without it from then on. It is
   ready two to three times sooner and uses about 100 MB less memory. Workflow
   steps gain the same.
+  Changing the agent of a flow takes a fifth of a second, not up to three.
 - `atelier logs` and the page show what an agent said in a step that is still
   running or was cut short. It was missing until the step ended.
 - Terminals are not available on Windows yet.

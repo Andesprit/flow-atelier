@@ -58,6 +58,13 @@ its own from 8500 to 8519. Only paired devices reach it. A site that calls
 `localhost` addresses itself does not work there, because `localhost` on a phone
 is the phone.
 
+## Start a flow from another app
+
+The address `/work/new?text=Fix%20the%20login&folder=shop` opens a new flow with
+that text in its box. Nothing is sent until you press Send. On an iPhone, a
+Shortcut can ask for text and open this address. On Android, install the page
+at its `https` address, and **Atelier** is in the share menu of other apps.
+
 ## What a paired phone can do
 
 All that you can do at the computer: run commands, read files and let agents

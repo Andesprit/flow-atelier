@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import {
   act, addDraft, attach, clearSent, closeSession, deliver, loadAgents, nameFlow, newChat, open, openChat, setDraft, sideFlow, spaceName, stash, unstash, useDraft,
-  usePrefs, useStash, WORKFLOW, workflowOf,
+  useAttaching, usePrefs, useStash, WORKFLOW, workflowOf,
 } from "./actions";
 import { api, type Message } from "./api";
 import { nextWaiting } from "./attention";
@@ -93,7 +93,7 @@ export function Composer({ chat, fresh, focused }: {
   const [agents, setAgents] = useState<Harness[]>([]);
   useEffect(() => { loadAgents().then(setAgents, () => {}); }, []);
   const [options, setOptions] = useState(false);
-  const [attaching, setAttaching] = useState(0);
+  const attaching = useAttaching((s) => s[chat.id] ?? 0);
   // On a phone the box is one line until it is used, so the answer has the room.
   const [used, setUsed] = useState(() => fresh || !isTouch());
   const place = placeOf(useData((s) => s.spaces), chat.space);
@@ -300,8 +300,7 @@ export function Composer({ chat, fresh, focused }: {
   }
 
   async function attachAll(chosen: File[]) {
-    setAttaching((n) => n + chosen.length);
-    await Promise.all(chosen.map((file) => attach(chat.id, file, chat.images && !workflow).then(() => setAttaching((n) => n - 1))));
+    await Promise.all(chosen.map((file) => attach(chat.id, file, chat.images && !workflow)));
   }
 
   // Files can be dropped anywhere on the pane.

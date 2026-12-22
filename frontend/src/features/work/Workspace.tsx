@@ -226,7 +226,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         {!listed && space && <OpenHeader space={space} desk={desk} onPanel={showPanel} commands={saved} />}
         {trouble}
         <div hidden={!listed} className="relative min-h-0 flex-1">
-          <Sidebar phone onFind={() => setPalette("all")} />
+          <Sidebar phone hidden={!listed} onFind={() => setPalette("all")} />
           {space && <NewFlow space={space} />}
         </div>
         <div hidden={listed} className="flex min-h-0 flex-1 flex-col">

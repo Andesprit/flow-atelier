@@ -10,7 +10,7 @@ import { DiffView } from "./DiffView";
 import type { TurnRef } from "./layout";
 import { follow, nameAt } from "./Places";
 import { Picture, shownAs } from "./Shown";
-import type { ChangedFile, Changes, Scope } from "./types";
+import type { ChangedFile, Changes, Scope, Session } from "./types";
 import { Counts, IconButton } from "./ui";
 
 export const SCOPES: Record<Scope, string> = {
@@ -137,10 +137,10 @@ const FileDiff = memo(function FileDiff({ id, file, space, repo, scope, before, 
     return () => { active = false; };
   }, [wanted, file.path, file.oldPath, file.edited, file.added, file.removed, space, repo, scope, before, after, whitespace]);
 
-  const onComment = useMemo(() => (line: number, code: string, text: string) =>
-    void tellAgent(space, `@${inSpace} line ${line}: ${text}\n> ${code.trim()}`), [space, inSpace]);
+  const onComment = useMemo(() => (line: number, code: string, text: string, to?: Session) =>
+    void tellAgent(space, `@${inSpace} line ${line}: ${text}\n> ${code.trim()}`, to), [space, inSpace]);
 
-  const to = useCallback(() => chatFor(space)?.title, [space]);
+  const to = useCallback(() => chatFor(space), [space]);
 
   return (
     <section ref={box} data-path={file.path} className="border-b border-border">

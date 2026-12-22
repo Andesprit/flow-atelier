@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { ChevronDown, ShieldQuestion } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/cn";
 import { openNamed, setDraft, type Draft } from "./actions";
 import { api, reason } from "./api";
 import { useData } from "./data";
@@ -13,12 +14,17 @@ const useInfo = (space: string, name: string) => useData((s) => s.workflows[spac
 /** What a workflow is, before its first run. */
 export function About({ name, space }: { name: string; space: string }) {
   const info = useInfo(space, name);
+  const [all, setAll] = useState(false);
+  const long = (info?.description?.length ?? 0) > 280;
   return (
     <div className="mb-5">
       <h2 className="font-display text-head">{name}</h2>
-      {info?.description && <p className="mt-1 whitespace-pre-wrap text-body text-muted-foreground">{info.description}</p>}
-      {!!info?.steps?.length && (
-        <ol aria-label="Steps" className="mt-4 max-h-[34vh] overflow-y-auto border-l border-border pl-3">
+      {info?.description && <p className={cn("mt-1 whitespace-pre-wrap text-body text-muted-foreground", long && !all && "line-clamp-3")}>{info.description}</p>}
+      {long && <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="text-label text-primary hover:underline pointer-coarse:min-h-10">{all ? "Show less" : "Show all of it"}</button>}
+      {/* On a phone the inputs come first. */}
+      {!!info?.steps?.length && <details open={!isTouch()} className="mt-3">
+        <summary className="w-fit cursor-pointer text-label text-muted-foreground pointer-coarse:py-2">{info.steps.length} {info.steps.length === 1 ? "step" : "steps"}</summary>
+        <ol aria-label="Steps" className="mt-1 max-h-[34vh] overflow-y-auto border-l border-border pl-3">
           {info.steps.map((step) => (
             <li key={step.name} className="flex min-h-7 items-baseline gap-2 text-body">
               <span className="max-w-[45%] shrink-0 truncate">{step.name}</span>
@@ -27,7 +33,7 @@ export function About({ name, space }: { name: string; space: string }) {
             </li>
           ))}
         </ol>
-      )}
+      </details>}
     </div>
   );
 }

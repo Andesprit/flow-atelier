@@ -62,6 +62,7 @@ export function useGoal(flow: string, ready: (item: string) => boolean) {
     if (!message) return;
     letGo();
     const range = rangeOf(message, goal.words);
+    if (range) message.querySelector<HTMLElement>("[data-unfold]")?.click();
     mark(range);
     const scroller = scrollerOf(message);
     const show = () => {

@@ -4,7 +4,7 @@ import { PHONE } from "./useIsMobile";
 /** What lies over the page on a phone, the top one last. Back closes that instead of leaving the page. */
 const layers: (() => void)[] = [];
 /** Dialogs and menus all close with this key. */
-const escape = () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+const escape = () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 /** They share one step in the history. */
 const marked = () => !!(window.history.state as { layer?: boolean } | null)?.layer;
 
@@ -37,11 +37,23 @@ window.addEventListener("popstate", (event) => {
     return;
   }
   if (leaving || (layers.length && ours)) event.stopImmediatePropagation();
-  leaving = false;
+  if (leaving) {
+    leaving = false;
+    settle();  // Something else may have opened meanwhile.
+    return;
+  }
   if (!layers.length) return;
   layers[layers.length - 1]();
   settle();
 }, { capture: true });
+// A page that was dropped with a menu open still has its step.
+settle();
+
+/** Change the history once a menu that closes has taken its step away. */
+export function afterLayers(change: () => void) {
+  if (marked() || leaving) setTimeout(() => afterLayers(change), 20);
+  else change();
+}
 
 /** Let Back close this on a phone while it is `shown`. */
 export function useLayer(shown = true, close: () => void = escape) {

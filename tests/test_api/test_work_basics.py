@@ -643,3 +643,24 @@ def test_a_message_sent_again_is_taken_once(serve, project):
     assert [i["text"] for i in chat_view(client, id)["items"] if i["kind"] == "user"] == [
         "Go", "And then"]
     assert client.post(path, json={"id": "x", "text": "No"}).status_code == 422
+
+
+def test_changing_an_agent_that_still_starts_does_not_wait_for_it(serve, project, monkeypatch):
+    launch = AgentSession.launch
+
+    async def slowly(self):
+        if self.harness == "fake":
+            await asyncio.sleep(20)
+        return await launch(self)
+
+    monkeypatch.setattr(AgentSession, "launch", slowly)
+    client = serve(turns=[])
+    id = new_chat(client, project)
+    began = time.monotonic()
+    assert client.patch(f"/work/chats/{id}", json={"harness": "other"}).status_code == 200
+    say(client, id, "Hello")
+    view = wait(client, id, ("done",))
+    assert said(view) == ["from the other agent"]
+    new = new_chat(client, project)
+    assert client.delete(f"/work/chats/{new}").status_code == 204
+    assert time.monotonic() - began < 10

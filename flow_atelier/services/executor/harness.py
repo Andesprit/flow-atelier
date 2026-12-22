@@ -94,7 +94,8 @@ def _resolve_cmd(cmd: str) -> str:
     return cmd
 
 
-async def _close_agent_quickly(proc: asyncio.subprocess.Process) -> None:
+async def _close_agent_quickly(proc: asyncio.subprocess.Process,
+                               grace: float | None = None) -> None:
     """End an agent whose turn succeeded without the transport's 2 s wait.
 
     Closes stdin, gives the agent :data:`AGENT_CLOSE_GRACE_SECONDS` to exit,
@@ -102,13 +103,14 @@ async def _close_agent_quickly(proc: asyncio.subprocess.Process) -> None:
     this and escalates to SIGKILL if the agent ignores SIGTERM.
 
     :param proc: the agent process.
+    :param grace: how many seconds it gets instead.
     """
     if proc.returncode is not None or proc.stdin is None:
         return
     with contextlib.suppress(Exception):
         proc.stdin.close()
     try:
-        await asyncio.wait_for(proc.wait(), AGENT_CLOSE_GRACE_SECONDS)
+        await asyncio.wait_for(proc.wait(), grace or AGENT_CLOSE_GRACE_SECONDS)
     except TimeoutError:
         with contextlib.suppress(ProcessLookupError):
             proc.terminate()

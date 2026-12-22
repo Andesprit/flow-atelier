@@ -41,6 +41,8 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) [...l
 
 /** Remember a file's text, or forget it when it is saved. */
 export function setUnsaved(key: string, one: Unsaved | null) {
+  // Another tab of the browser may have such text in this file.
+  if (!one && !(key in useUnsaved.getState())) return;
   useUnsaved.setState(({ [key]: _, ...rest }) => (one ? { ...rest, [key]: one } : rest), true);
   clearTimeout(later.get(key));
   if (one) later.set(key, setTimeout(() => keep(key), 400));

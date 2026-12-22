@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { ThemeProvider } from "@/context/ThemeContext";
-import { openFile } from "@/features/work/actions";
+import { openFile, useDrafts } from "@/features/work/actions";
 import { useData } from "@/features/work/data";
 import { useKeys } from "@/features/work/keys";
 import { useLayout } from "@/features/work/layout";
@@ -91,6 +91,15 @@ describe("on a phone", () => {
     const router = await start("/work/flow/b");
     await waitFor(() => expect(router.state.location.pathname).toBe("/work/open"));
     await screen.findByRole("button", { name: /Flow b ?demo · main$/ });
+  });
+
+  it("a link writes a message in a new flow, and does not send it", async () => {
+    useWork.setState({ sessions: [flow("n", { title: "New flow" })] });
+    const router = await start(`/work/new?text=${encodeURIComponent("Fix\u200b the login")}&url=https://example.com/1&folder=demo`);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/work/open"));
+    await waitFor(() => expect(useDrafts.getState().drafts.n?.text).toBe("Fix the login\nhttps://example.com/1"));
+    await act(() => router.navigate(-1));
+    expect(router.state.location.pathname).toBe("/work");
   });
 
   it("the last thing closed leads back to the list", async () => {

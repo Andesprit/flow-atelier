@@ -65,6 +65,7 @@ from flow_atelier.services.executor.harness import (
     ERROR_REPLY_MAX_CHARS,
     AcpHarnessExecutor,
     _client_reviewed_mode,
+    _close_agent_quickly,
     _drain_agent_stderr,
     _model_choice,
     _pick_permissive_mode,
@@ -111,6 +112,8 @@ AUTH_REQUIRED = -32000  # What the protocol answers to an agent that is not sign
 CUT_OFF = "Atelier was closed during this turn. Send a message to continue."
 SNAPSHOT_SECONDS = 30
 CANCEL_SECONDS = 5
+# How long an idle agent gets to end by itself. Codex takes two seconds, and nobody waits for that.
+CLOSE_SECONDS = 0.2
 LEGACY_MODEL = "session_model"
 # The limits of a Claude plan, in a person's words.
 PLAN_LIMITS = {
@@ -265,6 +268,8 @@ class AgentSession(_ProbeClient):
         self.replays = False  # It began elsewhere, and its agent tells here what was said.
         self._stopping = False
         self._cut = False  # Atelier closed during the turn, which nobody stopped.
+        self._starting: asyncio.Task[None] | None = None
+        self._leaving = False
         self._after: str | None = None  # The message to go on with once it has stopped.
         self.sign_ins: list[Any] = []  # The ways to sign in that the agent offers.
         self._signing: asyncio.Task[None] | None = None
@@ -451,32 +456,45 @@ class AgentSession(_ProbeClient):
 
     async def connect(self) -> None:
         """Start the agent, or continue its session, unless it is already running."""
-        async with self._lock:
-            if self.workflow or (self._proc and self._proc.returncode is None):
-                return
+        while True:
+            async with self._lock:
+                if not self._leaving:
+                    return await self._connect()
+            await asyncio.sleep(0.02)  # Another agent takes its place in a moment.
+
+    async def _connect(self) -> None:
+        if self.workflow or (self._proc and self._proc.returncode is None):
+            return
+        await self._disconnect()
+        if self.closed:
+            raise WorkspaceError("This flow was closed")
+        if self.executor is None:
+            raise WorkspaceError(f"{self.harness} is not set up on this computer")
+        if not Path(self.space).is_dir():
+            raise WorkspaceError(f"{self.space} no longer exists")
+        self.connecting = True
+        self._refresh()
+        try:
+            async with asyncio.timeout(CONNECT_SECONDS):
+                self._starting = asyncio.create_task(self._start())
+                await self._starting
+        except asyncio.CancelledError:
             await self._disconnect()
-            if self.closed:
-                raise WorkspaceError("This flow was closed")
-            if self.executor is None:
-                raise WorkspaceError(f"{self.harness} is not set up on this computer")
-            if not Path(self.space).is_dir():
-                raise WorkspaceError(f"{self.space} no longer exists")
-            self.connecting = True
+            if self._leaving and not asyncio.current_task().cancelling():
+                raise WorkspaceError("The agent was changed or stopped") from None
+            raise
+        except TimeoutError:
+            await self._disconnect()
+            raise WorkspaceError(
+                f"{self.harness} did not start within {CONNECT_SECONDS} seconds"
+            ) from None
+        except BaseException:
+            await self._disconnect()
+            raise
+        finally:
+            self._starting = None
+            self.connecting = False
             self._refresh()
-            try:
-                async with asyncio.timeout(CONNECT_SECONDS):
-                    await self._start()
-            except TimeoutError:
-                await self._disconnect()
-                raise WorkspaceError(
-                    f"{self.harness} did not start within {CONNECT_SECONDS} seconds"
-                ) from None
-            except BaseException:
-                await self._disconnect()
-                raise
-            finally:
-                self.connecting = False
-                self._refresh()
 
     async def launch(self) -> Any:
         """Start the agent's process, without a session, and return what it can do."""
@@ -567,8 +585,21 @@ class AgentSession(_ProbeClient):
 
     async def _disconnect(self) -> None:
         stack, self._stack = self._stack, AsyncExitStack()
-        self._proc = self._session = None
+        proc, self._proc, self._session = self._proc, None, None
+        if proc and sys.platform != "win32":
+            await _close_agent_quickly(proc, CLOSE_SECONDS)
         await stack.aclose()
+
+    async def _leave(self) -> None:
+        """End the agent's process, without waiting for one that still starts."""
+        self._leaving = True
+        if self._starting is not None:
+            self._starting.cancel()
+        try:
+            async with self._lock:
+                await self._disconnect()
+        finally:
+            self._leaving = False
 
     async def rest(self) -> None:
         """Stop an agent nobody is using. The next message starts it again."""
@@ -1197,8 +1228,7 @@ class AgentSession(_ProbeClient):
             raise WorkspaceError("Stop the agent before changing it")
         if self._signing is not None:
             self._signing.cancel()
-        async with self._lock:
-            await self._disconnect()
+        await self._leave()
         if self.agent_session:
             # Its session stays, so a workflow can take one turn in the middle.
             self.parked = {"harness": self.harness, "agent_session": self.agent_session,
@@ -1217,15 +1247,13 @@ class AgentSession(_ProbeClient):
             self._signing.cancel()
         self.space, self.tree = space, None
         self._add("notice", tone="info", text=f"This flow goes on in {name}.", moved=space)
-        async with self._lock:
-            await self._disconnect()
+        await self._leave()
         self._refresh()
 
     async def halt(self) -> None:
         """Stop the turn and the agent's process. The next message starts it again."""
         await self.stop()
-        async with self._lock:
-            await self._disconnect()
+        await self._leave()
 
     async def close(self) -> None:
         """Stop for good: nothing starts the agent again."""

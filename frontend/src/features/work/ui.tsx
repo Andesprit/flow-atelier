@@ -200,7 +200,7 @@ export function Menu({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{item.label}</span>
                   {item.hint && (
-                    <span className="block text-label text-muted-foreground">{item.hint}</span>
+                    <span className="line-clamp-3 text-label text-muted-foreground">{item.hint}</span>
                   )}
                 </span>
                 {item.shortcut && (

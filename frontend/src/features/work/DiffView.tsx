@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn";
 import { parseDiff, type DiffLine, type Hunk } from "./diff";
 import { colour, type CodeLine } from "./highlight";
 import { Line } from "./Markdown";
+import type { Session } from "./types";
 import { isMac, isTouch } from "./ui";
 
 type Colours = Map<DiffLine, CodeLine>;
@@ -56,9 +57,9 @@ interface Props {
   path: string;
   sideBySide?: boolean;
   /** Offers a comment on each line, sent with the line it is about. */
-  onComment?: (line: number, code: string, text: string) => void;
-  /** Says which flow gets a comment. */
-  to?: () => string | undefined;
+  onComment?: (line: number, code: string, text: string, to?: Session) => void;
+  /** Says which flow gets a comment that begins now. */
+  to?: () => Session | undefined;
 }
 
 export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComment, to }: Props) {
@@ -66,7 +67,7 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
   const [all, setAll] = useState(false);
   const [colours, setColours] = useState<Colours>();
   // By its number, so that it stays when the file changes around it.
-  const [commenting, setCommenting] = useState<{ old: number | null; new: number | null; text: string } | null>(null);
+  const [commenting, setCommenting] = useState<{ old: number | null; new: number | null; text: string; to?: Session } | null>(null);
   const isAt = (line: DiffLine) => !!commenting && (line.new ? line.new === commenting.new : line.old === commenting.old && !commenting.new);
 
   const total = diff.hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0);
@@ -87,9 +88,12 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
     return () => { active = false; };
   }, [shown, path]);
 
-  const comment = (line: DiffLine) => setCommenting(isAt(line) ? null : { old: line.old, new: line.new, text: "" });
+  const written = !!commenting?.text.trim();
+  // What is written already goes along to another line.
+  const comment = (line: DiffLine) => setCommenting((was) =>
+    isAt(line) ? (written ? was : null) : { to: to?.(), text: "", ...was, old: line.old, new: line.new });
   // The numbers are too small for a finger, so there the whole line does it.
-  const tap = (line: DiffLine) => (onComment && isTouch() ? () => { if (!window.getSelection()?.toString()) comment(line); } : undefined);
+  const tap = (line: DiffLine) => (onComment && isTouch() ? () => { if (!written && !window.getSelection()?.toString()) comment(line); } : undefined);
   const text = (line: DiffLine) => <Line pieces={colours?.get(line) ?? [{ text: line.text, cls: "" }]} />;
   const number = (line: DiffLine | null, side: "old" | "new") => {
     const value = line?.[side];
@@ -113,13 +117,13 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
   const form = (line: DiffLine | null) =>
     line && commenting && isAt(line) && onComment && (
       <CommentBox
-        to={to?.()}
+        to={commenting.to?.title}
         text={commenting.text}
         onText={(text) => setCommenting({ ...commenting, text })}
         onCancel={() => setCommenting(null)}
         onSend={(comment) => {
           setCommenting(null);
-          onComment(line.new ?? line.old ?? 0, line.text, comment);
+          onComment(line.new ?? line.old ?? 0, line.text, comment, commenting.to);
         }}
       />
     );

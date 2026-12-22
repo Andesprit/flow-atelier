@@ -178,10 +178,11 @@ export const useStash = create<{ stashed: Aside[] }>()(
 share(useStash);
 
 /** Put a message aside, to write another first. */
-export function stash(id: string, draft: Draft) {
+export function stash(id: string, { apart, unsent: _, ...draft }: Draft) {
   const at = Date.now();
   useStash.setState(({ stashed }) => ({ stashed: [{ at, draft }, ...stashed].slice(0, 50) }));
   setDraft(id, null);
+  if (apart !== undefined) setDraft(id, { apart });  // That was chosen for the flow, not for the message.
   if (!draft.images.length) return;
   void act(Promise.all(draft.images.map(async ({ mime, data }, index) => {
     const bytes = Uint8Array.from(atob(data), (one) => one.charCodeAt(0));
@@ -469,18 +470,25 @@ export function chatFor(space: string): Session | undefined {
 }
 
 /** Add text to the message being written to an agent, and show that chat. A `new` one opens beside the pane in focus. */
-export async function tellAgent(space: string, text: string, to: "latest" | "new" = "latest") {
-  const chat = (to === "new" ? undefined : chatFor(space)) ?? (await newChat(space));
+export async function tellAgent(space: string, text: string, to: "latest" | "new" | Session = "latest") {
+  const known = typeof to === "object" ? useWork.getState().sessions.find((s) => s.id === to.id) : undefined;
+  const chat = known ?? (to === "new" ? undefined : chatFor(space)) ?? (await newChat(space));
   if (chat) addTo(chat, text, to === "new" ? "row" : "tab");
 }
 
+/** How many files are on their way to the message of each flow. */
+export const useAttaching = create<Record<string, number>>(() => ({}));
+
 /** Put a file with the message being written in a flow. An agent that `sees` gets a picture as it is, and reads anything else. */
 export async function attach(flow: string, file: File, sees: boolean) {
+  const count = (by: number) => useAttaching.setState((now) => ({ [flow]: (now[flow] ?? 0) + by }));
+  count(1);
   const read = sees && isPicture(file) ? await act(readPicture(file)) : undefined;
   const kept = read ? undefined : await act(api.attach(file));
   const now = useDrafts.getState().drafts[flow];
   if (read) setDraft(flow, { images: [...(now?.images ?? []), read] });
   if (kept) setDraft(flow, { attached: [...(now?.attached ?? []), kept] });
+  count(-1);
 }
 
 /** Add text to the message being written in a flow, and show it, unless there is no `where`. */

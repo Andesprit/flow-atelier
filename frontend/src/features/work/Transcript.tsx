@@ -125,7 +125,7 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
         {(item.text || !(inputs.length || item.attached?.length || item.images.length)) && (
           <>
             <p className={cn("whitespace-pre-wrap break-words text-sm leading-relaxed", long && !all && "max-h-60 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]")}><Said text={item.text || "Run it"} about={item.about} /></p>
-            {long && <button type="button" onClick={() => setAll(!all)} className="mt-1 text-label text-primary hover:underline pointer-coarse:min-h-11">{all ? "Show less" : "Show all of it"}</button>}
+            {long && <button type="button" data-unfold={all ? undefined : ""} onClick={() => setAll(!all)} className="mt-1 text-label text-primary hover:underline pointer-coarse:min-h-11">{all ? "Show less" : "Show all of it"}</button>}
           </>
         )}
         {inputs.map(([name, value]) => (

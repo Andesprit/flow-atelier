@@ -32,7 +32,7 @@ export function choose(event: MouseEvent<HTMLElement>, id: string): boolean {
 }
 
 /** What can be done with the chosen flows, below the list. */
-export function Several() {
+export function Several({ hidden }: { hidden?: boolean }) {
   const ids = useChosen((s) => s.ids);
   const sessions = useWork((s) => s.sessions);
   const chosen = sessions.filter((s) => ids.includes(s.id));
@@ -43,7 +43,7 @@ export function Several() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [ids]);
-  useLayer(chosen.length > 0, none);
+  useLayer(chosen.length > 0 && !hidden, none);
   // The last of them was deleted somewhere else.
   useEffect(() => { if (!chosen.length) none(); }, [chosen.length]);
   if (!chosen.length) return null;

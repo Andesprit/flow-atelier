@@ -5,8 +5,9 @@ import {
   MessageSquarePlus, Moon, PencilRuler, Search, Settings, SquareTerminal, Sun, X,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
+import { afterLayers } from "@/hooks/useLayer";
 import { usePush } from "@/hooks/usePush";
-import { open, openChat, openTerminal, showSession, useOpened } from "./actions";
+import { addDraft, open, openChat, openTerminal, showSession, useOpened } from "./actions";
 import { snoozedOnes } from "./attention";
 import { placeOf, useData } from "./data";
 import { showSettings } from "./dialogs";
@@ -55,19 +56,17 @@ export function usePhoneRoute(phone: boolean): boolean {
   });
   useEffect(() => {
     if (!phone || !front) return;
-    let timer: ReturnType<typeof setTimeout>;
+    let gone = false;
     const note = () => {
+      if (gone) return;
       const [space, tab, pane] = front.split("\n");
-      const step = window.history.state as { layer?: boolean; usr?: { space?: string; tab?: string; pane?: string; drawer?: string } } | null;
-      // The step of the menu this was chosen in goes away first.
-      if (step?.layer) { timer = setTimeout(note, 80); return; }
-      const now = step?.usr;
+      const now = (window.history.state as { usr?: { space?: string; tab?: string; pane?: string; drawer?: string } } | null)?.usr;
       if (window.location.pathname !== OPEN || (now?.space === space && now.tab === tab && now.pane === pane)) return;
       navigate(OPEN, { replace: true, state: { ...now, space, tab, pane } });
     };
     // What was opened adds its own step first.
-    timer = setTimeout(note, 80);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => afterLayers(note), 80);
+    return () => { gone = true; clearTimeout(timer); };
   }, [phone, front, navigate]);
 
   // A window that becomes this narrow goes on with what it showed.
@@ -116,8 +115,34 @@ export function useVisibleHeight(phone: boolean) {
   }, [phone]);
 }
 
+/** Letters that show nothing, which could hide words from the person who sends them. */
+const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u{e0000}-\u{e007f}]/gu;
+
+/** `/work/new?text=…&folder=…` writes a message in a new flow, for the person to send. */
+function useNewLink() {
+  const { pathname, search, key } = useLocation();
+  const navigate = useNavigate();
+  const known = useWork((s) => s.listed);
+  const done = useRef("");
+  useEffect(() => {
+    if (pathname !== "/work/new" || !known || done.current === key) return;
+    done.current = key;
+    navigate(LIST, { replace: true });
+    const given = new URLSearchParams(search);
+    // What another app shares comes as a title, a text and an address.
+    const text = ["title", "text", "url"].flatMap((name) => given.get(name)?.replace(HIDDEN, "").trim() || []).join("\n").slice(0, 8000);
+    const spaces = useData.getState().spaces ?? [];
+    const folder = given.get("folder");
+    const named = folder && spaces.find((s) => s.path === folder || s.name === folder);
+    const space = named ? named.path : placeOf(spaces, useLayout.getState().space) ? useLayout.getState().space! : spaces[0]?.path;
+    if (!space) return;
+    void openChat(space).then((chat) => { if (chat && text) addDraft(chat.id, { text }); });
+  }, [pathname, search, key, known, navigate]);
+}
+
 /** `/work/flow/<id>` opens that flow, as a notice asks for. */
 export function useFlowLink() {
+  useNewLink();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const wanted = /^\/work\/flow\/(.+)$/.exec(pathname)?.[1];
@@ -300,7 +325,7 @@ export function OpenHeader({ space, desk, onPanel, commands }: {
         null,
         { label: "Close this", hint: "It stays in the list", icon: <X />, onSelect: () => {
           const pane = focusedPane(space);
-          if (pane) void shut(space, pane).then((done) => { if (done) back(); });
+          if (pane) void shut(space, pane).then((done) => { if (done) afterLayers(back); });
         } },
       ]}>
         <IconButton label="More"><EllipsisVertical /></IconButton>

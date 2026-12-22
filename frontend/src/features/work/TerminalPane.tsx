@@ -260,14 +260,21 @@ export function swipe(element: HTMLElement, term: Terminal): () => void {
   let speed = 0;
   let frame = 0;
   let rest = 0;
+  let from = { x: 0, y: 0 };
   // A made-up wheel event does nothing in xterm, so this does what a wheel does to each program.
   const turn = (by: number) => {
-    const height = (element.querySelector(".xterm-screen")?.clientHeight ?? 0) / term.rows || 16;
+    const screen = element.querySelector(".xterm-screen")?.getBoundingClientRect();
+    const height = (screen?.height ?? 0) / term.rows || 16;
     rest += by / height;
     const lines = Math.trunc(rest);
     if (!lines) return;
     rest -= lines;
-    if (term.modes.mouseTrackingMode !== "none") term.input(`\x1b[<${lines < 0 ? 64 : 65};1;1M`.repeat(Math.abs(lines)), false);
+    if (term.modes.mouseTrackingMode !== "none") {
+      // Where the finger went down, for a program with several parts.
+      const cell = (spot: number, size: number, count: number) => Math.min(count, Math.max(1, Math.ceil(spot / (size / count)) || 1));
+      const spot = `${cell(from.x - (screen?.left ?? 0), screen?.width ?? 0, term.cols)};${cell(from.y - (screen?.top ?? 0), screen?.height ?? 0, term.rows)}`;
+      term.input(`\x1b[<${lines < 0 ? 64 : 65};${spot}M`.repeat(Math.abs(lines)), false);
+    }
     else if (term.buffer.active.type === "normal") term.scrollLines(lines);
     else term.input(`\x1b${term.modes.applicationCursorKeysMode ? "O" : "["}${lines < 0 ? "A" : "B"}`.repeat(Math.abs(lines)), false);
   };
@@ -283,6 +290,7 @@ export function swipe(element: HTMLElement, term: Terminal): () => void {
   on("touchstart", (event) => {
     cancelAnimationFrame(frame);
     at = event.touches[0].clientY;
+    from = { x: event.touches[0].clientX, y: at };
     then = event.timeStamp;
     speed = 0;
     rest = 0;

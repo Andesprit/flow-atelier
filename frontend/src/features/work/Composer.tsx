@@ -3,9 +3,10 @@ import {
   Archive, ArrowUp, Bot, ChevronDown, CircleDot, CornerDownRight, FileText, FolderGit2, Folder, GitPullRequest, ListPlus,
   MessageSquare, Paperclip, PencilLine, Play, SendHorizontal, SlidersHorizontal, Square, Workflow, X, Zap,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import {
-  act, addDraft, attach, clearSent, closeSession, loadAgents, nameFlow, newChat, open, openChat, setDraft, sideFlow, spaceName, stash, unstash, useDraft,
+  act, addDraft, attach, clearSent, closeSession, deliver, loadAgents, nameFlow, newChat, open, openChat, setDraft, sideFlow, spaceName, stash, unstash, useDraft,
   usePrefs, useStash, WORKFLOW, workflowOf,
 } from "./actions";
 import { api, type Message } from "./api";
@@ -210,7 +211,7 @@ export function Composer({ chat, fresh, focused }: {
     const { text } = message;
     setBusy(true);
     if (workflow) {
-      if (await act(api.sendMessage(chat.id, message, now).then(() => true))) clearSent(chat.id, draft);
+      await deliver(chat.id, message, now);
       return setBusy(false);
     }
     const aside = !fresh && SIDE.exec(text);
@@ -238,8 +239,7 @@ export function Composer({ chat, fresh, focused }: {
         open(moved.space, { kind: "chat", ref: moved.id });
       }
     } else {
-      const sent = await act(api.sendMessage(chat.id, message, now).then(() => true));
-      if (sent) clearSent(chat.id, draft);
+      const sent = await deliver(chat.id, message, now);
       if (sent && leave) await goOn();
       else if (sent && isTouch()) {
         box.current?.blur();
@@ -366,6 +366,12 @@ export function Composer({ chat, fresh, focused }: {
             </button>
           ))}
         </div>
+      )}
+      {draft.unsent && !busy && (
+        <p role="status" className="mb-2 flex flex-wrap items-center gap-x-3 text-body text-muted-foreground">
+          There is no connection. This is sent as soon as it is back.
+          <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(chat.id, {})}>Do not send it</Button>
+        </p>
       )}
       {wrong && <p role="alert" className="mb-2 whitespace-pre-wrap break-words text-body text-destructive">{wrong}</p>}
       <div

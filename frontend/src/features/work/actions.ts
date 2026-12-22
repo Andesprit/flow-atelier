@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { PHONE } from "@/hooks/useIsMobile";
+import { Unreachable } from "@/services/client";
 import { api, computerUrl, reason, type Message } from "./api";
 import { filesChanged, loadSpaces, placeOf, useData } from "./data";
 import { isPicture, readPicture } from "./pictures";
@@ -53,6 +54,8 @@ export interface Draft {
   inputs?: Record<string, string>;
   /** Whether a new flow gets a worktree of its own, when it is not as usual. */
   apart?: boolean;
+  /** Sent without an answer from the server. It goes again as it was, unless the draft changes. */
+  unsent?: { message: Message; now: boolean };
 }
 const NOTHING: Draft = { text: "", images: [] };
 
@@ -68,7 +71,7 @@ export const useDrafts = create<{ drafts: Record<string, Draft> }>()(
     // Pictures are too large for the browser's store.
     partialize: ({ drafts }) => ({
       drafts: Object.fromEntries(
-        Object.entries(drafts).map(([id, draft]) => [id, { ...draft, images: [] }]),
+        Object.entries(drafts).map(([id, draft]) => [id, { ...draft, images: [], ...(draft.images.length ? { unsent: undefined } : {}) }]),
       ),
     }),
     merge: (stored, now) => ({
@@ -84,7 +87,7 @@ export const useDraft = (id: string): Draft => useDrafts((s) => s.drafts[id]) ??
 export function setDraft(id: string, change: Partial<Draft> | null) {
   useDrafts.setState(({ drafts }) => {
     const { [id]: was = NOTHING, ...rest } = drafts;
-    return { drafts: change ? { ...rest, [id]: { ...was, ...change } } : rest };
+    return { drafts: change ? { ...rest, [id]: { ...was, unsent: undefined, ...change } } : rest };
   });
 }
 
@@ -114,6 +117,40 @@ export function clearSent(id: string, sent: Draft): Draft | null {
   setDraft(id, rest);
   return rest;
 }
+
+/** Send the message of a draft. Without a connection it waits in the box, and goes when there is one again. */
+export async function deliver(id: string, message: Message, now = false): Promise<boolean> {
+  const draft = useDrafts.getState().drafts[id] ?? NOTHING;
+  const known = draft.unsent?.message.id;
+  const unsent = { now, message: { ...message, id: known ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (one) => one.toString(16).padStart(2, "0")).join("") } };
+  let stop = () => {};
+  // A request on a dead connection can take minutes to fail.
+  const lost = new Promise<never>((_, fail) => {
+    stop = useWork.subscribe(({ link }) => { if (link === "lost") fail(new Unreachable()); });
+  });
+  try {
+    if (useWork.getState().link === "lost") throw new Unreachable();
+    await Promise.race([api.sendMessage(id, unsent.message, now), lost]);
+  } catch (error) {
+    // What was changed meanwhile is another message.
+    const same = (useDrafts.getState().drafts[id] ?? NOTHING) === draft;
+    if (!(error instanceof Unreachable)) toast.error(reason(error));
+    if (same) setDraft(id, error instanceof Unreachable ? { unsent } : {});
+    if (same && useWork.getState().link === "open") setTimeout(again, 3000);
+    return false;
+  } finally {
+    stop();
+  }
+  clearSent(id, draft);
+  return true;
+}
+
+/** Send what waited for the connection. */
+function again() {
+  if (useWork.getState().link !== "open") return;
+  for (const [id, { unsent }] of Object.entries(useDrafts.getState().drafts)) if (unsent) void deliver(id, unsent.message, unsent.now);
+}
+useWork.subscribe(({ link }, was) => { if (link === "open" && was.link !== "open") again(); });
 
 /** How a message names a flow. */
 export const nameFlow = (title: string) => `@“${title.replace(/[“”]/g, "'")}”`;

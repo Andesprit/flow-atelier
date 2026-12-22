@@ -21,6 +21,8 @@ const send = <T>(method: string, path: string, body?: unknown, query?: Query) =>
 export const computerUrl = (id: string, flow?: string) => url(`/computers/${id}/open`, { flow });
 
 export interface Message {
+  /** The same for each try to send it. */
+  id?: string;
   text: string;
   files?: string[];
   images?: { mime: string; data: string }[];

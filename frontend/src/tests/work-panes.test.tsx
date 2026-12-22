@@ -153,7 +153,7 @@ describe("a chat", () => {
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(box.value).toBe(""));
     expect(called("sendMessage")).toEqual([
-      ["sendMessage", "c", { text: "Fix @src/app.py", images: [], files: ["src/app.py"] }, false],
+      ["sendMessage", "c", { id: expect.any(String), text: "Fix @src/app.py", images: [], files: ["src/app.py"] }, false],
     ]);
   });
 
@@ -168,7 +168,7 @@ describe("a chat", () => {
     fireEvent.mouseDown(await screen.findByRole("option", { name: /Count is wrong/ }));
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(called("sendMessage")).toEqual([
-      ["sendMessage", "c", { text: "Go on from @“Fix the login page” for #12", images: [], files: [], about: ["other-flow"] }, false],
+      ["sendMessage", "c", { id: expect.any(String), text: "Go on from @“Fix the login page” for #12", images: [], files: [], about: ["other-flow"] }, false],
     ]));
   });
 
@@ -391,7 +391,7 @@ describe("a chat", () => {
     expect(screen.queryByLabelText("tone")).toBeNull();
     fireEvent.click(run());
     await waitFor(() => expect(called("sendMessage")).toEqual([
-      ["sendMessage", "c", { text: "Hello", inputs: { to_whom: "Ann" }, digest: "d1" }, false],
+      ["sendMessage", "c", { id: expect.any(String), text: "Hello", inputs: { to_whom: "Ann" }, digest: "d1" }, false],
     ]));
     // The next run most likely goes to the same person.
     await waitFor(() => expect(box.value).toBe(""));

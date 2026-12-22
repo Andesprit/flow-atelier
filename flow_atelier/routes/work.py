@@ -721,6 +721,8 @@ class Message(Body):
 
 
 class Send(Message):
+    # The same for each try to send it, so that a phone that lost the answer can try again.
+    id: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")
     # Stop the current turn and go before the other waiting messages.
     now: bool = False
 
@@ -742,7 +744,7 @@ async def _message(work: Workspace, space: str, harness: str,
         await work.spaces.file(space, name)
     for image in message.images:
         check_image(image.data)
-    return {**message.model_dump(exclude={"now"}),
+    return {**message.model_dump(exclude={"now", "id"}),
             "about": [{"id": id, "title": work.chat(id).title or "New flow"}
                       for id in message.about],
             "attached": [work.attachment(file.id, file.name) for file in message.attached]}
@@ -879,7 +881,10 @@ async def send_message(chat_id: str, body: Send, work: Work) -> Response:
     """Start a turn, or queue the message while the agent works."""
     chat = work.chat(chat_id)
     await work.back(chat)
-    message = chat.send(await _message(work, chat.space, chat.harness, body))
+    given = await _message(work, chat.space, chat.harness, body)
+    if body.id and chat.has(body.id):
+        return Response(status_code=204)
+    message = chat.send({**given, "id": body.id} if body.id else given)
     if chat.archived:  # It goes on, so it belongs in the list again.
         work.put_away(chat, False)
     if body.now and any(waiting["id"] == message for waiting in chat.queue):

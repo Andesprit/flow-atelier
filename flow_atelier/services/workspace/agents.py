@@ -666,6 +666,10 @@ class AgentSession(_ProbeClient):
 
     # --- Turns ----------------------------------------------------------------
 
+    def has(self, message_id: str) -> bool:
+        """Whether this message is here already, sent or waiting."""
+        return message_id in self._items or any(m["id"] == message_id for m in self.queue)
+
     def send(self, message: dict[str, Any]) -> str:
         """Start a turn, or queue the message behind the current one.
 

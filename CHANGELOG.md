@@ -17,7 +17,8 @@
   message to several agents and keep the best result.
 - Use the workspace on your phone. Pair it once with a code, on your Wi-Fi or
   over Tailscale, and answer agents, read changes and see local sites from
-  there. Notifications need `https` and the new `push` extra. See
+  there. A message sent without a connection goes when it is back.
+  Notifications need `https` and the new `push` extra. See
   [the phone guide](https://flow-atelier.andesprit.com/docs/guides/phone/).
 - See the flows of your other computers in the same list, and open them with a
   click.

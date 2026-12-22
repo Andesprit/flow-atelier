@@ -628,3 +628,18 @@ def test_the_archive_takes_the_clean_worktrees_when_asked(serve, project):
         time.sleep(0.05)
     assert not clean.exists() and flow_of(client, id)["was"] == str(project)
     assert kept.exists() and dirty.exists() and shared.exists()
+
+
+def test_a_message_sent_again_is_taken_once(serve, project):
+    client = serve(turns=[{"chunks": ["one"], "delay_before": 1}, {"chunks": ["two"]}])
+    id = new_chat(client, project)
+    path, first, second = f"/work/chats/{id}/messages", "a" * 32, "b" * 32
+    for _ in range(2):
+        assert client.post(path, json={"id": first, "text": "Go"}).status_code == 204
+    for _ in range(2):  # The second one waits for the turn.
+        assert client.post(path, json={"id": second, "text": "And then"}).status_code == 204
+    wait(client, id, ("done",))
+    assert client.post(path, json={"id": second, "text": "And then"}).status_code == 204
+    assert [i["text"] for i in chat_view(client, id)["items"] if i["kind"] == "user"] == [
+        "Go", "And then"]
+    assert client.post(path, json={"id": "x", "text": "No"}).status_code == 422

@@ -48,7 +48,8 @@ public internet.
 
 The first page lists all flows, with those that need you at the top and a search
 over what was said in them. Return begins a new line, and the arrow sends.
-The paper clip takes pictures too. A terminal has a row of keys that a phone
+A message sent without a connection waits in its box, and goes when the
+connection is back. The paper clip takes pictures too. A terminal has a row of keys that a phone
 does not have, such as Escape, Tab and Ctrl. Back closes a menu or dialog first,
 then goes to what was open before.
 

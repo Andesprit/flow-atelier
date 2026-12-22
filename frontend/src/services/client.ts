@@ -98,6 +98,13 @@ export class ApiError extends Error {
   }
 }
 
+/** The server gave no answer, so what was asked may have been done or not. */
+export class Unreachable extends Error {
+  constructor() {
+    super(`Can't reach the flow-atelier API at ${BASE_URL}`);
+  }
+}
+
 export async function fetchJson<TResponse>(
   url: string,
   body?: unknown,
@@ -135,7 +142,7 @@ export async function fetchJson<TResponse>(
   } catch {
     // A transport failure (server down, DNS, CORS) surfaces as a bare
     // "Failed to fetch", which tells the user nothing actionable.
-    throw new Error(`Can't reach the flow-atelier API at ${BASE_URL}`);
+    throw new Unreachable();
   }
   // This phone is no longer paired. The server shows how to pair it again.
   const unpaired = res.status === 401 && res.headers.has("x-atelier-pair");
@@ -153,7 +160,7 @@ export async function fetchJson<TResponse>(
       try {
         res = await send(getApiToken());
       } catch {
-        throw new Error(`Can't reach the flow-atelier API at ${BASE_URL}`);
+        throw new Unreachable();
       }
     }
   }

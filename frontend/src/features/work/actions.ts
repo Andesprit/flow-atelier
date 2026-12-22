@@ -339,6 +339,9 @@ export function openNamed(space: string, path: string, line?: number) {
 /** Open a page of another computer, which gets no hold on this one. */
 export const openComputer = (id: string, flow?: string) => void window.open(computerUrl(id, flow), "_blank", "noopener");
 
+/** The file of a folder's own workflow. */
+export const recipeOf = (name: string) => `.atelier/conduits/${name}/conduit.yaml`;
+
 /** Open a chat that a workflow answers. */
 export async function openWorkflow(space: string, name: string, where?: Where) {
   const session = await newChat(space, undefined, WORKFLOW + name);

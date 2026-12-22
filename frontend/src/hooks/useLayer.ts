@@ -68,8 +68,20 @@ export function useLayer(shown = true, close: () => void = escape) {
   }, [shown]);
 }
 
+/** What had the focus below the dialogs and menus. */
+let below: HTMLElement | null = null;
+window.addEventListener("focusin", ({ target }) => {
+  if (target instanceof HTMLElement && !target.closest("[role=dialog]")) below = target;
+});
+
 /** For what is only there while it is open. */
 export function Layer() {
   useLayer();
+  // A dialog that no button opened gives the focus to nobody. What its command opened may want it, and
+  // on a phone it would bring the keyboard.
+  useEffect(() => () => void setTimeout(() => {
+    if (document.activeElement !== document.body || window.matchMedia("(pointer: coarse)").matches) return;
+    if (!below?.closest("[data-pane]:not([data-front])")) below?.focus({ preventScroll: true });
+  }), []);
   return null;
 }

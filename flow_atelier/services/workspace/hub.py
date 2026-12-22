@@ -401,6 +401,7 @@ class Workspace:
         session.tools = lambda: self.address and f"{self.address}/mcp"
         session.given = self.tools.given
         session.rested = self.subflows.rested
+        session.beside = self._beside
         session.others = self.subflows.told_of
         session.keep = self._keep_picture
         session.ready = self.quotas.soon
@@ -409,6 +410,13 @@ class Workspace:
         session.expect = self.offers.show
         session.expect(session)
         return session
+
+    def _beside(self, session: AgentSession, since: float) -> list[str]:
+        """Return the titles of the other flows that worked in a flow's folder since a time."""
+        return [s.title for s in self.agents.values()
+                if s is not session and s.space == session.space and (
+                    s.turn is not None or any(i["kind"] == "turn_end" and i["at"] >= since
+                                              for i in s.items[-20:]))]
 
     def by_key(self, key: str) -> AgentSession | None:
         """Return the flow whose agent has this key."""

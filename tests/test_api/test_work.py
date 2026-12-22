@@ -349,6 +349,16 @@ def test_files_go_back_to_before_a_message(serve, project):
     assert (project / "app.py").read_text() == "broken\n"
 
 
+def test_a_turn_names_the_flows_that_worked_beside_it(serve, project):
+    client = serve(turns=[{"chunks": ["ok"], "delay_before": 1,
+                           "write": {"path": "app.py", "text": "one\n"}}])
+    assert "beside" not in wait(client, new_chat(client, project, "Before"))["items"][-1]
+    (project / "app.py").write_text("two\n")
+    chats = [new_chat(client, project, text) for text in ("Fix it", "Test it")]
+    ends = [wait(client, chat)["items"][-1] for chat in chats]
+    assert [end["beside"] for end in ends] == [["Test it"], ["Fix it"]]
+
+
 def test_an_ignored_file_survives_going_back(serve, project):
     (project / ".gitignore").write_text(".atelier/\nsecret.env\n")
     (project / "secret.env").write_text("key\n")

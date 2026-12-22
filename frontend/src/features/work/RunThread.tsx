@@ -6,7 +6,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
-import { act, open, openFile, openWorkflow } from "./actions";
+import { act, open, openFile, openWorkflow, recipeOf } from "./actions";
 import { api } from "./api";
 import { CopyIcon, Markdown } from "./Markdown";
 import type { InputRequest } from "./runs";
@@ -220,7 +220,7 @@ export function Saved({ item }: { item: WorkflowItem }) {
       <p className="mt-1 text-body text-muted-foreground">{item.text}</p>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button type="button" size="sm" onClick={() => void openWorkflow(item.space, item.name, "row")}>Run it…</Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => openFile(item.space, `.atelier/conduits/${item.name}/conduit.yaml`)}>Open the file</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => openFile(item.space, recipeOf(item.name))}>Open the file</Button>
       </div>
     </div>
   );

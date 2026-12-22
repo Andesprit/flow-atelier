@@ -244,6 +244,8 @@ class AgentSession(_ProbeClient):
         # The servers the person gives to every agent.
         self.given: Callable[[str, bool, bool], list[Given]] = lambda *_: []
         self.rested: Callable[[AgentSession], None] = lambda _: None
+        # Names the flows that worked in the same folder since a time.
+        self.beside: Callable[[AgentSession, float], list[str]] = lambda *_: []
         # Says what an agent must know of another flow that the person names in a message.
         self.others: Callable[[AgentSession, str], str] = lambda _, id: ""
         # Keeps a picture that a step made, and says how to find it.
@@ -909,6 +911,8 @@ class AgentSession(_ProbeClient):
         if self._cut and end["reason"] == "cancelled":
             end["reason"] = "failed"
             self._add("notice", text=CUT_OFF, tone="error")
+        if end["files"] and (others := self.beside(self, time.time() - seconds)):
+            end["beside"] = others
         self._add("turn_end", id=f"{user['id']}-end", seconds=round(seconds, 1), **end)
         self.waiting = False
         if self._heard:

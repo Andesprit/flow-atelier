@@ -6,7 +6,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import {
-  act, addDraft, attach, clearSent, closeSession, deliver, loadAgents, nameFlow, newChat, open, openChat, setDraft, sideFlow, spaceName, stash, unstash, useDraft,
+  act, addDraft, attach, clearSent, closeSession, deliver, loadAgents, nameFlow, newChat, open, openChat, openFile, recipeOf, setDraft, sideFlow, spaceName, stash, unstash, useDraft,
   useAttaching, usePrefs, useStash, WORKFLOW, workflowOf,
 } from "./actions";
 import { api, type Message } from "./api";
@@ -105,7 +105,7 @@ export function Composer({ chat, fresh, focused }: {
   const [others, setOthers] = useState<Other[]>([]);
   const [agents, setAgents] = useState<Harness[]>([]);
   useEffect(() => { loadAgents().then(setAgents, () => {}); }, []);
-  const [options, setOptions] = useState(false);
+  const [chosen, setOptions] = useState<boolean>();
   const attaching = useAttaching((s) => s[chat.id] ?? 0);
   // On a phone the box is one line until it is used, so the answer has the room.
   const [used, setUsed] = useState(() => fresh || !isTouch());
@@ -122,6 +122,7 @@ export function Composer({ chat, fresh, focused }: {
   const workflows = useWorkflows(chat.space);
   const workflow = workflowOf(chat.harness);
   const info = workflows?.find((w) => w.name === workflow);
+  const options = chosen ?? (fresh && (info?.inputs?.length ?? 0) <= 5);
   const read = useReview(chat.space, workflow, chat.state);
   const wants = missing(info, draft);
   const wrong = workflow && (info ? info.error ?? read?.error : workflows && `${workflow} is not in this folder.`);
@@ -508,7 +509,7 @@ export function Composer({ chat, fresh, focused }: {
         </div>
       </div>
       {fresh && read?.review && (
-        <section aria-label="What it may do" className="mt-4 max-h-[34vh] overflow-y-auto">
+        <section aria-label="What it may do" className="mt-4">
           <h3 className="mb-2 font-sans text-body font-normal normal-case tracking-normal">What it may do</h3>
           <Effects review={read.review} space={chat.space} />
         </section>
@@ -544,10 +545,10 @@ function Pickers({ chat, working, workflows, agents, onLook }: {
     answers.splice(first.length, 0, null, ...workflows.map((w): MenuItem => ({
       label: w.name,
       icon: <Workflow />,
-      hint: w.error ? "Its file has a mistake" : w.description?.split("\n")[0],
-      disabled: !!w.error || working,
+      hint: w.error ? "Its file has a mistake. Open it" : w.description?.split("\n")[0],
+      disabled: !w.error && working,
       checked: w.name === workflow,
-      onSelect: () => change(WORKFLOW + w.name),
+      onSelect: () => (w.error ? openFile(chat.space, recipeOf(w.name)) : change(WORKFLOW + w.name)),
     })), null);
   } else if (first.length && others.length) answers.splice(first.length, 0, null);
   return (

@@ -104,3 +104,13 @@ describe("the way to an answer", () => {
     expect(top()).toBe(before);
   });
 });
+
+it("says which other flows worked in the folder, and before an undo", () => {
+  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const file = { path: "app.py", status: "M", added: 1, removed: 0 };
+  render(draw([user("a"), text("a1", "Done"), { ...end("a"), files: [file], beside: ["Test it"] }]));
+  screen.getByText(/“Test it” worked in this folder at the same time/);
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(ask.mock.calls[0][0]).toContain("“Test it”");
+  ask.mockRestore();
+});

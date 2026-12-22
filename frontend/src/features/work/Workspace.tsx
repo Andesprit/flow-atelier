@@ -38,7 +38,7 @@ import { Sidebar } from "./Sidebar";
 import { SnoozeDialog } from "./Snooze";
 import { connect, useWork } from "./store";
 import { keyOf, useUnsaved } from "./unsaved";
-import { IconButton, Menu, openMenu, type MenuItem } from "./ui";
+import { IconButton, isFree, Menu, openMenu, stepRows, toFront, type MenuItem } from "./ui";
 
 const PhoneDialog = lazy(() => import("./PhoneDialog"));
 
@@ -122,6 +122,8 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
   const navigate = useNavigate();
   const { theme, toggle } = useTheme();
   const tight = useIsMobile(TIGHT);
+  const side = useRef<HTMLElement>(null);
+  useEffect(() => { if (!panel && isFree()) toFront(); }, [panel]);
   // A step in the history, so that Back closes it, and comes back to it from what was opened there.
   const { pathname, state } = useLocation();
   const drawer = (phone && (state as { drawer?: SidePanel } | null)?.drawer) || null;
@@ -173,7 +175,11 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         { id: "shortcuts", name: "Keyboard shortcuts", shortcut: "Mod+/", icon: <Keyboard />, run: showShortcuts },
         { id: "sidebar", name: "Show or hide the sidebar", shortcut: "Mod+B", icon: <PanelLeft />, run: toggleSidebar },
       ]),
-      ...PANELS.map((p): Command => ({ id: p.id, name: p.name, shortcut: p.shortcut, icon: <p.icon />, run: () => showPanel(p.id) })),
+      ...PANELS.map((p): Command => ({ id: p.id, name: p.name, shortcut: p.shortcut, icon: <p.icon />, run: () => {
+        showPanel(p.id);
+        // The search has a box of its own to write in.
+        if (p.id !== "search") setTimeout(() => side.current?.focus());
+      } })),
       ...(actions ?? []).map((action): Command => ({
         id: `action ${action.name}`, name: action.name, hint: action.command, icon: <Play />, run: here((s) => void runAction(s, action)),
       })),
@@ -275,7 +281,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         <Stage space={space} active={desk.active} phone={false} shown />
       </div>
       {panel && space && (
-        <aside className="relative shrink-0 border-l border-border bg-card/50" style={{ width: panelWidth }} aria-label={PANELS.find((p) => p.id === panel)?.name}>
+        <aside ref={side} tabIndex={-1} onKeyDown={stepRows} className="relative shrink-0 border-l border-border bg-card/50 outline-none" style={{ width: panelWidth }} aria-label={PANELS.find((p) => p.id === panel)?.name}>
           <Edge at="left" label="Resize the panel" width={panelWidth} onResize={(width) => useLayout.setState({ panelWidth: width })} />
           {panelBody(panel)}
         </aside>

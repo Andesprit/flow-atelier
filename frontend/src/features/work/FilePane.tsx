@@ -11,7 +11,7 @@ import { followAt, goToLine, makeEditor } from "./editor";
 import { Markdown } from "./Markdown";
 import { follow } from "./Places";
 import { Shown, shownAs } from "./Shown";
-import { IconButton, isTouch } from "./ui";
+import { IconButton, isFree, isTouch } from "./ui";
 import { keyOf, setUnsaved, useUnsaved, type Saved } from "./unsaved";
 
 const MARKDOWN = /\.(md|mdx|markdown)$/i;
@@ -26,8 +26,8 @@ export function readText(text: string): { text: string; crlf: boolean } {
   return crlf ? { text: plain, crlf } : { text, crlf };
 }
 
-export default function FilePane({ space, path, line, stamp, visible }: {
-  space: string; path: string; line?: number; stamp?: number; visible: boolean;
+export default function FilePane({ space, path, line, stamp, focused, visible }: {
+  space: string; path: string; line?: number; stamp?: number; focused?: boolean; visible: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -110,6 +110,7 @@ export default function FilePane({ space, path, line, stamp, visible }: {
       view.current.focus();
     }
   }, [readable, line, stamp]);
+  useEffect(() => { if (readable && focused && isFree()) view.current?.focus(); }, [readable, focused]);
 
   const ask = () => {
     const state = view.current?.state;

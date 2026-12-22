@@ -45,7 +45,7 @@ export function missing(info: WorkflowInfo | undefined, draft: Draft): string[] 
   ).map((input) => input.name);
 }
 
-/** The inputs beside the message. Those with a default show only when asked for. */
+/** The inputs beside the message, with `all` also those that have a default. */
 export function Fields({ info, draft, chat, all, onSubmit }: {
   info: WorkflowInfo; draft: Draft; chat: string; all: boolean; onSubmit: () => void;
 }) {

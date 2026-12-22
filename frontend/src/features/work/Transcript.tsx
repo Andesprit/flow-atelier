@@ -24,8 +24,11 @@ import { Tries } from "./Tries";
 import type { FlowItem, Item, Named, TurnEndItem, UserItem } from "./types";
 import { Counts, fileName, IconButton, took } from "./ui";
 
-const restoreFiles = async (session: string, message: string) => {
-  if (!window.confirm("Put this folder's files back as they were before this message? Changes made after it are undone, yours too.")) return;
+const quoted = (titles: string[]) => titles.map((title) => `“${title}”`).join(" and ");
+
+const restoreFiles = async (session: string, message: string, beside: string[] = []) => {
+  const others = beside.length ? ` What ${quoted(beside)} changed here since then is undone as well.` : "";
+  if (!window.confirm(`Put this folder's files back as they were before this message? Changes made after it are undone, yours too.${others}`)) return;
   await act(api.rewind(session, message));
   filesChanged();
 };
@@ -171,7 +174,7 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy }: {
 }) {
   const [all, setAll] = useState(false);
   const reading = useAloud((s) => s.reading === item.id);
-  const { files, before, after } = item;
+  const { files, before, after, beside } = item;
   const ended = { cancelled: "Stopped after", refusal: "The agent declined after", max_tokens: "Ran out of room after", max_turn_requests: "Reached its step limit after" }[item.reason] ?? "Worked for";
   const message = item.id.replace(/-end$/, "");
   const shown = all ? files : files.slice(0, 6);
@@ -203,8 +206,9 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy }: {
             <span className="flex-1 font-medium">{plural(files.length, "file")} changed</span>
             <button type="button" className="rounded-sm px-2 py-1 text-primary hover:bg-muted" onClick={() => review()}>Review</button>
             <button type="button" disabled={busy} className="rounded-sm px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-              onClick={() => void restoreFiles(session, message)}>Undo</button>
+              onClick={() => void restoreFiles(session, message, beside)}>Undo</button>
           </div>
+          {!!beside?.length && <p className="px-3 pt-2 text-label text-muted-foreground">{quoted(beside)} worked in this folder at the same time. Some of these changes may not be from this flow.</p>}
           <ul className="p-1">
             {shown.map((file) => (
               <li key={file.path}>

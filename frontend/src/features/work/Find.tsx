@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 import { api } from "./api";
 import { Hold, scrollerOf } from "./follow";
 import type { Hit } from "./types";
-import { ago, IconButton, isTouch } from "./ui";
+import { ago, IconButton, isTouch, toFront } from "./ui";
 
 interface Goal { item: string; words: string }
 
@@ -115,7 +115,10 @@ function Bar({ flow }: { flow: string }) {
   }, [flow, wanted]);
   useEffect(() => () => mark(null), []);
 
-  const close = () => useFind.setState({ flow: null });
+  const close = () => {
+    useFind.setState({ flow: null });
+    if (!isTouch()) toFront();
+  };
   const show = (index: number) => {
     const hit = hits?.[index];
     if (!hit) return;

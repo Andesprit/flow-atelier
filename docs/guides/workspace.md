@@ -82,6 +82,8 @@ Click it to read all of it.
 Each turn that changed files ends with a list of them: **Review** shows the
 diff, **Undo** puts the files back as they were before that turn, later changes
 included, after asking you. The line that says so has an **Undo** of its own.
+When other flows worked in the same folder at the same time, the list names
+them, since their changes are in it too. A worktree for each flow avoids this.
 This needs a git repository, and files that git ignores are never touched.
 
 The pencil under a message takes it back, with everything after it, to write it
@@ -222,8 +224,8 @@ the web.
 
 A workflow answers in a flow, as an agent does. Choose it where you choose the
 agent, or type `/` and its name. Your message fills in its main input, and the
-other inputs are fields above it. Before the first run, the page lists what the
-workflow may do. A workflow that changes after you read that does not run until
+other inputs are fields above it. **Options** shows and hides those with a usual
+value. Before the first run, the page lists what the workflow may do. A workflow that changes after you read that does not run until
 you read it again.
 
 The flow shows each step as it happens: what a command prints, what an agent

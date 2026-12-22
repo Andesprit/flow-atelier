@@ -158,6 +158,7 @@ export const TabPanes = memo(function TabPanes({ tab, space, visible, single }: 
             key={pane.id}
             hidden={!shown}
             data-pane={pane.id}
+            data-front={focused || undefined}
             onPointerDownCapture={() => { if (pane.id !== tab.focus) edit(space, (desk) => focusPane(desk, tab.id, pane.id)); }}
             onFocusCapture={() => { if (pane.id !== tab.focus) edit(space, (desk) => focusPane(desk, tab.id, pane.id)); }}
             className={cn("absolute flex flex-col overflow-hidden", !shown && "hidden",
@@ -231,13 +232,13 @@ const Content = memo(function Content({ pane, space, focused, visible }: {
     case "terminal":
       return <TerminalPane key={view.ref} id={view.ref} space={space} pane={pane.id} focused={focused} />;
     case "file":
-      return <FilePane key={view.ref} space={space} path={view.ref} line={view.line} stamp={view.stamp} visible={visible} />;
+      return <FilePane key={view.ref} space={space} path={view.ref} line={view.line} stamp={view.stamp} focused={focused} visible={visible} />;
     case "changes":
       return <ChangesPane space={space} repo={view.turn ? view.turn.repo ?? "" : view.ref} scope={view.scope} path={view.path} stamp={view.stamp} turn={view.turn} visible={visible} />;
     case "run":
       return <RunPane key={view.ref} flowId={view.ref} space={space} focused={focused} visible={visible} />;
     case "workflow":
-      return <WorkflowPane space={space} pane={pane.id} />;
+      return <WorkflowPane space={space} pane={pane.id} focused={focused} />;
     case "browser":
       return <BrowserPane space={space} pane={pane.id} url={view.ref} focused={focused} />;
     default:

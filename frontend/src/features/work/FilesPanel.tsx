@@ -128,7 +128,7 @@ const TreeRow = memo(function TreeRow({ row, open, active, status, editing, onOp
   return (
     <div role="treeitem" aria-selected={active} aria-expanded={row.folder ? open : undefined} onContextMenu={openMenu}
       className="group/row flex items-center rounded-sm hover:bg-muted aria-selected:bg-muted">
-      <button type="button" onClick={onOpen} style={indent} title={row.path}
+      <button type="button" data-row="" onClick={onOpen} style={indent} title={row.path}
         className="flex min-h-6.5 min-w-0 flex-1 items-center gap-1 text-left text-body pointer-coarse:min-h-10">
         {row.folder && <ChevronRight className={cn("size-3 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />}
         <span className={cn("truncate", row.folder && "text-muted-foreground",

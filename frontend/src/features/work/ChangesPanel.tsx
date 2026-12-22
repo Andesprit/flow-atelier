@@ -96,7 +96,7 @@ export function ChangesPanel({ space }: { space: string }) {
                   return next;
                 })} />
             )}
-            <button type="button" title={file.path} onClick={() => show(file.path)}
+            <button type="button" data-row="" title={file.path} onClick={() => show(file.path)}
               className="flex min-h-7 min-w-0 flex-1 items-center gap-2 py-1 text-left text-body pointer-coarse:min-h-10">
               <span className={cn("shrink-0", file.status === "D" && "text-muted-foreground line-through")}>{fileName(file.path)}</span>
               <span className="min-w-0 flex-1 truncate text-label text-muted-foreground">{folderOf(file.path)}</span>

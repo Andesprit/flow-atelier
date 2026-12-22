@@ -389,6 +389,8 @@ describe("a chat", () => {
     type(box, "Hello");
     expect(run().disabled).toBe(true);
     fireEvent.change(to, { target: { value: "Ann" } });
+    expect(screen.getByLabelText<HTMLTextAreaElement>("tone").placeholder).toBe("plain");
+    fireEvent.click(screen.getByRole("button", { name: "Options" }));
     expect(screen.queryByLabelText("tone")).toBeNull();
     fireEvent.click(run());
     await waitFor(() => expect(called("sendMessage")).toEqual([
@@ -791,5 +793,8 @@ describe("the workflows", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^note/ }));
     await waitFor(() => expect(called("newChat")[0]).toMatchObject(["newChat", { space: "/demo", harness: "workflow:note" }]));
     screen.getByText("tasks: not a list");
+    fireEvent.click(screen.getByRole("button", { name: /Open the file/ }));
+    const { desks } = useLayout.getState();
+    expect(JSON.stringify(desks["/demo"])).toMatch(/\.atelier\/conduits\/[a-z]+\/conduit\.yaml/);
   });
 });

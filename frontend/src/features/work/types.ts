@@ -268,6 +268,8 @@ export interface TurnEndItem extends Base {
   seconds: number;
   before: string | null;
   after: string | null;
+  /** Other flows that worked in the same folder at the same time. */
+  beside?: string[];
 }
 /** A workflow's run that answered in a chat. The run keeps its own steps. */
 export interface RunItem extends Base {

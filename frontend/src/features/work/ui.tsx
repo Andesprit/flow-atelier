@@ -21,6 +21,27 @@ export function isWriting(): boolean {
 /** True on a phone or tablet, where a finger does the work and the keyboard covers half of the screen. */
 export const isTouch = () => window.matchMedia("(pointer: coarse)").matches;
 
+/** Whether nothing has the focus, so that what just opened may take it. */
+export const isFree = () => !isTouch() && document.activeElement === document.body;
+
+/** Give the focus to the message box, the editor or the terminal in front. */
+export const toFront = () =>
+  document.querySelector<HTMLElement>("[data-front] :is([data-composer] textarea, .cm-content, .xterm textarea)")?.focus({ preventScroll: true });
+
+/** The arrow keys go through the rows of a list, and open and close its folders. */
+export function stepRows(event: KeyboardEvent<HTMLElement>) {
+  const { key, currentTarget, target } = event;
+  const all = [...currentTarget.querySelectorAll<HTMLElement>("[data-row]")];
+  const at = all.indexOf(target as HTMLElement);
+  if (at < 0 && target !== currentTarget) return;
+  const open = all[at]?.closest("[aria-expanded]")?.getAttribute("aria-expanded");
+  if (key === "ArrowDown") all[at + 1]?.focus();
+  else if (key === "ArrowUp") all[at < 0 ? all.length - 1 : at - 1]?.focus();
+  else if ((key === "ArrowRight" && open === "false") || (key === "ArrowLeft" && open === "true")) all[at].click();
+  else return;
+  event.preventDefault();
+}
+
 /** Put text in the clipboard. Over plain http, as on a phone in the same Wi-Fi, a browser has only the old way. */
 export async function copyText(text: string): Promise<boolean> {
   if (navigator.clipboard) return navigator.clipboard.writeText(text).then(() => true, () => false);

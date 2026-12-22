@@ -118,9 +118,17 @@ export interface UserItem extends Base {
   to?: string;
   /** What a workflow was given beside the text. */
   inputs?: Record<string, string>;
+  /** Other flows that the text names. */
+  about?: Named[];
   /** Set when no person wrote this: it says how these subflows ended. */
   flows?: Report[];
 }
+/** A flow that a message names. */
+export interface Named { id: string; title: string }
+
+/** An open issue or pull request on GitHub. */
+export interface Issue { number: number; title: string; kind: "issue" | "pr" }
+
 /** Who reported: a subflow, or with an address something else, such as a pull request. */
 export interface Report {
   id: string;
@@ -284,6 +292,7 @@ export interface QueuedMessage {
   images?: { mime: string; data: string }[];
   attached?: Attached[];
   inputs?: Record<string, string>;
+  about?: Named[];
   flows?: Report[];
 }
 

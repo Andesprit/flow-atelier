@@ -31,6 +31,7 @@ SEVERAL = 6
 WAIT_SECONDS = 50
 ANSWER_TEXT = 12_000
 READ_TEXT = 24_000
+NAMED_TEXT = 4_000
 
 BRIEF = """\
 You were started by another agent to do the task above, as its subflow. It sees none of your \
@@ -94,7 +95,8 @@ TOOLS = [
                "description": "Which subflows. Leave it out for all that work."},
         any={"type": "boolean", "description": "Return as soon as one of them ends."},
     ),
-    _tool("read_flow", "Read a subflow's conversation so far, the latest part of it.",
+    _tool("read_flow", "Read the conversation so far of a subflow, or of a flow that the person "
+          "named, the latest part of it.",
           needs=("flow",), reads=True, flow=_ID),
     _tool(
         "send_to_flow",
@@ -219,7 +221,9 @@ class Subflows:
                 "on without it.")
 
     async def _read_flow(self, caller: AgentSession, flow: str) -> str:
-        child = self._one(caller, flow)
+        named = [self.hub.agents[id] for id in self._named_in(caller) if id in self.hub.agents]
+        child = next((s for s in named if flow and s.id.startswith(flow.strip().lower())),
+                     None) or self._one(caller, flow)
         text = child.words() or "Nothing was said yet."
         if len(text) > READ_TEXT:
             text = "[earlier messages left out]\n" + text[-READ_TEXT:]
@@ -227,6 +231,11 @@ class Subflows:
             caller.untell(child.id)
         where = "" if child.space == caller.space else f" Its folder is {child.space}."
         return f"{self._status(child)}{where}\n\n{text}"
+
+    @staticmethod
+    def _named_in(caller: AgentSession) -> set[str]:
+        """Return the flows that the person named in a flow."""
+        return {flow["id"] for item in caller.items for flow in item.get("about", [])}
 
     async def _send_to_flow(self, caller: AgentSession, flow: str, message: str,
                             now: bool = False) -> str:
@@ -376,7 +385,8 @@ class Subflows:
         parent.title = parent.title or _title(message["text"])
         parent.updated_at = time.time()
         asked = parent._add("user", to=parent.harness, inputs={}, **{
-            name: message.get(name, []) for name in ("text", "files", "images", "attached")})
+            name: message.get(name, []) for name in ("text", "files", "images", "attached",
+                                                     "about")})
         children = []
         for (harness, picked), space in zip(agents, folders, strict=True):
             child = await self.hub.new_chat(space, harness, parent.level, picked, parent=parent.id)
@@ -397,6 +407,21 @@ class Subflows:
         return harness
 
     # --- What agents are told ---------------------------------------------------------------
+
+    def told_of(self, caller: AgentSession, id: str) -> str:
+        """Tell an agent of another flow, which the person named in a message."""
+        flow = self.hub.agents.get(id)
+        if flow is None:
+            return "(The user named a flow that was deleted since.)"
+        about = f"The user names the flow “{flow.title or 'New flow'}”, a conversation with " \
+                f"{flow.workflow or flow.harness} in {flow.space}. "
+        if not caller.equipped:
+            return f"{about}This is what was said there.\n\n<flow>\n" \
+                   f"{flow.words()[-READ_TEXT:]}\n</flow>"
+        said = next((i["text"] for i in reversed(flow.items)
+                     if i["kind"] == "assistant" and not i.get("within")), "")
+        return f"{about}Read it with read_flow, with the id {flow.id[:8]}." + (
+            f" Its last answer:\n\n<answer>\n{said[:NAMED_TEXT]}\n</answer>" if said else "")
 
     def _status(self, child: AgentSession) -> str:
         going = {"working": "works", "blocked": "waits for the person"}.get(child.state)

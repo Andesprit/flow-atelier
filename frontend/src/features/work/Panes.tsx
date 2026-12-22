@@ -12,7 +12,7 @@ import { ChangesPane } from "./ChangesPane";
 import { ChatPane } from "./ChatPane";
 import { placeOf, useData } from "./data";
 import {
-  closePane, focusPane, panes, setRatio, split, toggleZoom, useLayout,
+  closePane, focusPane, setRatio, split, toggleZoom, useLayout,
   type Node, type Pane, type Split, type Tab, type View,
 } from "./layout";
 import { showPast } from "./Past";
@@ -278,10 +278,4 @@ export function splitHere(space: string, dir: Split["dir"]) {
     return tab ? split(desk, tab.focus, dir, { kind: "start" }) : desk;
   });
 }
-
-export const focusedPane = (space: string): Pane | undefined => {
-  const desk = useLayout.getState().desks[space];
-  const tab = desk?.tabs.find((t) => t.id === desk.active);
-  return tab && panes(tab.root).find((p) => p.id === tab.focus);
-};
 

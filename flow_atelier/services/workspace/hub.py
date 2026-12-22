@@ -338,6 +338,7 @@ class Workspace:
         session = AgentSession(saved, executor, self._emit, self._changed, self.workflows)
         session.tools = lambda: self.address and f"{self.address}/mcp"
         session.rested = self.subflows.rested
+        session.others = self.subflows.told_of
         return session
 
     def by_key(self, key: str) -> AgentSession | None:

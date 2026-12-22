@@ -174,6 +174,7 @@ describe("finding things", () => {
 
   it("knows when the word at the caret asks for a file or a command", () => {
     expect(mentionAt("look at @src/ap", 15)).toEqual({ kind: "file", query: "src/ap", from: 8 });
+    expect(mentionAt("fix #12", 7)).toEqual({ kind: "issue", query: "12", from: 4 });
     expect(mentionAt("/rev", 4)).toEqual({ kind: "command", query: "rev", from: 0 });
     expect(mentionAt("mail me@home", 12)).toBeNull();
     expect(mentionAt("a /rev", 6)).toBeNull();

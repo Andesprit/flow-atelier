@@ -183,3 +183,28 @@ def test_a_flow_without_a_pull_request_has_nothing_to_look_after(serve, project,
     response = client.patch(f"/work/chats/{chat}", json={"minds": True})
     assert response.status_code == 422
     assert "no open pull request" in response.text
+
+
+def test_open_issues_and_pull_requests_can_be_named(serve, project, monkeypatch):
+    client = serve()
+    lists = {"issue": [{"number": 3, "title": "Count is wrong", "updatedAt": "2026-01-01"}],
+             "pr": [{"number": 4, "title": "Fix the count", "updatedAt": "2026-01-02"}]}
+    real = git_service.run
+
+    async def run(cwd, *args, program="git", **options):
+        if program != "gh":
+            return await real(cwd, *args, program=program, **options)
+        if lists[args[0]] is None:
+            raise git_service.WorkspaceError(f"{args[0]}s are turned off")
+        return json.dumps(lists[args[0]])
+
+    monkeypatch.setattr(git_service, "run", run)
+
+    def ask():
+        return client.get("/work/issues", params={"space": str(project)})
+
+    assert [(i["kind"], i["number"]) for i in ask().json()] == [("pr", 4), ("issue", 3)]
+    lists["issue"] = None
+    assert [i["number"] for i in ask().json()] == [4]
+    lists["pr"] = None
+    assert ask().status_code == 422

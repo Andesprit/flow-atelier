@@ -1,4 +1,5 @@
 """Flows that start other flows, and agents that ask questions."""
+import json
 import time
 
 from flow_atelier.services.workspace import subflows
@@ -308,3 +309,36 @@ def test_a_flow_is_pinned_and_comes_back_from_the_archive_when_written_to(serve,
     assert client.app.state.workspace.agents[chat].dump()["pinned"]
     assert client.post(f"/work/chats/{chat}/messages", json={"text": "again"}).status_code == 204
     assert not wait(client, chat)["detail"]["archived"]
+
+
+def test_a_message_can_name_another_flow(serve, project, tmp_path):
+    record = tmp_path / "prompts"
+    record.mkdir()
+    client = serve(turns=[{"chunks": ["the answer"]}], record_path=str(record))
+    other = new_chat(client, project, "Look at the login")
+    wait(client, other)
+    space = {"space": str(project), "harness": "fake"}
+    text = "Go on from @“Look at the login”"
+    refused = client.post("/work/chats", json={**space, "message": {"text": text, "about": ["x"]}})
+    assert refused.status_code == 404
+    id = client.post("/work/chats", json={
+        **space, "message": {"text": text, "about": [other]}}).json()["id"]
+    view = wait(client, id)
+    user = view["items"][0]
+    assert user["about"] == [{"id": other, "title": "Look at the login"}]
+    prompt = [json.loads(line) for path in record.glob("*.jsonl")
+              for line in path.read_text().splitlines()][-1]
+    # This agent takes no tools, so it gets what was said there.
+    assert "User: Look at the login" in prompt[1]["text"]
+    assert "Assistant: the answer" in prompt[1]["text"]
+
+    # One with the tools gets the last answer, and may read the rest of that flow alone.
+    here = session(client, id)
+    here.equipped = True
+    told = here.others(here, other)
+    assert f"id {other[:8]}" in told and "<answer>\nthe answer\n</answer>" in told
+    assert "User: Look at the login" in use(client, id, "read_flow", flow=other[:8])
+    use(client, other, "read_flow", fails=True, flow=id)
+    use(client, id, "send_to_flow", fails=True, flow=other, message="Hi")
+    client.delete(f"/work/chats/{other}")
+    assert "deleted" in here.others(here, other)

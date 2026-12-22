@@ -244,3 +244,10 @@ export const useLayout = create<LayoutState>()(
     { name: "atelier.work.layout", version: 1 },
   ),
 );
+
+/** The pane that the person works in. */
+export const focusedPane = (space: string): Pane | undefined => {
+  const desk = useLayout.getState().desks[space];
+  const tab = desk?.tabs.find((t) => t.id === desk.active);
+  return tab && panes(tab.root).find((p) => p.id === tab.focus);
+};

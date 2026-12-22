@@ -118,6 +118,22 @@ class Requests:
         found: dict[str, Any] = json.loads(text)
         return found
 
+    async def listed(self, root: Path) -> list[dict[str, Any]]:
+        """Return the open issues and pull requests, for a person to name one in a message."""
+        async def ask(kind: str) -> list[dict[str, Any]]:
+            fields = "number,title,updatedAt"
+            text = await git.run(root, kind, "list", "--limit", "50", "--json", fields,
+                                 program="gh")
+            return [{"number": one["number"], "title": one["title"], "kind": kind,
+                     "at": one["updatedAt"]} for one in json.loads(text)]
+
+        both = await asyncio.gather(ask("issue"), ask("pr"), return_exceptions=True)
+        # A repository can have its issues turned off.
+        found = [one for some in both if not isinstance(some, BaseException) for one in some]
+        if not found and isinstance(both[1], WorkspaceError):
+            raise both[1]
+        return sorted(found, key=lambda one: one["at"], reverse=True)
+
     async def view(self, root: Path) -> dict[str, Any] | None:
         """Describe the pull request of a folder's branch, or return ``None``."""
         found = await self._found(root)

@@ -17,13 +17,13 @@ import { filesChanged, loadSpaces, placeOf, useData, usePoll } from "./data";
 import { AddFolder } from "./dialogs";
 import { FilesPanel, SearchPanel } from "./FilesPanel";
 import {
-  EMPTY, focusPane, moveTab, openTab, panes, stepPane, toggleZoom, useLayout, type SidePanel, type Tab,
+  EMPTY, focusedPane, focusPane, moveTab, openTab, panes, stepPane, toggleZoom, useLayout, type SidePanel, type Tab,
 } from "./layout";
 import { keep } from "./last";
 import { LaterDialogs, showPlans } from "./Later";
 import { Palette, type Command } from "./Palette";
 import { PastDialog, showPast } from "./Past";
-import { focusedPane, shut, splitHere, Start, TabPanes, useViewName } from "./Panes";
+import { shut, splitHere, Start, TabPanes, useViewName } from "./Panes";
 import { OpenHeader, useFlowLink, usePhoneRoute, useVisibleHeight } from "./Phone";
 import { DeleteDialog } from "./SessionMenu";
 import { Sidebar } from "./Sidebar";

@@ -1,5 +1,5 @@
 import { BASE_URL, fetchJson } from "@/services/client";
-import type { Attached, ChangedFile, Changes, CommitInfo, Every, FolderAction, FormValue, Harness, Item, Level, Scope, Session, Space, WorkflowInfo } from "./types";
+import type { Attached, ChangedFile, Changes, CommitInfo, Every, FolderAction, FormValue, Harness, Issue, Item, Level, QueuedMessage, Scope, Session, Space, WorkflowInfo } from "./types";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 
@@ -22,6 +22,8 @@ export interface Message {
   files?: string[];
   images?: { mime: string; data: string }[];
   attached?: Attached[];
+  /** Other flows that the text names, by id. */
+  about?: string[];
   /** For a workflow: its other inputs, and what the person reviewed. */
   inputs?: Record<string, string>;
   digest?: string;
@@ -119,6 +121,7 @@ export const api = {
     send<{ snapshot: string; paths: string[] }>("POST", "/work/discard", { space, repo, paths }),
   restore: (space: string, repo: string, snapshot: string, paths: string[]) =>
     send<void>("POST", "/work/restore", { space, repo, snapshot, paths }),
+  issues: (space: string) => get<Issue[]>("/work/issues", { space }),
   pullRequest: (space: string, repo: string) =>
     get<{ pullRequest: PullRequest | null }>("/work/pull-request", { space, repo }),
   mergePullRequest: (space: string, repo: string, method: "squash" | "merge" | "rebase", head: string, wait: boolean) =>
@@ -146,7 +149,7 @@ export const api = {
   sendNow: (id: string, message: string) =>
     send<void>("POST", `/work/chats/${id}/queue/${message}/now`),
   unqueue: (id: string, message: string) =>
-    send<Message>("DELETE", `/work/chats/${id}/queue/${message}`),
+    send<QueuedMessage>("DELETE", `/work/chats/${id}/queue/${message}`),
   answer: (id: string, ask: string, option: string) =>
     send<void>("POST", `/work/chats/${id}/asks/${ask}`, { option }),
   /** Answer an agent's questions. No answers skip them. */

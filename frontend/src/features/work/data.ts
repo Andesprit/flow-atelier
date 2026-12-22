@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { api, reason } from "./api";
 import { last } from "./last";
-import type { Space, WorkflowInfo } from "./types";
+import type { Issue, Space, WorkflowInfo } from "./types";
 
 interface Data {
   /** The ones from last time until the server answers. */
@@ -63,6 +63,25 @@ export function useWorkflows(space: string): WorkflowInfo[] | undefined {
   const stamp = useData((s) => s.stamp);
   useEffect(() => { loadWorkflows(space).catch(() => {}); }, [space, stamp]);
   return useData((s) => s.workflows[space]);
+}
+
+const issues = new Map<string, { at: number; list: Promise<Issue[]> }>();
+
+/** The open issues and pull requests of a folder, while someone wants to name one. */
+export function useIssues(space: string, wanted: boolean): Issue[] {
+  const [found, setFound] = useState<Issue[]>([]);
+  useEffect(() => {
+    if (!wanted) return;
+    let known = issues.get(space);
+    if (!known || Date.now() - known.at > 60_000) {
+      known = { at: Date.now(), list: api.issues(space).catch(() => []) };
+      issues.set(space, known);
+    }
+    let here = true;
+    void known.list.then((list) => { if (here) setFound(list); });
+    return () => { here = false; };
+  }, [space, wanted]);
+  return found;
 }
 
 /** Call `work` now and then every `ms` while the page is on screen. */

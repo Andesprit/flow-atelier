@@ -5,7 +5,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import { act, addTo, copyChat, newChat, open, openNamed, setDraft, workflowOf, type Draft } from "./actions";
+import { act, addTo, copyChat, nameFlow, newChat, open, openNamed, setDraft, showSession, workflowOf, type Draft } from "./actions";
 import { api } from "./api";
 import { Answered } from "./Asks";
 import { filesChanged } from "./data";
@@ -16,7 +16,7 @@ import { blocks, Fold, Plan, plural, Steps } from "./Steps";
 import { more, useWork, whole } from "./store";
 import { FlowCard, Reported } from "./Subflows";
 import { Tries } from "./Tries";
-import type { FlowItem, Item, TurnEndItem, UserItem } from "./types";
+import type { FlowItem, Item, Named, TurnEndItem, UserItem } from "./types";
 import { Counts, fileName, IconButton, took } from "./ui";
 
 const restoreFiles = async (session: string, message: string) => {
@@ -25,7 +25,7 @@ const restoreFiles = async (session: string, message: string) => {
   filesChanged();
 };
 
-const again = ({ text, images, attached, inputs }: UserItem): Draft => ({ text, images, attached, inputs });
+const again = ({ text, images, attached, inputs, about }: UserItem): Draft => ({ text, images, attached, inputs, about });
 
 /** Write a message again: here, where it takes back all that came after it, or in a copy. */
 function GoBack({ item, session, space, previous, opened, onClose }: {
@@ -80,6 +80,17 @@ function GoBack({ item, session, space, previous, opened, onClose }: {
   );
 }
 
+/** A message's text, where the flows it names can be opened. */
+function Said({ text, about = [] }: { text: string; about?: Named[] }) {
+  if (!about.length) return text;
+  const parts = text.split(/(@“[^”]+”)/);
+  return parts.map((part, index) => {
+    const flow = about.find(({ title }) => part === nameFlow(title));
+    const session = flow && useWork.getState().sessions.find((s) => s.id === flow.id);
+    return session ? <button key={index} type="button" onClick={() => showSession(session)} className="text-left text-primary hover:underline">{part}</button> : part;
+  });
+}
+
 const User = memo(function User({ item, session, space, previous, busy, named }: {
   item: UserItem; session: string; space: string; previous?: string; busy: boolean;
   /** Someone else answers from here on, so say who. */
@@ -108,7 +119,7 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
           </p>
         )}
         {(item.text || !(inputs.length || item.attached?.length || item.images.length)) && (
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{item.text || "Run it"}</p>
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed"><Said text={item.text || "Run it"} about={item.about} /></p>
         )}
         {inputs.map(([name, value]) => (
           <p key={name} className="whitespace-pre-wrap break-words text-body leading-relaxed"><span className="text-muted-foreground">{name}</span> {value}</p>

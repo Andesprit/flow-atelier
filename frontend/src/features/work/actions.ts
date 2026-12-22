@@ -6,7 +6,7 @@ import { api, reason, type Message } from "./api";
 import { filesChanged, loadSpaces, placeOf, useData } from "./data";
 import { closeView, EMPTY, panes, sameView, setView, split, useLayout, type Split, type View } from "./layout";
 import { RUN, useWork } from "./store";
-import type { Attached, ChangedFile, FolderAction, Harness, Level, Session } from "./types";
+import type { Attached, ChangedFile, FolderAction, Harness, Level, Named, Session } from "./types";
 
 /** The name of an answerer that is a workflow starts with this. */
 export const WORKFLOW = "workflow:";
@@ -28,6 +28,8 @@ interface Prefs {
   level: Level;
   /** The model and other options last chosen for each agent. */
   picked: Record<string, Record<string, string>>;
+  /** A new flow works in a worktree of its own. */
+  apart: boolean;
   /** Show diffs with the old and new text side by side. */
   sideBySide: boolean;
   /** Show changes where only spaces differ. */
@@ -35,7 +37,7 @@ interface Prefs {
 }
 
 export const usePrefs = create<Prefs>()(
-  persist((): Prefs => ({ harness: null, level: "edits", picked: {}, sideBySide: false, whitespace: true }), {
+  persist((): Prefs => ({ harness: null, level: "edits", picked: {}, apart: false, sideBySide: false, whitespace: true }), {
     name: "atelier.work.prefs", version: 1,
   }),
 );
@@ -44,6 +46,8 @@ export interface Draft {
   text: string;
   images: { mime: string; data: string }[];
   attached?: Attached[];
+  /** Flows chosen by name, as long as the text has them. */
+  about?: Named[];
   /** A workflow's inputs beside the message. */
   inputs?: Record<string, string>;
 }
@@ -84,6 +88,40 @@ export function clearSent(id: string, sent: Draft): Draft | null {
   const rest = left.text || left.images.length || left.attached.length || inputs ? left : null;
   setDraft(id, rest);
   return rest;
+}
+
+/** How a message names a flow. */
+export const nameFlow = (title: string) => `@“${title.replace(/[“”]/g, "'")}”`;
+
+/** Messages put aside to write later. */
+export const useStash = create<{ stashed: { at: number; draft: Draft }[] }>()(
+  persist((): { stashed: { at: number; draft: Draft }[] } => ({ stashed: [] }), {
+    name: "atelier.work.stash", version: 1,
+    partialize: ({ stashed }) => ({ stashed: stashed.map(({ at, draft }) => ({ at, draft: { ...draft, images: [] } })) }),
+  }),
+);
+
+/** Put a message aside, to write another first. */
+export function stash(id: string, draft: Draft) {
+  useStash.setState(({ stashed }) => ({ stashed: [{ at: Date.now(), draft }, ...stashed].slice(0, 50) }));
+  setDraft(id, null);
+}
+
+/** Go on with a message that was put aside, after what is written now. */
+export function unstash(id: string, at: number) {
+  const { stashed } = useStash.getState();
+  const found = stashed.find((one) => one.at === at);
+  if (!found) return;
+  useStash.setState({ stashed: stashed.filter((one) => one !== found) });
+  const was = useDrafts.getState().drafts[id] ?? NOTHING;
+  const { draft } = found;
+  setDraft(id, {
+    ...draft,
+    text: [was.text.trimEnd(), draft.text].filter(Boolean).join("\n\n"),
+    images: [...was.images, ...draft.images],
+    attached: [...(was.attached ?? []), ...(draft.attached ?? [])],
+    about: [...(was.about ?? []), ...(draft.about ?? [])],
+  });
 }
 
 let harnesses: Promise<Harness[]> | undefined;

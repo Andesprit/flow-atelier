@@ -215,6 +215,9 @@ class AgentSession(_ProbeClient):
         self.key = secrets.token_urlsafe(32)
         self.tools: Callable[[], str | None] = lambda: None
         self.rested: Callable[[AgentSession], None] = lambda _: None
+        # Says what an agent must know of another flow that the person names in a message.
+        self.others: Callable[[AgentSession, str], str] = lambda _, id: ""
+        self.equipped = False  # This session's agent has the flow tools.
         self.options: list[dict[str, Any]] = []
         self.commands: list[dict[str, str]] = []
         self.images = False
@@ -476,7 +479,8 @@ class AgentSession(_ProbeClient):
         """Return the tool servers to give the agent: this one's, when it can use them."""
         address = self.tools()
         mcp = getattr(caps, "mcp_capabilities", None)
-        if address is None or not getattr(mcp, "http", False):
+        self.equipped = address is not None and getattr(mcp, "http", False)
+        if not self.equipped:
             return []
         return [HttpMcpServer(type="http", name=FLOW_TOOLS, url=address, headers=[
             HttpHeader(name="Authorization", value=f"Bearer {self.key}")])]
@@ -638,7 +642,8 @@ class AgentSession(_ProbeClient):
         self.updated_at = time.time()
         if not self.title:
             self.title = _title(message["text"], self.workflow)
-        user = self._add("user", id=message["id"], text=message["text"],
+        about = {"about": message["about"]} if message.get("about") else {}
+        user = self._add("user", id=message["id"], text=message["text"], **about,
                          files=message.get("files", []), to=self.harness,
                          attached=message.get("attached", []),
                          inputs=message.get("inputs") or {},
@@ -797,6 +802,8 @@ class AgentSession(_ProbeClient):
         if handoff:
             blocks.append(TextContentBlock(type="text", text=handoff))
         blocks.append(TextContentBlock(type="text", text=message["text"]))
+        for flow in message.get("about", []):
+            blocks.append(TextContentBlock(type="text", text=self.others(self, flow["id"])))
         if message.get("brief"):  # What a subflow's agent must know beside its task.
             blocks.append(TextContentBlock(type="text", text=message["brief"]))
         for name in message.get("files", []):

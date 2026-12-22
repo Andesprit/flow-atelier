@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { useDrafts } from "@/features/work/actions";
+import { useDrafts, useStash } from "@/features/work/actions";
 import { ChangesPanel } from "@/features/work/ChangesPanel";
 import { ChatPane } from "@/features/work/ChatPane";
 import { CommandMenu } from "@/features/work/Commands";
 import { useData } from "@/features/work/data";
-import { panes, useLayout } from "@/features/work/layout";
+import { focusedPane, panes, useLayout } from "@/features/work/layout";
 import { RunPane } from "@/features/work/RunPane";
 import { useWork } from "@/features/work/store";
 import type { ChatDetail, FormField, FormItem, Item, RunDetail, StepItem } from "@/features/work/types";
@@ -34,6 +34,7 @@ vi.mock("@/features/work/api", () => {
     cutChat: { text: "go", images: [], attached: [] },
     copyChat: { id: "n", kind: "agent", space: "/demo", state: "idle", title: "New flow (copy)" },
     attach: { id: "f1", name: "brief.pdf" },
+    issues: [{ number: 12, title: "Count is wrong", kind: "issue" }],
     editors: [{ id: "code", name: "VS Code" }],
     newTerminal: { id: "t", kind: "terminal", space: "/demo", state: "idle", title: "Terminal" },
     renameTerminal: { id: "t", kind: "terminal", space: "/demo", state: "idle", title: "Test" },
@@ -69,6 +70,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
   useWork.setState({ link: "open", listed: true, sessions: [], chats: {}, gone: [] });
   useDrafts.setState({ drafts: {} });
+  useStash.setState({ stashed: [] });
   useLayout.setState({ space: "/demo", desks: {} });
   useData.setState({ spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], files: {}, workflows: {} });
 });
@@ -128,6 +130,61 @@ describe("a chat", () => {
     expect(called("sendMessage")).toEqual([
       ["sendMessage", "c", { text: "Fix @src/app.py", images: [], files: ["src/app.py"] }, false],
     ]);
+  });
+
+  it("names another flow, and an issue", async () => {
+    const other = { ...detail, id: "other-flow", title: "Fix the login page", line: "It works again", updatedAt: 5 };
+    const box = open([]);
+    act(() => useWork.setState((s) => ({ sessions: [...s.sessions, other, { ...other, id: "gone", title: "Old login", archived: true }] })));
+    type(box, "Go on from @login");
+    fireEvent.mouseDown(screen.getByRole("option", { name: /Fix the login page/ }));
+    expect(box.value).toBe("Go on from @“Fix the login page” ");
+    type(box, `${box.value}for #cou`);
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /Count is wrong/ }));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(called("sendMessage")).toEqual([
+      ["sendMessage", "c", { text: "Go on from @“Fix the login page” for #12", images: [], files: [], about: ["other-flow"] }, false],
+    ]));
+  });
+
+  it("opens another new flow while the first one works, in the same pane", async () => {
+    const box = open([]);
+    act(() => useLayout.getState().show("/demo", { kind: "chat", ref: "c" }));
+    type(box, "Fix it");
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(focusedPane("/demo")?.view).toEqual({ kind: "chat", ref: "n" }));
+    expect(called("sendMessage")).toHaveLength(1);
+    expect(useLayout.getState().desks["/demo"].tabs).toHaveLength(1);
+  });
+
+  it("goes to what waits for the person after a message sent the same way", async () => {
+    const box = open([{ id: "u", at: 0, kind: "user", text: "go", files: [], images: [] }]);
+    act(() => useWork.setState((s) => ({ sessions: [...s.sessions, { ...detail, id: "asks", title: "It asks", state: "blocked" }] })));
+    type(box, "Next step");
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(focusedPane("/demo")?.view).toEqual({ kind: "chat", ref: "asks" }));
+  });
+
+  it("puts a message aside and brings it back", () => {
+    const box = open([]);
+    type(box, "A long thought");
+    fireEvent.keyDown(box, { key: "s", ctrlKey: true });
+    expect(box.value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "1 put aside" }));
+    fireEvent.click(screen.getByRole("button", { name: /^A long thought/ }));
+    expect(box.value).toBe("A long thought");
+    expect(useStash.getState().stashed).toEqual([]);
+  });
+
+  it("attaches a very long paste as a file, unless Shift is held", async () => {
+    const box = open([]);
+    const paste = () => fireEvent.paste(box, { clipboardData: { files: [], getData: () => "x".repeat(40_000) } });
+    paste();
+    await screen.findByText("brief.pdf");
+    expect((called("attach")[0][1] as File).name).toBe("pasted text.txt");
+    fireEvent.keyDown(box, { key: "V", ctrlKey: true, shiftKey: true });
+    paste();
+    expect(called("attach")).toHaveLength(1);
   });
 
   it("answers a permission question with a number key, once", async () => {

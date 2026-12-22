@@ -438,6 +438,12 @@ class PullRequest(Repo):
     draft: bool = False
 
 
+@router.get("/issues")
+async def list_issues(space: str, work: Work) -> list[dict[str, Any]]:
+    """List the open issues and pull requests of a folder's repository, the newest first."""
+    return await work.requests.listed(await work.spaces.resolve(space))
+
+
 @router.post("/pull-request")
 async def create_pull_request(body: PullRequest, work: Work) -> dict[str, str]:
     root = await work.spaces.repo(body.space, body.repo)
@@ -493,6 +499,8 @@ class Message(Body):
     # From outside the folder, sent before to ``/work/attachments``.
     attached: list[Attached] = Field(default_factory=list, max_length=20)
     images: list[Image] = Field(default_factory=list, max_length=20)
+    # Other flows that the text names, by id.
+    about: list[str] = Field(default_factory=list, max_length=10)
     inputs: dict[str, str] = Field(default_factory=dict)
     # What the person reviewed. A workflow that changed since then does not run.
     digest: str | None = None
@@ -521,6 +529,8 @@ async def _message(work: Workspace, space: str, harness: str,
     for image in message.images:
         check_image(image.data)
     return {**message.model_dump(exclude={"now"}),
+            "about": [{"id": id, "title": work.chat(id).title or "New flow"}
+                      for id in message.about],
             "attached": [work.attachment(file.id, file.name) for file in message.attached]}
 
 

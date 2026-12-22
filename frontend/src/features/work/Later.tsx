@@ -13,7 +13,7 @@ import { api, type NewPlan } from "./api";
 import { placeOf, useData } from "./data";
 import { useWork } from "./store";
 import type { ChatDetail, Every, Planned } from "./types";
-import { IconButton, Menu } from "./ui";
+import { IconButton, Menu, type MenuItem } from "./ui";
 
 const HOUR = 3600_000;
 const EVERY: Record<Every, string> = { hour: "every hour", day: "every day", weekday: "Monday to Friday", week: "every week" };
@@ -61,8 +61,10 @@ export const askWhen = (asked: Asked) => useDialogs.setState({ asked });
 export const showPlans = () => useDialogs.setState({ listed: true });
 
 /** The clock beside the button that sends. */
-export function LaterMenu({ disabled, body, chat, git, onDone }: {
+export function LaterMenu({ disabled, body, chat, git, onDone, more }: {
   disabled: boolean; body: () => Omit<NewPlan, "at">; chat: string; git: boolean; onDone: () => void;
+  /** What else can be done with the message. */
+  more: MenuItem[];
 }) {
   const at = (time: Date) => async () => {
     if (await planIt({ ...body(), at: time.getTime() / 1000 })) onDone();
@@ -73,6 +75,8 @@ export function LaterMenu({ disabled, body, chat, git, onDone }: {
     { label: "Tomorrow morning", hint: sayWhen(dayAt(1, 9).getTime() / 1000), icon: <Clock3 />, onSelect: () => void at(dayAt(1, 9))() },
     null,
     { label: "Choose a time or repeat it", icon: <CalendarClock />, onSelect: () => askWhen({ body: body(), chat, git, onDone }) },
+    null,
+    ...more,
   ];
   return (
     <Menu label="Send later" heading="Send later" align="end" items={items}>

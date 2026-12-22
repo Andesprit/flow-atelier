@@ -222,6 +222,7 @@ def test_messages_wait_their_turn(serve, project, workflow):
 
     assert kinds(view) == ["user", "run", "turn_end"] * 2
     assert result_of(view) == ["one\ntwo"]
+    assert view["detail"]["line"] == "one"
 
 
 def test_an_approval_blocks_the_chat_until_it_is_answered(serve, project, workflow):

@@ -351,7 +351,8 @@ class AgentSession(_ProbeClient):
             if item["kind"] == "tool" and self.turn is not None:
                 return str(item["title"])[:LINE_TEXT]
             if item["kind"] in ("assistant", "notice", "run") and not item.get("within"):
-                return first_line(item["text"] or item.get("name", ""))
+                results = [one["text"] for one in item.get("results", [])]
+                return first_line(item["text"] or "".join(results[-1:]) or item.get("name", ""))
             if item["kind"] == "flow" and item.get("group"):
                 asked = sum(i.get("group") == item["group"] for i in self.items)
                 return f"Asked {asked} agents"

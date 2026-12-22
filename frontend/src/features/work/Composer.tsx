@@ -17,6 +17,7 @@ import { best, score } from "./fuzzy";
 import { LaterMenu } from "./Later";
 import { focusedPane } from "./layout";
 import { markWriting, useWork } from "./store";
+import { AttachedFile } from "./Shown";
 import { Others, type Other } from "./Tries";
 import type { AgentOption, ChatDetail, Harness, Level, Named, UserItem, WorkflowInfo } from "./types";
 import { ago, fileName, folderOf, IconButton, isMac, isTouch, keys, Menu, useStray, type MenuItem } from "./ui";
@@ -415,8 +416,7 @@ export function Composer({ chat, fresh, focused }: {
             ))}
             {attached.map((file) => (
               <span key={file.id} className="inline-flex h-8 max-w-60 items-center gap-1.5 rounded-sm border border-border pl-2 text-body">
-                <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">{file.name}</span>
+                <AttachedFile file={file} />
                 <IconButton label={`Remove ${file.name}`} onClick={() => setDraft(chat.id, { attached: attached.filter((other) => other !== file) })}><X /></IconButton>
               </span>
             ))}

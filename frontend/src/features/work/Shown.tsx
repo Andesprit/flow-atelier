@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, FileText, Maximize2, RotateCw } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
+import { act } from "./actions";
 import { api, reason } from "./api";
 import type { Attached, ShownItem } from "./types";
 import { IconButton } from "./ui";
@@ -50,6 +51,30 @@ export function Picture({ src, alt, className }: { src: string; alt: string; cla
             <img src={src} alt={alt} onClick={() => setWhole(!whole)}
               className={cn("mx-auto", whole ? "max-w-none cursor-zoom-out" : "max-h-[calc(100dvh-6rem)] max-w-full cursor-zoom-in object-contain")} />
           </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/** A file that came with a message. A click opens what can be read or played of it. */
+export function AttachedFile({ file, className }: { file: Attached; className?: string }) {
+  const [text, setText] = useState<string>();
+  const look = "inline-flex min-w-0 items-center gap-1.5 text-left hover:text-foreground hover:underline pointer-coarse:min-h-11";
+  const name = <><FileText className="size-3.5 shrink-0" /><span className="truncate">{file.name}</span></>;
+  const kind = shownAs(file.name);
+  if (kind && kind !== "page") return <a href={api.kept(file)} target="_blank" rel="noreferrer" className={cn(look, className)}>{name}</a>;
+  const read = async () => {
+    const found = await act(api.keptText(file));
+    if (found) setText(found.text ?? (found.reason === "binary" ? "This is not a text file. The agent has it." : "It is too large to show here. The agent has it."));
+  };
+  return (
+    <>
+      <button type="button" onClick={() => void read()} className={cn(look, className)}>{name}</button>
+      <Dialog open={text !== undefined} onOpenChange={(open) => !open && setText(undefined)}>
+        <DialogContent aria-describedby={undefined} className="flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-1rem)] max-w-3xl flex-col gap-0 p-0 sm:max-w-3xl">
+          <DialogTitle className="truncate px-3 py-2.5 pr-12 font-sans text-body">{file.name}</DialogTitle>
+          <pre className="min-h-0 overflow-auto whitespace-pre-wrap break-words border-t border-border p-3 font-mono text-label">{text}</pre>
         </DialogContent>
       </Dialog>
     </>

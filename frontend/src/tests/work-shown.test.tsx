@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import FilePane from "@/features/work/FilePane";
 import { CopyIcon, Markdown } from "@/features/work/Markdown";
-import { shownAs, Showing } from "@/features/work/Shown";
+import { AttachedFile, shownAs, Showing } from "@/features/work/Shown";
 import { Steps } from "@/features/work/Steps";
 import type { ToolItem } from "@/features/work/types";
 
@@ -43,6 +43,15 @@ it("shows a step's screenshots under its folded group, each once", () => {
   const shot = { id: "a".repeat(32), name: "picture.png" };
   render(<Steps live={false} steps={[step("1", [shot]), step("2"), step("3", [shot])]} />);
   expect(screen.getAllByRole("img").map((img) => new URL((img as HTMLImageElement).src).pathname)).toEqual([`/work/kept/${shot.id}/picture.png`]);
+});
+
+it("opens what came with a message", async () => {
+  const id = "b".repeat(32);
+  answers[`/work/kept/${id}/pasted%20text.txt/text`] = { text: "line one\nline two", digest: "d", size: 17, reason: null };
+  render(<><AttachedFile file={{ id, name: "pasted text.txt" }} /><AttachedFile file={{ id, name: "plan.pdf" }} /></>);
+  expect(new URL(screen.getByRole<HTMLAnchorElement>("link", { name: "plan.pdf" }).href).pathname).toBe(`/work/kept/${id}/plan.pdf`);
+  fireEvent.click(screen.getByRole("button", { name: "pasted text.txt" }));
+  expect((await screen.findByRole("dialog", { name: "pasted text.txt" })).textContent).toContain("line two");
 });
 
 it("shows a picture instead of saying that it is not text", async () => {

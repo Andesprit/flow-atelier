@@ -208,6 +208,8 @@ def test_any_file_can_be_attached(serve, project, heard, tmp_path):
     kept = tmp_path / "user/chats/files" / file["id"] / file["name"]
     assert kept.read_bytes() == b"%PDF" and file["path"] == str(kept)
     assert view["items"][0]["attached"][0]["path"] == str(kept)
+    read = client.get(f"/work/kept/{file['id']}/{kept.name}/text").json()
+    assert (read["text"], read["reason"]) == ("%PDF", None)
     assert not (project / file["name"]).exists()
     client.delete(f"/work/chats/{chat}")
     assert not kept.exists()

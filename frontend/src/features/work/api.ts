@@ -115,6 +115,7 @@ export const api = {
   /** Where a picture, sound, video or PDF is. */
   raw: (space: string, path: string, stamp?: string) => url("/work/raw", { space, path, stamp }),
   kept: ({ id, name }: Attached) => url(`/work/kept/${id}/${encodeURIComponent(name)}`),
+  keptText: ({ id, name }: Attached) => get<FileText>(`/work/kept/${id}/${encodeURIComponent(name)}/text`),
   preview: async (page: { space: string; path: string } | { kept: string; path: string }) =>
     BASE_URL + (await send<{ address: string }>("POST", "/work/preview", page)).address,
   saveFile: (space: string, path: string, text: string, digest: string | null) =>

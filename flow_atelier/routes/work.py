@@ -359,6 +359,13 @@ async def show_kept(id: Annotated[str, PathParam(pattern="^[0-9a-f]{32}$")], nam
     return shown.show(Path(work.attachment(id, name)["path"]), request.headers)
 
 
+@router.get("/kept/{id}/{name}/text")
+async def read_kept(id: Annotated[str, PathParam(pattern="^[0-9a-f]{32}$")], name: str,
+                    work: Work) -> dict[str, Any]:
+    """Return the text of a file that a message came with."""
+    return spaces.read_file(Path(work.attachment(id, name)["path"]))
+
+
 class Preview(Body):
     """A page in a folder, or the only file of what an agent showed."""
 

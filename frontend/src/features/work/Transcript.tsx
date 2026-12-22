@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CopyPlus, CornerDownRight, CornerLeftUp, FileText, History, ListTodo, PencilLine, Square, Volume2 } from "lucide-react";
+import { CopyPlus, CornerDownRight, CornerLeftUp, History, ListTodo, PencilLine, Square, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -17,7 +17,7 @@ import { CopyIcon, Markdown } from "./Markdown";
 import { again, Retry, unheard } from "./Retry";
 import { RunCard, Saved } from "./RunThread";
 import { blocks, Fold, foldWays, Plan, plural, Steps, WayRow, type Block } from "./Steps";
-import { Picture, shownAs, Showing } from "./Shown";
+import { AttachedFile, Picture, shownAs, Showing } from "./Shown";
 import { more, useWork, whole } from "./store";
 import { FlowCard, Reported } from "./Subflows";
 import { Tries } from "./Tries";
@@ -122,7 +122,7 @@ const User = memo(function User({ item, session, space, previous, busy, named }:
         )}
         {!!item.attached?.length && (
           <p className="mb-1 flex flex-wrap gap-x-3 text-body text-muted-foreground">
-            {item.attached.map((file) => shownAs(file.name) === "picture" ? <Picture key={file.id} src={api.kept(file)} alt={file.name} className="max-h-48" /> : <span key={file.id} className="inline-flex min-w-0 items-center gap-1.5"><FileText className="size-3.5 shrink-0" /><span className="truncate">{file.name}</span></span>)}
+            {item.attached.map((file) => shownAs(file.name) === "picture" ? <Picture key={file.id} src={api.kept(file)} alt={file.name} className="max-h-48" /> : <AttachedFile key={file.id} file={file} />)}
           </p>
         )}
         {(item.text || !(inputs.length || item.attached?.length || item.images.length)) && (

@@ -43,7 +43,8 @@ Write a message and press Enter. `@` adds a file or names another flow, `#`
 names an issue or a pull request, and `/` lists the agent's own commands and the
 folder's workflows. An agent that gets the name of a flow can read it. Files up
 to 50 MB each can be pasted, dropped or chosen with the paper clip. This browser
-keeps a message you have not sent, with its pictures. The up arrow brings back
+keeps a message you have not sent, with its pictures. Click a file in a message
+to read it. The up arrow brings back
 the last message you sent. Under the message, choose who answers,
 its model, and what it may do:
 

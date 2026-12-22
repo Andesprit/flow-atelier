@@ -111,6 +111,12 @@ archive. Quiet flows go to the archive by themselves after 14 days. **Settings**
 changes that, and can also delete the worktree of an archived flow when all its
 work is committed. Files that git ignores go with the worktree.
 
+**Move to another folder** in the menu of a flow takes it to a new worktree, or
+to another copy of the same project, with the changes that are not committed.
+The folder it leaves stays as it is. **Open in its own window** puts one flow in
+a small window beside your other programs. **Find anything** (`⌘K`) does all of
+this to the flow in view, and renames it.
+
 **Earlier conversations** in the menu of a folder lists what you did with Claude
 Code, Codex and others in a terminal. Close it there before you go on with it
 here.
@@ -157,7 +163,12 @@ of branches: go to another one, start a new one, or look for new commits on the
 server. **Pull** brings those in when nothing has to be merged. A folder does
 not change its branch while an agent works in it. A comment on a line of a diff
 goes to the agent as your next message. Discarded changes can be brought back
-from the notice that follows.
+from the notice that follows. Tick **Viewed** on a file to fold it. It opens
+again when it changes.
+
+Hold `⌘` or `Ctrl` and click a name in a file or a diff to go to where it is
+defined, or press `F12`. On the definition itself it lists where the name is
+used. It reads lines, not programs, so a common name can offer several places.
 
 What follows needs the GitHub command line tool, `gh`, signed in. The panel can
 put a repository on GitHub and open a pull request. A strip in the flow then
@@ -179,7 +190,8 @@ run for it.
 width of a phone, a tablet or the pane. Click the pointer and then something in
 the page to tell the agent what should change there. The site loads again at
 another address for this, so a sign-in it keeps in the browser is not there.
-Errors of the page can go to the agent too.
+Errors of the page can go to the agent too. **Let agents open pages too** gives
+every agent a browser of its own, to look at what it builds.
 
 Pictures, videos, PDF files and HTML pages in a folder open as what they are. An
 HTML page runs in a sandbox: it cannot reach Atelier, but can load things from
@@ -206,6 +218,20 @@ A run started from a terminal or a schedule is in the sidebar too, and reads the
 same way. It can be stopped or answered only where it was started. When it is
 over, **Run again** and **Ask an agent about it** open a flow that begins with
 it. The sidebar shows the last three runs you have read, and all that are new.
+
+## Your other computers
+
+The list can also show the flows of another computer that runs Atelier, and tell
+you when one needs you:
+
+1. On the other computer, choose the phone button in the sidebar, turn on phone
+   access, and copy the link with the code.
+2. On this one, find **Connect another computer** with `⌘K` or `Ctrl+K`, and
+   paste the link.
+
+A click on one of its flows opens that computer's own page in another tab, where
+you can do [all that a phone can](phone.md). Both have to be on, and on the same
+network or on Tailscale. Remove the computer from the list to unpair the two.
 
 ## Tools for every agent
 

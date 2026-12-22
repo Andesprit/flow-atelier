@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
-  AppWindow, ArrowDown, ArrowUp, BellRing, Bot, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, Keyboard, MessageSquareDashed, MessageSquarePlus, PanelLeft,
+  AppWindow, ArrowDown, ArrowUp, BellRing, Bot, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, Keyboard, MessageSquareDashed, MessageSquarePlus, Monitor, PanelLeft,
   PencilLine, Play, Plus, Power, RotateCw, Rows2, Search, Settings, ShieldCheck, Smartphone, Square, SquareArrowOutUpRight, SquareTerminal, Undo2, Workflow, X,
 } from "lucide-react";
 import { HERE } from "@/config/env";
@@ -14,6 +14,7 @@ import { nextWaiting, useAttention } from "./attention";
 import { ChangesPanel } from "./ChangesPanel";
 import { CommandMenu, OpenIn, useEditors, useFolder } from "./Commands";
 import { filesChanged, loadSpaces, placeOf, useData, usePoll } from "./data";
+import { askConnect, ConnectDialog } from "./Computers";
 import { AddFolder, SettingsDialog, showSettings } from "./dialogs";
 import { FilesPanel, SearchPanel } from "./FilesPanel";
 import { findIn, stepMessage } from "./Find";
@@ -167,6 +168,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       { id: "plans", name: "Planned messages", icon: <CalendarClock />, run: showPlans },
       { id: "folder", name: "Add a folder, or start a project", run: () => setAdding(true) },
       ...(HERE ? [{ id: "phone", name: "Use on your phone", icon: <Smartphone />, run: () => setPairing(true) },
+        { id: "computer", name: "Connect another computer", icon: <Monitor />, run: askConnect },
         { id: "login", name: "Start Atelier when I sign in", icon: <Power />, run: () => setPairing(true) }] : []),
       { id: "settings", name: "Settings", shortcut: "Mod+,", icon: <Settings />, run: showSettings },
       { id: "designer", name: "Open the workflow designer", run: () => navigate("/designer") },
@@ -191,7 +193,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
     <>
       <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} flow={flow} />
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
-      <LaterDialogs /><DeleteDialog /><MoveDialog /><PastDialog /><PlacesDialog /><IssuesDialog /><SnoozeDialog /><SettingsDialog />
+      <LaterDialogs /><DeleteDialog /><MoveDialog /><PastDialog /><PlacesDialog /><IssuesDialog /><ConnectDialog /><SnoozeDialog /><SettingsDialog />
       <ShortcutsDialog commands={commands} />
       {pairing && <Suspense fallback={null}><PhoneDialog onClose={() => setPairing(false)} /></Suspense>}
     </>

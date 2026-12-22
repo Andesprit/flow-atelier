@@ -9,6 +9,7 @@ import {
 import { act } from "./actions";
 import { api, type PhoneAccess } from "./api";
 import { AtLogin } from "./AtLogin";
+import { askConnect } from "./Computers";
 import { usePoll } from "./data";
 import { CopyIcon } from "./Markdown";
 import { ago, IconButton } from "./ui";
@@ -80,6 +81,11 @@ export default function PhoneDialog({ onClose }: { onClose: () => void }) {
                 <span className="min-w-0 break-all">{address.url}</span><CopyIcon text={address.url} label="Copy the address" />
               </p>
               <p className="font-mono text-head tracking-[0.12em]" aria-label="Code">{code ? `${code.code.slice(0, 4)} ${code.code.slice(4)}` : "…"}</p>
+              {code && (
+                <p className="mt-1 flex items-center gap-1 text-body text-muted-foreground">
+                  For another computer, copy the whole link <CopyIcon text={`${address.url}/pair#${code.code}`} label="Copy the link with the code" />
+                </p>
+              )}
               {access.addresses.length > 1 && (
                 <fieldset className="mt-3">
                   <legend className="mb-1 text-label text-muted-foreground">Does it not open? Try another address.</legend>
@@ -126,6 +132,12 @@ export default function PhoneDialog({ onClose }: { onClose: () => void }) {
           </div>
         )}
         <div className="border-t border-border pt-4 empty:hidden"><AtLogin /></div>
+        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4 text-body">
+          <p className="min-w-0 flex-1 basis-64">Do you use Atelier on another computer too?
+            <span className="block text-label text-muted-foreground">Its flows can show here, next to yours.</span>
+          </p>
+          <Button type="button" size="sm" variant="outline" onClick={() => { onClose(); askConnect(); }}>Connect it</Button>
+        </div>
       </DialogContent>
     </Dialog>
   );

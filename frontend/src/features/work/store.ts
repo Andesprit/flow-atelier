@@ -3,7 +3,7 @@ import { BASE_URL, getApiToken } from "@/config/env";
 import { toCamelCase } from "@/services/transforms";
 import { api } from "./api";
 import { last } from "./last";
-import type { ChatDetail, Item, Planned, RunDetail, Session } from "./types";
+import type { ChatDetail, Computer, Item, Planned, RunDetail, Session } from "./types";
 
 export interface Transcript<Detail = ChatDetail | RunDetail> {
   items: Item[];
@@ -28,6 +28,7 @@ interface WorkState {
   gone: string[];
   /** Messages for a later time, the next one first. */
   plans: Planned[];
+  computers: Computer[];
 }
 
 export type WorkMessage =
@@ -40,6 +41,7 @@ export type WorkMessage =
   | { type: "append"; session: string; item: string; text: string }
   | { type: "detail"; session: string; detail: ChatDetail | RunDetail }
   | { type: "later"; plans: Planned[] }
+  | { type: "computers"; computers: Computer[] }
   | { type: "refused"; message: string };
 
 /** Apply one server message. Only what changed gets a new identity, so the rest does not redraw. */
@@ -63,6 +65,8 @@ export function apply(state: WorkState, message: WorkMessage): WorkState {
     }
     case "later":
       return { ...state, plans: message.plans };
+    case "computers":
+      return { ...state, computers: message.computers };
     case "refused":
       return { ...state, link: "refused", refusal: message.message };
     case "items":
@@ -115,6 +119,7 @@ export const useWork = create<WorkState>(() => ({
   chats: {},
   gone: [],
   plans: [],
+  computers: [],
 }));
 
 export function socketUrl(path: string): string {

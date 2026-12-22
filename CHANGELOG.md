@@ -19,6 +19,10 @@
   over Tailscale, and answer agents, read changes and see local sites from
   there. Notifications need `https` and the new `push` extra. See
   [the phone guide](https://flow-atelier.andesprit.com/docs/guides/phone/).
+- See the flows of your other computers in the same list, and open them with a
+  click.
+- Move a flow to another worktree with its changes, or open it in a window of
+  its own.
 - Send a message later, or again and again. A flow can go on by itself when
   your plan allows it again. `atelier service install` starts the page at
   login.
@@ -36,7 +40,8 @@
   the same inputs, or handed to an agent to fix.
 - Commit, push, pull, change the branch, read earlier commits and open a pull
   request from the page. The agent can write the commit message. A comment on
-  a line of a diff goes to the agent.
+  a line of a diff goes to the agent. Mark files as viewed, and go from a name
+  to where it is defined.
 - Save the commands you run often in a folder, open it in your editor, and
   clone a repository into the list.
 - `atelier logs` and the page show what an agent said in a step that is still

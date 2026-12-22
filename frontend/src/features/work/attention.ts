@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { notificationsOn } from "@/hooks/useRunNotifications";
 import { showSession } from "./actions";
 import { useLayout } from "./layout";
+import { computerUrl } from "./api";
 import { useWork } from "./store";
 import type { Session, SessionState } from "./types";
 import { isTouch } from "./ui";
@@ -35,7 +36,9 @@ export function nextWaiting() {
 
 /** Count what waits in the page title, and notify while the page is out of sight. */
 export function useAttention() {
-  const sessions = useWork((s) => s.sessions);
+  const here = useWork((s) => s.sessions);
+  const computers = useWork((s) => s.computers);
+  const sessions = useMemo(() => [...here, ...computers.flatMap((c) => c.flows)], [here, computers]);
   const before = useRef<Map<string, SessionState>>(undefined);
   const waiting = sessions.filter((s) => s.state === "blocked").length;
   const working = sessions.filter((s) => s.state === "working").length;
@@ -59,8 +62,14 @@ export function useAttention() {
       if (!said || !old || old === session.state) continue;
       // It goes on when its subflows end.
       if (session.state === "done" && sessions.some((s) => s.parent === session.id && (s.state === "working" || s.state === "blocked"))) continue;
-      const notice = new Notification(`${session.title} ${said}`, { tag: session.id });
-      notice.onclick = () => { window.focus(); showSession(session); notice.close(); };
+      const computer = computers.find((c) => c.flows.includes(session));
+      const notice = new Notification(`${session.title} ${said}`, { tag: session.id, body: computer && `On ${computer.name}` });
+      notice.onclick = () => {
+        window.focus();
+        if (computer) window.open(computerUrl(computer.id, session.id), `atelier-${computer.id}`);
+        else showSession(session);
+        notice.close();
+      };
     }
-  }, [sessions]);
+  }, [sessions, computers]);
 }

@@ -87,6 +87,10 @@ paired device gets past it, and `127.0.0.1:8000` stays closed to the network.
   network you trust, or use Tailscale, which encrypts it.
 - A paired device can do everything you can do at the computer.
 
+**Connect another computer** pairs this computer with another one in the same way.
+The key of the other computer is saved here, in a file that only your user can
+read. A phone does not see your other computers: it pairs with each by itself.
+
 A local site that you open on the phone gets a port from 8500 to 8519. It has a
 key of its own, and lets only paired devices in. Pointing at something in a
 local site on the computer uses a port from 8520 to 8539, open to this computer

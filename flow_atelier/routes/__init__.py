@@ -17,6 +17,7 @@ def register_routes(app: FastAPI) -> None:
     """
     from flow_atelier.routes import (
         chat,
+        computers,
         conduits,
         flow_tools,
         flows,
@@ -41,6 +42,7 @@ def register_routes(app: FastAPI) -> None:
     app.include_router(flows.router, dependencies=deps)
     app.include_router(mobile.router, dependencies=deps)
     app.include_router(phone.router, dependencies=deps)
+    app.include_router(computers.router, dependencies=deps)
     app.include_router(push.router, dependencies=deps)
     app.include_router(work.router, dependencies=deps)
     app.include_router(work.sockets)

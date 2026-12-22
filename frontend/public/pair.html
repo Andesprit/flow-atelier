@@ -35,17 +35,22 @@ const kinds = [["Edg", "Edge"], ["Firefox|FxiOS", "Firefox"], ["Chrome|CriOS", "
 const browser = (kinds.find(([mark]) => new RegExp(mark).test(agent)) || [])[1];
 const app = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
 const name = kind + (app ? ", app" : browser ? ", " + browser : "");
-async function pair(code) {
+const to = /^\/work(\/flow\/[\w:.%-]+)?$/.exec(new URLSearchParams(location.search).get("to") || "");
+async function pair(given) {
   button.disabled = true; say.textContent = "";
   try {
     const answer = await fetch("/phone/pair", { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, name }) });
-    if (answer.ok) return location.replace("/");
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...given, name }) });
+    if (answer.ok) return location.replace(to ? to[0] : "/");
     say.textContent = (await answer.json()).detail;
   } catch { say.textContent = "Atelier does not answer. Is your computer awake?"; }
   button.disabled = false;
 }
-form.addEventListener("submit", (event) => { event.preventDefault(); pair(box.value); });
+form.addEventListener("submit", (event) => { event.preventDefault(); pair({ code: box.value }); });
 const given = decodeURIComponent(location.hash.slice(1));
-if (given) { history.replaceState(null, "", location.pathname); box.value = given; pair(given); }
+if (given) {
+  history.replaceState(null, "", location.pathname + location.search);
+  if (given.startsWith("pass=")) pair({ pass: given.slice(5) });
+  else { box.value = given; pair({ code: given }); }
+}
 </script></body></html>

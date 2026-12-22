@@ -55,7 +55,8 @@ The `.atelier` directory lives in the working directory where
 ├── workspace.json                          # its folders, saved commands and settings
 ├── later.json                              # its planned messages
 ├── tools.json                              # tool servers for every agent, with their keys
-└── phone.json                              # paired devices, with a hash of each key
+├── phone.json                              # paired devices, with a hash of each key
+└── computers.json                          # your other computers, with their keys
 ```
 
 Set `ATELIER_GLOBAL_ATELIER_DIR` in the process environment to relocate the

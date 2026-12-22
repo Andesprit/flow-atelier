@@ -1237,8 +1237,12 @@ async def work_socket(websocket: WebSocket) -> None:
             elif kind == "seen" and session in work.runs.views:
                 work.runs.mark(session.removeprefix(RUN), seen=True)
 
+    # A phone pairs with each computer by itself, so that each can turn it away.
+    others = (contextlib.nullcontext() if websocket.scope.get(DEVICE)
+              else websocket.app.state.computers.looked_at(page))
     try:
-        await _both(websocket, send, receive)
+        with others:
+            await _both(websocket, send, receive)
     finally:
         work.pages.discard(page)
 

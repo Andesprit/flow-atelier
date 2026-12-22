@@ -1,5 +1,5 @@
 import { BASE_URL, fetchJson } from "@/services/client";
-import type { Attached, ChangedFile, Changes, CommitInfo, Every, FolderAction, FormValue, Harness, Hit, Issue, Item, Level, PlanLimit, QueuedMessage, Scope, Session, Space, WorkflowInfo } from "./types";
+import type { Attached, ChangedFile, Changes, CommitInfo, Computer, Every, FolderAction, FormValue, Harness, Hit, Issue, Item, Level, PlanLimit, QueuedMessage, Scope, Session, Space, WorkflowInfo } from "./types";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 
@@ -16,6 +16,9 @@ const get = <T>(path: string, query?: Query) =>
   fetchJson<T>(url(path, query), undefined, { method: "GET" });
 const send = <T>(method: string, path: string, body?: unknown, query?: Query) =>
   fetchJson<T>(url(path, query), body, { method });
+
+/** Leads this browser to another computer's page, or to one of its flows. */
+export const computerUrl = (id: string, flow?: string) => url(`/computers/${id}/open`, { flow });
 
 export interface Message {
   text: string;
@@ -250,6 +253,9 @@ export const api = {
   phoneCode: () => send<{ code: string; until: number }>("POST", "/phone/code"),
   atLogin: () => get<AtLoginState>("/phone/at-login"),
   setAtLogin: (on: boolean) => send<AtLoginState>("PUT", "/phone/at-login", { on }),
+  addComputer: (address: string, code: string) => send<Computer>("POST", "/computers", { address, code }),
+  renameComputer: (id: string, name: string) => send<void>("PUT", `/computers/${id}`, { name }),
+  removeComputer: (id: string) => send<void>("DELETE", `/computers/${id}`),
   forgetDevice: (id: string) => send<void>("DELETE", `/phone/devices/${id}`),
 
   answerRun: (flowId: string, request: string, body: { answers?: Record<string, string>; answer?: string }) =>

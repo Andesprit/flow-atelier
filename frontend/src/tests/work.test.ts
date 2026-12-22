@@ -20,7 +20,7 @@ const tool = (id: string, kind: string, over: Partial<ToolItem> = {}): ToolItem 
   ({ id, at: 0, kind: "tool", title: id, tool: kind, status: "completed", ...over });
 
 describe("what the server says", () => {
-  const start = { link: "open" as const, refusal: "", listed: true, sessions: [session("a"), session("b")], chats: {}, gone: [], plans: [] };
+  const start = { link: "open" as const, refusal: "", listed: true, sessions: [session("a"), session("b")], chats: {}, gone: [], plans: [], computers: [] };
 
   it("changes one session and leaves the others as they are", () => {
     const next = apply(start, { type: "session", session: session("b", { state: "working" }) });

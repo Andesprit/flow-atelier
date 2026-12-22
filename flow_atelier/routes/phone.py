@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from flow_atelier.services.api.phone import DEVICE, Phone, addresses
+from flow_atelier.services.api.phone import COOKIE, DEVICE, Phone, addresses
 from flow_atelier.services.scheduler.service import ServiceError
 
 router = APIRouter(prefix="/phone", tags=["phone"])
@@ -73,6 +73,28 @@ async def code(phone: Here) -> dict[str, Any]:
     if not phone.listening:
         raise HTTPException(409, "Turn phone access on first")
     return phone.new_code()
+
+
+def _away(request: Request) -> str:
+    if not (device := request.scope.get(DEVICE)):
+        raise HTTPException(403, "Only a paired device has this")
+    return device
+
+
+Away = Annotated[str, Depends(_away)]
+
+
+@router.post("/pass")
+async def new_pass(request: Request, device: Away) -> dict[str, str]:
+    """Let a paired device open its page in another program, such as a browser."""
+    return {"pass": request.app.state.phone.new_pass(request.cookies[COOKIE])}
+
+
+@router.delete("/me", status_code=204)
+async def leave(request: Request, device: Away) -> Response:
+    """Unpair the device that asks."""
+    request.app.state.phone.forget(device)
+    return Response(status_code=204)
 
 
 @router.delete("/devices/{device_id}", status_code=204)

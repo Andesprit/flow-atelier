@@ -33,6 +33,17 @@ export interface Session {
   was?: string | null;
 }
 
+/** Another computer of the person that runs Atelier, and its flows. */
+export interface Computer {
+  id: string;
+  name: string;
+  url: string;
+  /** `refused` when it does not know this computer any more. */
+  state: "connecting" | "open" | "away" | "refused";
+  /** `space` is only the name of the folder. */
+  flows: Session[];
+}
+
 export interface Worktree {
   path: string;
   branch: string | null;

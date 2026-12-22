@@ -1,13 +1,13 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import {
-  AlarmClock, Archive, ArrowLeft, CalendarClock, ChevronDown, ChevronRight, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, GitPullRequest, History, MessageSquarePlus, Pin, Plus, Settings, Smartphone,
-  SquareTerminal, Trash2, Workflow,
+  AlarmClock, Archive, ArrowLeft, CalendarClock, ChevronDown, ChevronRight, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, GitPullRequest, History, MessageSquarePlus, Monitor, PencilLine, Pin, Plus, Settings, Smartphone,
+  SquareArrowOutUpRight, SquareTerminal, Trash2, Workflow,
 } from "lucide-react";
 import { HERE } from "@/config/env";
 import { PHONE } from "@/hooks/useIsMobile";
 import { cn } from "@/lib/cn";
 import { act, bring, open, openChat, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
-import { api } from "./api";
+import { api, computerUrl } from "./api";
 import { snoozedOnes } from "./attention";
 import { AddFolder, NewWorktree, showSettings } from "./dialogs";
 import { showIssues } from "./Issues";
@@ -18,8 +18,8 @@ import { current, ListHeader, Now } from "./Phone";
 import { showPast } from "./Past";
 import { useSessionItems } from "./SessionMenu";
 import { useWork } from "./store";
-import type { Session, SessionState, Space } from "./types";
-import { ago, IconButton, Menu, StateIcon, type MenuItem } from "./ui";
+import type { Computer, Session, SessionState, Space } from "./types";
+import { ago, IconButton, Menu, RenameBox, StateIcon, type MenuItem } from "./ui";
 
 const URGENT: SessionState[] = ["blocked", "failed", "working", "done"];
 /** The state a folded folder should show: the one that most needs a look. */
@@ -68,6 +68,7 @@ export function Sidebar({ phone, onPhone, onFind }: {
   const spaces = useData((s) => s.spaces);
   const sessions = useWork((s) => s.sessions);
   const plans = useWork((s) => s.plans.length);
+  const computers = useWork((s) => s.computers);
   const [adding, setAdding] = useState(false);
   const [chosen, setShelf] = useState<Shelf>("open");
   const [branching, setBranching] = useState<Space | null>(null);
@@ -128,6 +129,7 @@ export function Sidebar({ phone, onPhone, onFind }: {
             Add a folder to start
           </button>
         )}
+        {main && computers.map((computer) => <Away key={computer.id} computer={computer} />)}
       </div>
       {plans > 0 && main && (
         <button type="button" onClick={showPlans} className={below}>
@@ -155,16 +157,22 @@ export function Sidebar({ phone, onPhone, onFind }: {
 function NowMenu() {
   const sessions = useWork((s) => s.sessions);
   const spaces = useData((s) => s.spaces);
-  const now = useMemo(() => current(sessions), [sessions]);
+  const computers = useWork((s) => s.computers);
+  const now = useMemo(() => [
+    ...current(sessions).map((session) => ({ session, where: placeOf(spaces, session.space)?.name, go: () => showSession(session) })),
+    ...computers.flatMap((c) => current(c.flows).map((session) => ({
+      session, where: c.name, go: () => void window.open(computerUrl(c.id, session.id), `atelier-${c.id}`),
+    }))),
+  ], [sessions, computers, spaces]);
   if (!now.length) return "Folders";
-  const working = now.filter((s) => s.state === "working").length;
+  const working = now.filter(({ session }) => session.state === "working").length;
   const rest = now.length - working;
   return (
-    <Menu label="Now" className="w-80" items={now.map((session) => ({
+    <Menu label="Now" className="w-80" items={now.map(({ session, where, go }) => ({
       label: session.title,
-      hint: [placeOf(spaces, session.space)?.name, session.line].filter(Boolean).join(" · "),
+      hint: [where, session.line].filter(Boolean).join(" · "),
       icon: <StateIcon state={session.state} terminal={session.kind === "terminal"} />,
-      onSelect: () => showSession(session),
+      onSelect: go,
     }))}>
       <button type="button" className="-ml-1.5 inline-flex h-7 max-w-full items-center gap-1 rounded-sm px-1.5 hover:bg-muted hover:text-foreground">
         <span className="truncate">
@@ -329,6 +337,78 @@ const SessionRow = memo(function SessionRow({ session, flows = 0, opened, onFold
     </li>
   );
 });
+
+const FEW = 8;
+const SAY: Partial<Record<Computer["state"], [string, string]>> = {
+  connecting: ["Connecting", "Atelier is looking for it"],
+  away: ["Away", "It does not answer. Atelier finds it again when it is awake and on the same network."],
+  refused: ["Not paired", "It does not know this computer any more. Connect it again, or remove it from the list."],
+};
+
+/** Another computer with its flows. Each opens on that computer's own page, in one tab for each computer. */
+function Away({ computer }: { computer: Computer }) {
+  const { id, name, state, flows } = computer;
+  const folded = useLayout((s) => s.folded.includes(id));
+  const [renaming, setRenaming] = useState(false);
+  const [all, setAll] = useState(false);
+  const { tops, under } = useMemo(() => family(flows), [flows]);
+  const few = tops.filter((flow, index) => index < FEW || worst(statesOf(flow, under)));
+  const need = folded ? worst(flows.map((flow) => flow.state)) : undefined;
+  const said = SAY[state];
+  const target = `atelier-${id}`;
+  if (renaming) {
+    return <div className="flex min-h-8 items-center px-1.5"><RenameBox label="New name" value={name} onDone={(next) => {
+      setRenaming(false);
+      if (next) void act(api.renameComputer(id, next));
+    }} /></div>;
+  }
+  return (
+    <section aria-label={name} className="mb-1.5 border-t border-border pt-1.5">
+      <div className="group/space flex items-center rounded-sm hover:bg-muted">
+        <button type="button" aria-expanded={!folded} onClick={() => useLayout.getState().toggleFold(id)}
+          className="flex min-h-8 min-w-0 flex-1 items-center gap-2 pl-1.5 text-left text-body">
+          <ChevronRight className={cn("size-3 shrink-0 text-muted-foreground transition-transform", !folded && "rotate-90")} />
+          <Monitor className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate font-medium">{name}</span>
+          {said && <span title={said[1]} className={cn("ml-auto shrink-0 pr-1 text-micro", state === "refused" ? "text-destructive" : "text-muted-foreground")}>{said[0]}</span>}
+          {!said && need && <span className="ml-auto pr-1"><StateIcon state={need} /></span>}
+        </button>
+        <span className="hidden group-focus-within/space:flex group-hover/space:flex has-[[aria-expanded=true]]:flex pointer-coarse:flex">
+          <Menu label={`Actions for ${name}`} items={[
+            { label: "Open it", icon: <SquareArrowOutUpRight />, onSelect: () => window.open(computerUrl(id), target) },
+            { label: "Rename", icon: <PencilLine />, onSelect: () => setRenaming(true) },
+            null,
+            { label: "Remove from the list", hint: "Its flows stay on that computer", icon: <Trash2 />, onSelect: () => void act(api.removeComputer(id)) },
+          ]}>
+            <IconButton label={`More for ${name}`} className="size-6"><EllipsisVertical /></IconButton>
+          </Menu>
+        </span>
+      </div>
+      {!folded && (
+        <ul className={cn("ml-3 border-l border-border pl-1.5", state !== "open" && "opacity-60")}>
+          {(all ? tops : few).map((flow) => {
+            const shown = worst(statesOf(flow, under)) ?? flow.state;
+            return (
+              <li key={flow.id} className={line}>
+                <a href={computerUrl(id, flow.id)} target={target} title={`${flow.title}, in ${flow.space}`} className={inner}>
+                  <StateIcon state={shown} />
+                  <span className="min-w-0 flex-1 truncate text-foreground/85">{flow.title}</span>
+                  <span className="max-w-24 shrink-0 truncate pr-1 text-micro text-muted-foreground">{flow.space}</span>
+                </a>
+              </li>
+            );
+          })}
+          {tops.length > few.length && (
+            <li><button type="button" onClick={() => setAll(!all)} className="min-h-7 pl-1.5 text-label text-muted-foreground hover:text-foreground">
+              {all ? "Show fewer" : `${tops.length - few.length} more`}
+            </button></li>
+          )}
+          {!tops.length && state === "open" && <li className="px-1.5 py-1 text-label text-muted-foreground">No flows there yet.</li>}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 function Ago({ at }: { at: number }) {
   const [, tick] = useState(0);

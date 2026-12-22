@@ -37,6 +37,7 @@ from flow_atelier.services.api.base import (
     origin_permitted,
     require_token,
 )
+from flow_atelier.services.api.computers import Computers
 from flow_atelier.services.api.phone import DEVICE, Phone, from_elsewhere
 from flow_atelier.services.api.run_inputs import RunInputs
 from flow_atelier.services.api.server_runs import ServerRuns
@@ -266,6 +267,7 @@ class FastApiServer(ApiServerBase):
                         await app.state.server_runs.stop()
                         background.cancel_scope.cancel()
             finally:
+                app.state.computers.stop()
                 await app.state.phone.stop()
                 await app.state.sites.stop()
                 await app.state.workspace.stop()
@@ -302,6 +304,8 @@ class FastApiServer(ApiServerBase):
         phone.previewed = app.state.workspace.previews.device
         phone.forgotten = WebPush(atelier.settings.global_atelier_dir).forget
         app.state.sites = Sites(phone)
+        app.state.computers = Computers(
+            atelier.settings.global_atelier_dir / "computers.json", phone)
         app.state.at_login = AtLogin(atelier.settings.global_atelier_dir, Path.cwd())
 
         @app.post("/session", dependencies=[Depends(require_token)])

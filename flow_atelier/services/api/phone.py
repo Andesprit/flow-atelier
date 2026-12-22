@@ -49,10 +49,13 @@ UNUSED_SECONDS = 30 * 86_400
 COOKIE_SECONDS = 400 * 86_400
 CODE_SECONDS = 10 * 60
 CODE_TRIES = 5
+PASS_SECONDS = 60
 # Without letters and digits that look alike.
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 SEEN_SECONDS = 60
 BODY_BYTES = 4096
+# Where a link may lead once a browser is paired.
+_INSIDE = re.compile(r"/work(/flow/[\w:.%-]+)?")
 _STATIC = Path(__file__).resolve().parents[2] / "dist"
 # What a browser fetches for the icon and the installed app, often without cookies.
 _PUBLIC = {"/favicon.svg", "/manifest.webmanifest", "/pwa/icon-192.png", "/pwa/icon-512.png"}
@@ -117,6 +120,8 @@ class Phone:
         self.port: int | None = None
         self.devices: dict[str, dict[str, Any]] = {}
         self._code: dict[str, Any] | None = None
+        # By a pass that works once: a device's key, and until when.
+        self._passes: dict[str, tuple[str, float]] = {}
         self._live: dict[str, set[asyncio.Task[Any]]] = {}
         self._server: uvicorn.Server | None = None
         self._serving: asyncio.Task[Any] | None = None
@@ -224,6 +229,13 @@ class Phone:
         self._save()
         return key
 
+    def new_pass(self, key: str) -> str:
+        """Return what lets a browser in as the device with this key, once and soon."""
+        now = time.time()
+        self._passes = {p: kept for p, kept in self._passes.items() if kept[1] > now}
+        self._passes[given := secrets.token_urlsafe(32)] = (key, now + PASS_SECONDS)
+        return given
+
     def forget(self, id: str) -> None:
         """Unpair a device and end what it has open."""
         if self.devices.pop(id, None):
@@ -235,15 +247,19 @@ class Phone:
         for task in self._live.pop(id, set()):
             task.cancel()
 
+    def device_of(self, key: str) -> dict[str, Any] | None:
+        """Return the device that a key belongs to."""
+        hashed = _hash(key)
+        return next((d for d in self.devices.values()
+                     if secrets.compare_digest(d["key"], hashed)), None)
+
     def _device(self, scope: Scope) -> dict[str, Any] | None:
         """Return the paired device a request comes from."""
         if not (given := HTTPConnection(scope).cookies.get(COOKIE)):
             return None
-        key, now = _hash(given), time.time()
-        device = next((d for d in self.devices.values()
-                       if secrets.compare_digest(d["key"], key)), None)
-        if device is None:
+        if (device := self.device_of(given)) is None:
             return None
+        now = time.time()
         if now - device["seen"] > UNUSED_SECONDS:
             self.forget(device["id"])
             return None
@@ -278,7 +294,9 @@ class Phone:
         if device is None:
             return await self._stranger(scope, receive, send, headers)
         if scope["path"] == "/pair":  # Paired before.
-            return await RedirectResponse("/")(scope, receive, send)
+            to = Request(scope).query_params.get("to", "")
+            return await RedirectResponse(to if _INSIDE.fullmatch(to) else "/")(
+                scope, receive, send)
         scope[DEVICE] = device["id"]
         if scope["type"] == "http":
             return await self.app(scope, receive, send)
@@ -325,6 +343,12 @@ class Phone:
                 return JSONResponse({"detail": "This is no code"}, 413)
         try:
             given = json.loads(body)
+            if ticket := given.get("pass"):
+                key, until = self._passes.pop(str(ticket), ("", 0.0))
+                if until < time.time() or self.device_of(key) is None:
+                    return JSONResponse({"detail": "This link is over. Open it again from "
+                                         "Atelier on your computer."}, 403)
+                return self._welcome(key, scope, headers)
             code, name = str(given["code"])[:40], str(given.get("name") or "")
         except (ValueError, KeyError, TypeError, AttributeError):
             return JSONResponse({"detail": "Send the code"}, 422)
@@ -335,7 +359,10 @@ class Phone:
         if key is None:
             return JSONResponse({"detail": "This code is not right." if self.code else
                                  "Too many wrong tries. Make a new code on your computer."}, 403)
-        answer = JSONResponse({"paired": True})
+        return self._welcome(key, scope, headers)
+
+    def _welcome(self, key: str, scope: Scope, headers: Headers) -> Response:
+        answer = JSONResponse({"paired": True, "computer": computer_name()})
         answer.set_cookie(
             COOKIE, key, max_age=COOKIE_SECONDS, httponly=True, samesite="lax",
             secure=headers.get("x-forwarded-proto") == "https" or scope["scheme"] == "https")
@@ -343,6 +370,12 @@ class Phone:
 
 
 # --- Where a phone finds this computer ------------------------------------------------------
+
+
+def computer_name() -> str:
+    """Return what the person calls this computer."""
+    return (sys.platform == "darwin" and _run("scutil", "--get", "ComputerName").strip()
+            or socket.gethostname().removesuffix(".local"))
 
 
 def _run(*command: str) -> str:

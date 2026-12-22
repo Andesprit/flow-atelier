@@ -16,7 +16,7 @@ import { GoOn } from "./Later";
 import { CopyIcon, Markdown } from "./Markdown";
 import { again, Retry, unheard } from "./Retry";
 import { RunCard, Saved } from "./RunThread";
-import { blocks, Fold, Plan, plural, Steps } from "./Steps";
+import { blocks, Fold, foldWays, Plan, plural, Steps, WayRow } from "./Steps";
 import { Picture, shownAs, Showing } from "./Shown";
 import { more, useWork, whole } from "./store";
 import { FlowCard, Reported } from "./Subflows";
@@ -217,7 +217,7 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy }: {
               </li>
             ))}
             {files.length > shown.length && (
-              <li><button type="button" onClick={() => setAll(true)} className="min-h-7 px-2 text-body text-muted-foreground hover:text-foreground">
+              <li><button type="button" data-unfold="" onClick={() => setAll(true)} className="min-h-7 px-2 text-body text-muted-foreground hover:text-foreground">
                 Show {files.length - shown.length} more
               </button></li>
             )}
@@ -243,7 +243,15 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
   /** The plan shown above the message box, so not here too. */
   pinned?: string;
 }) {
-  const all = useMemo(() => blocks(items), [items]);
+  // A turn that ended while someone followed it here stays open until they write again.
+  const [ended] = useState(() => new Set(items.filter((item) => item.kind === "turn_end").map((item) => item.id)));
+  const [opened, setOpened] = useState(new Set<string>());
+  const toggle = (way: string) => setOpened((now) => new Set(now.has(way) ? [...now].filter((one) => one !== way) : [...now, way]));
+  const all = useMemo(() => {
+    const mine = items.map((item) => item.kind === "user" && !item.flows).lastIndexOf(true);
+    const followed = new Set(items.slice(mine + 1).filter((item) => item.kind === "turn_end" && !ended.has(item.id)).map((item) => item.id));
+    return foldWays(blocks(items), opened, (end) => followed.has(end));
+  }, [items, opened, ended]);
   // The first one drawn. The ones after it are drawn too, so nothing moves while someone reads.
   const [first, setFirst] = useState(() => all[Math.max(0, all.length - PAGE)]?.id);
   const at = all.findIndex((block) => block.id === first || (block.kind === "steps" && block.steps.some((step) => step.id === first)));
@@ -275,7 +283,9 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
   }, [begin, earlier, rest]);
   useGoal(session, (wanted) => {
     const place = all.findIndex((block) => block.id === wanted);
-    if (place < 0 && earlier) more(session, wanted);
+    const way = all.find((block) => block.kind === "way" && !block.opened && block.blocks.some((inside) => inside.id === wanted));
+    if (place < 0 && way) toggle(way.id);
+    else if (place < 0 && earlier) more(session, wanted);
     else if (place >= 0 && place < begin) setFirst(all[Math.max(0, place - 3)].id);
     else return true;
     return false;
@@ -301,6 +311,7 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
         if (block.kind === "steps") {
           return <Steps key={block.id} steps={block.steps} session={session} live={working && index === shown.length - 1} />;
         }
+        if (block.kind === "way") return <WayRow key={block.id} way={block} onToggle={() => toggle(block.id)} />;
         const { item } = block;
         switch (item.kind) {
           case "user":

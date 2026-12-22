@@ -31,8 +31,9 @@ export function Follow({ children, header, footer, reset }: {
     const area = scroller.current;
     if (area) area.scrollTop = area.scrollHeight;
   };
+  const measure = (area: HTMLElement) => setAway(area.scrollHeight - area.scrollTop - area.clientHeight > 400);
   useLayoutEffect(() => {
-    const follow = new ResizeObserver(() => { if (stick.current) toEnd(); });
+    const follow = new ResizeObserver(() => { if (stick.current) toEnd(); else measure(scroller.current!); });
     follow.observe(content.current!);
     follow.observe(scroller.current!);
     return () => follow.disconnect();
@@ -50,11 +51,13 @@ export function Follow({ children, header, footer, reset }: {
           if (scrollHeight - scrollTop - clientHeight < 40) stick.current = true;
           else if (scrollTop < before.current - 1) stick.current = false;
           before.current = scrollTop;
-          setAway(scrollHeight - scrollTop - clientHeight > 400);
+          measure(e.currentTarget);
         }}
         className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
       >
-        <div ref={content} className="mx-auto w-full max-w-3xl px-4 py-6 phone:py-4"><Hold.Provider value={letGo}>{children}</Hold.Provider></div>
+        <div ref={content} className="mx-auto w-full max-w-3xl px-4 py-6 phone:py-4"
+          // What someone opens stays where they clicked, and grows down.
+          onClickCapture={(e) => { if ((e.target as Element).closest("[aria-expanded=false]:not([aria-haspopup]), [data-unfold]")) letGo(); }}><Hold.Provider value={letGo}>{children}</Hold.Provider></div>
       </div>
       <div className="relative mx-auto flex min-h-0 w-full max-w-3xl flex-col px-4 pb-4 phone:px-2 phone:pb-[calc(0.5rem+var(--safe-bottom))]">
         {away && (

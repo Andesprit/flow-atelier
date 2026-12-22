@@ -75,6 +75,9 @@ is used up, it offers to go on by itself once the plan allows it.
 
 ## Read and correct
 
+Once a turn is over, what the agent did on the way to its answer is one line.
+Click it to read all of it.
+
 Each turn that changed files ends with a list of them: **Review** shows the
 diff, **Undo** puts the files back as they were before that turn, later changes
 included, after asking you. The line that says so has an **Undo** of its own.

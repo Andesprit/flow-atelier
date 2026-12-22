@@ -10,7 +10,7 @@ import { parseDiff } from "./diff";
 import { Markdown } from "./Markdown";
 import { Picture } from "./Shown";
 import { whole } from "./store";
-import type { AskItem, Item, PlanItem, TextItem, ToolItem } from "./types";
+import type { AskItem, Item, PlanItem, TextItem, ToolItem, TurnEndItem } from "./types";
 import { Counts } from "./ui";
 
 type Step = ToolItem | TextItem | AskItem;
@@ -48,6 +48,58 @@ export function blocks(items: Item[]): Block[] {
   }
   return result;
 }
+
+/** What an agent did and said on the way to its answer, as one line until someone opens it. */
+export interface Way { kind: "way"; id: string; opened: boolean; blocks: Block[] }
+
+/** Fold the way to each answer. The turns in `kept` stay as they are, such as one that was followed here. */
+export function foldWays(all: Block[], opened: Set<string>, kept: (end: string) => boolean): (Block | Way)[] {
+  const drawn: (Block | Way)[] = [];
+  let turn: Block[] = [];
+  const close = (end?: TurnEndItem) => {
+    const said = (block: Block) => block.kind === "item" && block.item.kind === "assistant";
+    const last = turn.map((block) => block.kind).lastIndexOf("steps");
+    // An agent that did something after its last words said its answer before that.
+    const answer = turn.some((block, index) => index > last && said(block)) ? last + 1 : turn.map(said).lastIndexOf(true);
+    const way = turn.filter((block, index) => block.kind === "steps" || block.item.kind === "plan" || (said(block) && index < answer));
+    if (end?.reason !== "end_turn" || way.length < 3 || kept(end.id)) drawn.push(...turn);
+    else {
+      const id = `way ${end.id}`;
+      const inside = new Set(way);
+      for (const block of turn) {
+        if (block === way[0]) drawn.push({ kind: "way", id, opened: opened.has(id), blocks: way });
+        if (!inside.has(block) || opened.has(id)) drawn.push(block);
+      }
+    }
+    turn = [];
+  };
+  for (const block of all) {
+    const item = block.kind === "item" ? block.item : undefined;
+    if (item?.kind !== "user" && item?.kind !== "turn_end") turn.push(block);
+    else {
+      close(item.kind === "turn_end" ? item : undefined);
+      drawn.push(block);
+    }
+  }
+  close();
+  return drawn;
+}
+
+/** The line that stands for the way to an answer. */
+export const WayRow = memo(function WayRow({ way, onToggle }: { way: Way; onToggle: () => void }) {
+  const steps = way.blocks.flatMap((block) => (block.kind === "steps" ? block.steps : []));
+  return (
+    <div className="my-1">
+      <button type="button" aria-expanded={way.opened} onClick={onToggle}
+        className="flex min-h-7 w-full items-center gap-2 rounded-sm px-1.5 text-left text-body text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:min-h-10">
+        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", way.opened && "rotate-90")} />
+        <span className="truncate">{summarise(steps)}</span>
+      </button>
+      {!way.opened && <Pictures of={steps.filter((step): step is ToolItem => step.kind === "tool")} />}
+    </div>
+  );
+  // It is over, so only the person and earlier messages that come in change it.
+}, (before, now) => before.way.opened === now.way.opened && before.way.blocks.length === now.way.blocks.length);
 
 export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 

@@ -267,6 +267,7 @@ class FastApiServer(ApiServerBase):
                     try:
                         yield
                     finally:
+                        app.state.workspace.closing = True  # No flow hears of what ends now.
                         await app.state.server_runs.stop()
                         background.cancel_scope.cancel()
             finally:

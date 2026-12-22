@@ -250,9 +250,10 @@ folder. Atelier checks it first, and refuses one that cannot run. A card in the
 conversation runs it or opens its file. You can also ask any agent for a new
 workflow, or to change one, in your own words.
 
-After a failure, **Continue** keeps the steps that are done, and **Fix with an
-agent** hands the flow to an agent. A no at an approval stops the workflow there
-and is not a failure. To go on after all, run it again.
+After a failure, or when Atelier was closed in the middle, **Continue** keeps the
+steps that are done, and **Fix with an agent** hands the flow to an agent. A no
+at an approval stops the workflow there and is not a failure. To go on after all,
+run it again.
 
 A run started from a terminal or a schedule is in the sidebar too, and reads the
 same way. It can be stopped or answered only where it was started. When it is

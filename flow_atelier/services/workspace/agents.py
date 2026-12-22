@@ -113,6 +113,7 @@ _SIGN_IN = re.compile(r"auth(?!ors?\b)|log ?in\b|sign ?in\b", re.IGNORECASE)
 _BUSY = re.compile(r"overloaded|temporarily unavailable|too many requests", re.IGNORECASE)
 AUTH_REQUIRED = -32000  # What the protocol answers to an agent that is not signed in.
 CUT_OFF = "Atelier was closed during this turn. Send a message to continue."
+RUN_CUT_OFF = "It was cut off before it ended."
 SNAPSHOT_SECONDS = 30
 CANCEL_SECONDS = 5
 # How long an idle agent gets to end by itself. Codex takes two seconds, and nobody waits for that.
@@ -313,7 +314,7 @@ class AgentSession(_ProbeClient):
             self._add("notice", text=CUT_OFF, tone="error")
         # The server ended before it was known how this run did.
         for item in [i for i in self.items if i["kind"] == "run" and i["status"] == "running"]:
-            self._add("run", id=item["id"], status="crashed")
+            self._add("run", id=item["id"], status="crashed", text=RUN_CUT_OFF)
             self.outcome = "failed"
 
     # --- What the page sees ---------------------------------------------------
@@ -917,15 +918,16 @@ class AgentSession(_ProbeClient):
         if ended["status"] == "running":  # It ended without saying so.
             ended["status"] = "crashed"
         if ended["status"] != "completed":
-            ended["text"] = ended["text"] or why or ""
+            ended["text"] = ended["text"] or why or (
+                "" if ended["status"] == "stopped" else RUN_CUT_OFF)
         self._add("run", id=id, flow=flow, name=name, **ended)
-        if stopped or ended["status"] == "stopped":
+        if stopped and not self._cut or ended["status"] == "stopped":
             return "cancelled"
         return "end_turn" if ended["status"] == "completed" else "failed"
 
     def _end(self, user: dict[str, Any], end: dict[str, Any], seconds: float) -> None:
         """Close the turn, whatever ended it, and send the next waiting message."""
-        if self._cut and end["reason"] == "cancelled":
+        if self._cut and end["reason"] == "cancelled" and not self.workflow:
             end["reason"] = "failed"
             self._add("notice", text=CUT_OFF, tone="error")
         if end["files"] and (others := self.beside(self, time.time() - seconds)):
@@ -1335,7 +1337,7 @@ class AgentSession(_ProbeClient):
 
     async def close(self) -> None:
         """Stop for good: nothing starts the agent again."""
-        self._cut = self.turn is not None and not self._stopping and not self.workflow
+        self._cut = self.turn is not None and not self._stopping
         self.closed = True
         await self.halt()
 

@@ -181,6 +181,24 @@ def test_a_running_workflow_can_be_stopped(serve, project, workflow):
     assert view["detail"]["paused"] and len(view["detail"]["queue"]) == 1
 
 
+def test_a_workflow_that_atelier_cut_off_says_so(serve, project, workflow):
+    client = serve()
+    chat = new_chat(client, project, harness=workflow(sh("slow", "sleep 60")))
+    post(client, f"/work/chats/{chat}/messages", text="")
+    deadline = time.monotonic() + 15
+    while "run" not in kinds(chat_view(client, chat)):
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    for part in ("server_runs", "workspace"):  # As a server that closes does it.
+        client.portal.call(getattr(client.app.state, part).stop)
+
+    again = serve()
+    flow = next(f for f in again.get("/work/flows").json() if f["id"] == chat)
+    assert (flow["state"], flow["line"]) == ("failed", "It was cut off before it ended.")
+    post(again, f"/work/chats/{chat}/continue")
+    assert chat_view(again, chat)["detail"]["state"] == "working"
+
+
 def test_a_workflow_stopped_twice_is_not_left_running(serve, project, workflow, monkeypatch):
     client = serve()
     chat = new_chat(client, project, harness=workflow(sh("slow", "sleep 60")))

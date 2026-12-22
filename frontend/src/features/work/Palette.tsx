@@ -78,7 +78,7 @@ function Search({ mode, commands, space, flow, onClose }: {
     return [
       ...[...sessions].filter((s) => !s.archived).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).map((session): Command => ({
         id: session.id, name: session.title, hint: fileName(session.space),
-        icon: <StateIcon state={session.state} terminal={session.kind === "terminal"} />, run: () => showSession(session),
+        icon: <StateIcon state={session.state} ended={session.ended} terminal={session.kind === "terminal"} />, run: () => showSession(session),
       })),
       ...commands.filter((command) => !command.off),
       ...(workflows ?? []).filter((w) => !w.error).map(({ name, description }): Command => ({

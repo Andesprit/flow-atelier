@@ -16,6 +16,7 @@ import difflib
 import logging
 import re
 import secrets
+import signal
 import sys
 import time
 from collections import deque
@@ -65,12 +66,12 @@ from flow_atelier.services.executor.harness import (
     ERROR_REPLY_MAX_CHARS,
     AcpHarnessExecutor,
     _client_reviewed_mode,
-    _close_agent_quickly,
     _drain_agent_stderr,
     _model_choice,
     _pick_permissive_mode,
     _ProbeClient,
     _resolve_cmd,
+    _signal_agent_group,
     _spawn_agent,
     mode_enforces,
 )
@@ -343,6 +344,11 @@ class AgentSession(_ProbeClient):
         return ""
 
     @property
+    def ended(self) -> str | None:
+        """Why the last turn ended, or ``None`` before the first one did."""
+        return next((i["reason"] for i in reversed(self.items) if i["kind"] == "turn_end"), None)
+
+    @property
     def state(self) -> str:
         """``working``, ``blocked``, ``failed``, ``done`` or ``idle``."""
         if self.asked or self.waiting or self.held:
@@ -353,6 +359,11 @@ class AgentSession(_ProbeClient):
             return "failed"
         return "done" if self.unseen else "idle"
 
+    @property
+    def stopping(self) -> bool:
+        """Whether the person stopped the turn, which is not over yet."""
+        return self._stopping and self.turn is not None
+
     def view(self) -> dict[str, Any]:
         """Describe the session for the sidebar."""
         return {
@@ -361,7 +372,7 @@ class AgentSession(_ProbeClient):
             "created_at": self.created_at, "updated_at": self.updated_at,
             "unseen": self.unseen, "archived": self.archived, "parent": self.parent,
             "pinned": self.pinned, "snoozed": self.snoozed,
-            "line": self.line, "was": self.tree and self.tree["project"],
+            "line": self.line, "ended": self.ended, "was": self.tree and self.tree["project"],
         }
 
     def detail(self) -> dict[str, Any]:
@@ -370,7 +381,7 @@ class AgentSession(_ProbeClient):
             **self.view(), "options": self.options, "commands": self.commands,
             "images": self.images, "usage": self.usage, "queue": self.queue,
             "paused": self.paused, "held": self.held, "connecting": self.connecting,
-            "stopping": self._stopping and self.turn is not None,
+            "stopping": self.stopping,
             "minds": self.minds and self.minds["number"],
             "note": self.note, "plan": self.plan(self.harness),
         }
@@ -592,7 +603,12 @@ class AgentSession(_ProbeClient):
         stack, self._stack = self._stack, AsyncExitStack()
         proc, self._proc, self._session = self._proc, None, None
         if proc and sys.platform != "win32":
-            await _close_agent_quickly(proc, CLOSE_SECONDS)
+            with suppress(Exception):
+                proc.stdin.close()
+            try:
+                await asyncio.wait_for(proc.wait(), CLOSE_SECONDS)
+            except TimeoutError:  # With the commands it runs.
+                _signal_agent_group(proc, signal.SIGTERM)
         await stack.aclose()
 
     async def _leave(self) -> None:
@@ -924,7 +940,7 @@ class AgentSession(_ProbeClient):
 
         :returns: whether the agent works now.
         """
-        if self.turn is None and self.queue and not self.closed and (
+        if self.turn is None and self.queue and not self.closed and not self.moving and (
                 not self.paused or self.queue[0]["id"] in self._fresh):
             message = self.queue.pop(0)
             self._fresh.discard(message["id"])
@@ -1284,6 +1300,11 @@ class AgentSession(_ProbeClient):
         self._add("notice", tone="info", text=f"This flow goes on in {name}.", moved=space)
         await self._leave()
         self._refresh()
+
+    def hush(self) -> None:
+        """Let all that waits here wait for the person, also what they wrote after a stop."""
+        self._fresh.clear()
+        self.paused = bool(self.queue)
 
     async def halt(self) -> None:
         """Stop the turn and the agent's process. The next message starts it again."""

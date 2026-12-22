@@ -75,8 +75,10 @@ export const useDrafts = create<{ drafts: Record<string, Draft> }>()(
       ),
     }),
     merge: (stored, now) => ({
-      drafts: Object.fromEntries(Object.entries((stored as typeof now | undefined)?.drafts ?? {}).map(([id, draft]) =>
-        [id, { ...draft, images: now.drafts[id]?.images ?? [] }])),
+      drafts: Object.fromEntries(Object.entries((stored as typeof now | undefined)?.drafts ?? {}).map(([id, draft]) => {
+        const { images = [], unsent, text } = now.drafts[id] ?? NOTHING;
+        return [id, { ...draft, images, ...(images.length && text === draft.text ? { unsent } : {}) }];
+      })),
     }),
   }),
 );
@@ -133,8 +135,10 @@ export async function deliver(id: string, message: Message, now = false): Promis
     await Promise.race([api.sendMessage(id, unsent.message, now), lost]);
   } catch (error) {
     // What was changed meanwhile is another message.
-    const same = (useDrafts.getState().drafts[id] ?? NOTHING) === draft;
+    const words = ({ text, images, attached, inputs }: Draft) => JSON.stringify([text, images.length, attached?.map((file) => file.id), inputs]);
+    const same = words(useDrafts.getState().drafts[id] ?? NOTHING) === words(draft);
     if (!(error instanceof Unreachable)) toast.error(reason(error));
+    else if (!same) toast.error("The connection was lost before your message was sent. It is still in its box.");
     if (same) setDraft(id, error instanceof Unreachable ? { unsent } : {});
     if (same && useWork.getState().link === "open") setTimeout(again, 3000);
     return false;

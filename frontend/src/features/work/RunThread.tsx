@@ -13,7 +13,7 @@ import type { InputRequest } from "./runs";
 import { blocks, Fold, Output, plural, StepBody, Steps } from "./Steps";
 import { RUN, useWork, watch, type Transcript } from "./store";
 import type { Item, RequestItem, RunDetail, RunEndItem, RunItem, RunStatus, StepItem, WorkflowItem } from "./types";
-import { Clock, IconButton, isTouch, isWriting, took } from "./ui";
+import { Clock, IconButton, isTouch, isWriting, took, useStray } from "./ui";
 
 const STATES: Record<StepItem["state"], { label: string; icon: typeof Circle; tone: string }> = {
   pending: { label: "Not started", icon: Circle, tone: "text-muted-foreground/40" },
@@ -235,13 +235,13 @@ function Followed({ flow, space }: { flow: string; space: string }) {
 }
 
 /** What a run waits for, above the place to write. */
-export function Requests({ flow, focused }: { flow: string; focused: boolean }) {
+export function Requests({ flow, focused, from }: { flow: string; focused: boolean; from?: string }) {
   const items = useWork((s) => s.chats[RUN + flow]?.items);
   const asked = items?.filter((item): item is RequestItem => item.kind === "request") ?? [];
   if (!asked.length) return null;
   return (
     <>
-      <Request key={asked[0].id} request={asked[0].request} focused={focused} />
+      <Request key={asked[0].id} request={asked[0].request} focused={focused} from={from} />
       {asked.length > 1 && <p className="-mt-1 mb-2 text-label text-muted-foreground">{plural(asked.length - 1, "more question")} after this one.</p>}
     </>
   );
@@ -250,11 +250,15 @@ export function Requests({ flow, focused }: { flow: string; focused: boolean }) 
 /** Answers that are not sent yet, by question, for when its pane is closed or drawn again. */
 const given = new Map<string, Record<string, string>>();
 
-function Request({ request, focused }: { request: InputRequest; focused: boolean }) {
+/** What answers a question stays in view when the question is long. */
+const under = "sticky -bottom-4 -mx-4 -mb-4 border-t border-border bg-card px-4 py-3";
+
+function Request({ request, focused, from }: { request: InputRequest; focused: boolean; from?: string }) {
   const card = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const { approval, kind, fields } = request;
   const yesNo = approval && fields.length > 0;
+  const stray = useStray();
   useEffect(() => {
     if (!focused || isWriting()) return;
     ((isTouch() ? null : card.current?.querySelector<HTMLElement>("textarea, input")) ?? card.current)?.focus({ preventScroll: true });
@@ -280,16 +284,16 @@ function Request({ request, focused }: { request: InputRequest; focused: boolean
         if (yesNo && answer && !busy && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); decide(answer); }
       }}
       className="mb-2 grid max-h-[50vh] gap-3 overflow-y-auto rounded-md border border-warning bg-card p-4 outline-none">
-      <p className="text-label text-warning">{request.task} needs you</p>
+      <p className="truncate text-label text-warning">{from && `${from}: `}{request.task} needs you</p>
       <div className="text-sm"><Markdown text={request.prompt} /></div>
       {yesNo ? (
-        <>
-          {fields[0].description && <p className="text-body">{fields[0].description.replace(/ \[y or yes.*\]$/, "")}</p>}
+        <div className={under}>
+          {fields[0].description && <p className="mb-2 max-h-40 overflow-y-auto text-body">{fields[0].description.replace(/ \[y or yes.*\]$/, "")}</p>}
           <div className="flex gap-2">
-            <Button type="button" size="sm" disabled={busy} onClick={() => decide("yes")}><kbd aria-hidden className="text-micro opacity-70">1</kbd> Approve</Button>
+            <Button type="button" size="sm" disabled={busy} onClick={() => { if (!stray()) decide("yes"); }}><kbd aria-hidden className="text-micro opacity-70">1</kbd> Approve</Button>
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => decide("no")}><kbd aria-hidden className="text-micro opacity-70">2</kbd> Reject</Button>
           </div>
-        </>
+        </div>
       ) : (
         <>
           {kind === "question" ? (
@@ -305,7 +309,7 @@ function Request({ request, focused }: { request: InputRequest; focused: boolean
               <Input name={field.name} defaultValue={was?.[field.name]} />
             </label>
           ))}
-          <div><Button type="submit" size="sm" disabled={busy}>{busy ? "Sending…" : "Send"}</Button></div>
+          <div className={under}><Button type="submit" size="sm" disabled={busy}>{busy ? "Sending…" : "Send"}</Button></div>
         </>
       )}
     </form>

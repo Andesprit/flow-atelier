@@ -164,9 +164,10 @@ export function Sidebar({ phone, hidden, onPhone, onFind }: {
             ))}
           </div>
         ))}
-        {lost.filter(({ path, listed }) => bySpace.has(path) || (main && listed)).map(({ path }) => (
-          <Lost key={path} path={path} group={bySpace.get(path)} under={under} />
-        ))}
+        {lost.map(({ path, listed, trees = [] }) => ({ path, listed, group: [path, ...trees].flatMap((place) => bySpace.get(place) ?? []) }))
+          .filter(({ listed, group }) => group.length > 0 || (main && listed)).map(({ path, group }) => (
+            <Lost key={path} path={path} group={group} under={under} />
+          ))}
         {spaces?.length === 0 && (
           <button type="button" onClick={() => setAdding(true)} className="w-full rounded-sm border border-dashed border-border-strong p-4 text-body text-muted-foreground hover:text-foreground">
             Add a folder to start
@@ -403,7 +404,7 @@ const SessionRow = memo(function SessionRow({ session, busy, flows = 0, opened, 
         // The browser would mark text up to here.
         onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
         onClick={(e) => { if (!choose(e, session.id)) showSession(session); }}>
-        {chosen ? <CircleCheck role="img" aria-label="Chosen" className="size-3.5 shrink-0 text-primary" /> : <StateIcon state={busy ? "working" : session.state} terminal={!lasts} />}
+        {chosen ? <CircleCheck role="img" aria-label="Chosen" className="size-3.5 shrink-0 text-primary" /> : <StateIcon state={busy ? "working" : session.state} ended={session.ended} terminal={!lasts} />}
         <span className={cn("min-w-0 flex-1", strong ? "text-foreground" : "text-foreground/85")}>
           <span className="block truncate phone:text-sm">{session.title}</span>
           {session.line && <span className="hidden truncate text-label text-muted-foreground phone:block">{session.line}</span>}

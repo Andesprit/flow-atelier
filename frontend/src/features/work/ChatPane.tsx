@@ -195,7 +195,7 @@ function Failed({ run, chat }: { run: RunItem; chat: ChatDetail }) {
   };
   return (
     <div className="mb-2 flex flex-wrap items-center gap-2 rounded-sm border border-border bg-card/60 py-1.5 pl-3 pr-1.5 text-body">
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">{run.name} did not finish.</span>
+      <span className="min-w-0 basis-full truncate text-muted-foreground sm:flex-1 sm:basis-auto">{run.name} did not finish.</span>
       <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void go(fix)}><Bot className="size-3.5" /> Fix with an agent</Button>
       <Button type="button" size="sm" variant="outline" title="Keeps the steps that are done" disabled={busy} onClick={() => void go(() => api.continueRun(chat.id))}>
         <RotateCcw className="size-3.5" /> Continue

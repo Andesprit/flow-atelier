@@ -79,7 +79,10 @@ async def read_flow(flow_id: str, work: Work) -> dict[str, Any]:
 
 def _told(work: Workspace, flow: AgentSession) -> dict[str, Any]:
     answer, wrong = work.subflows.answer(flow)
-    asks = [item.get("title") or item["text"] for item in flow.items if item["id"] in flow.asked]
+    asks = [item.get("title") or " ".join(filter(None, (
+        item["text"], *(field["text"] or field["label"] or field["id"]
+                        for field in item.get("fields", []) if not field["of"]))))
+        for item in flow.items if item["id"] in flow.asked]
     state = flow.state
     # An agent that ended its turn to wait for its subflows has not given its answer yet.
     if state in ("idle", "done") and (going := [s for s in work.subflows.under(flow) if s.owes]):

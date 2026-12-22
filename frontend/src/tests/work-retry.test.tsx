@@ -79,6 +79,14 @@ describe("a message that failed", () => {
     expect(screen.queryByRole("button", { name: /Sign in/ })).toBeNull();
   });
 
+  it("puts a workflow back in its form, since its steps may be others now", async () => {
+    show([{ ...said, to: "workflow:release", inputs: { version: "2" } } as Item, notice, end]);
+    fireEvent.click(screen.getByRole("button", { name: "Go back to its form" }));
+    await waitFor(() => expect(useDrafts.getState().drafts.a?.inputs).toEqual({ version: "2" }));
+    expect(called("cutChat")).toEqual([["a", "u", false]]);
+    expect(called("sendMessage")).toEqual([]);
+  });
+
   it("shows the page to open with its code, before and after", async () => {
     const form: Item = { id: "f", kind: "form", at: 4, text: "Enter the code ABCD", fields: [], url: "https://example.com/device", answer: null };
     show([said, notice, end, form], "blocked");

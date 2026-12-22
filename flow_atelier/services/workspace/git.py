@@ -640,6 +640,22 @@ async def repair_worktrees(root: Path) -> None:
     await run(root, "worktree", "repair")
 
 
+def main_of(tree: Path) -> Path | None:
+    """Return the main folder of a worktree, which may be gone, or ``None`` for others."""
+    with suppress(OSError):
+        link = Path((tree / ".git").read_text(encoding="utf-8").removeprefix("gitdir:").strip())
+        if link.parent.name == "worktrees":
+            return link.parents[2]
+    return None
+
+
+async def repair_worktree(root: Path, old: str, new: Path) -> None:
+    """Tell a repository where one of its worktrees is now, when it had one at ``old``."""
+    for link in (root / ".git/worktrees").glob("*/gitdir"):
+        if Path(link.read_text(encoding="utf-8").strip()).parent == Path(old):
+            await run(root, "worktree", "repair", str(new))
+
+
 async def remove_worktree(root: Path, path: Path, force: bool) -> None:
     """Delete a worktree's folder. Its branch stays, unless all of it is in another one."""
     branch = (await run(path, "branch", "--show-current")).strip()

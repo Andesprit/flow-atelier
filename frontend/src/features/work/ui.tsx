@@ -3,7 +3,7 @@ import {
   type ButtonHTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode,
 } from "react";
 import {
-  Check, Circle, CircleAlert, CircleCheck, CircleX, LoaderCircle, SquareTerminal,
+  Check, Circle, CircleAlert, CircleCheck, CircleStop, CircleX, LoaderCircle, SquareTerminal,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -68,9 +68,14 @@ export const STATES: Record<SessionState, { label: string; icon: typeof Circle; 
   ended: { label: "Ended", icon: Circle, tone: "text-muted-foreground/40" },
 };
 
-/** A state shown by shape as well as colour. */
-export function StateIcon({ state, terminal }: { state: SessionState; terminal?: boolean }) {
-  const { label, icon, tone } = STATES[state];
+/** How a flow that nobody has to look at any more ended. */
+const SEEN: Record<string, { label: string; icon: typeof Circle }> = {
+  failed: { label: "Failed", icon: CircleX }, cancelled: { label: "Stopped", icon: CircleStop }, end_turn: { label: "Done", icon: CircleCheck },
+};
+
+/** A state shown by shape as well as colour. `ended` says how the last turn ended. */
+export function StateIcon({ state, terminal, ended }: { state: SessionState; terminal?: boolean; ended?: string | null }) {
+  const { label, icon, tone } = { ...STATES[state], ...(state === "idle" && SEEN[ended ?? ""]) };
   const Icon = terminal && (state === "idle" || state === "ended") ? SquareTerminal : icon;
   return <Icon role="img" aria-label={label} className={cn("size-3.5 shrink-0", tone)} />;
 }

@@ -37,6 +37,8 @@ const toComposer = (flow: string) => document.querySelector<HTMLElement>(`[data-
 
 // It gives way when a phone's keyboard leaves little room.
 const card = "mb-2 overflow-y-auto rounded-md border border-warning bg-card p-3 outline-none";
+/** The answers stay in view below a long question. */
+export const answers = "sticky -bottom-3 -mx-3 -mb-3 mt-1 flex flex-wrap items-center gap-2 border-t border-border bg-card p-3";
 const answerButton = "h-auto min-h-9 whitespace-normal py-1.5 text-left font-sans text-body normal-case tracking-normal pointer-coarse:min-h-11";
 const From = ({ name }: { name?: string }) => (name ? <p className="mb-1.5 truncate text-label text-warning">{name}</p> : null);
 const More = ({ count }: { count: number }) => (
@@ -99,7 +101,7 @@ function Ask({ ask, more, items, session, focused, from }: {
       {(command || tool?.patch || tool?.text) && (
         <StepBody step={{ title: ask.title, ...tool, command }} />
       )}
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className={answers}>
         {options.map((option, index) => (
           <Button key={option.id} type="button" size="sm" disabled={sent}
             variant={index === 0 ? "default" : "outline"} className={answerButton}
@@ -153,7 +155,7 @@ function Held({ chat, focused, from }: { chat: ChatDetail; focused: boolean; fro
         </details>
       )}
       {read?.error && <p role="alert" className="mt-2 text-body text-destructive">{read.error}</p>}
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className={answers}>
         <Button type="button" size="sm" className={answerButton} disabled={sent || !read?.review} onClick={() => { if (!stray()) void decide(true); }}>Run it</Button>
         <Button type="button" size="sm" variant="outline" className={answerButton} disabled={sent} onClick={() => void decide(false)}>Do not run it</Button>
       </div>
@@ -214,8 +216,11 @@ function Form({ form, more, session, focused, from }: {
     if (await act(api.fillForm(session, form.id, given).then(() => true))) useGiven.setState(({ [form.id]: _, ...rest }) => rest, true);
     else setSent(false);
   };
+  const [adding, setAdding] = useState(0);  // Files on their way into an answer.
+  const onAdding = (more: 1 | -1) => setAdding((now) => now + more);
   const set = (field: FormField, value: FormValue) => {
-    const next = { ...values, [field.id]: value };
+    // As it is now: a file may arrive long after its field was drawn.
+    const next = { ...(useGiven.getState()[form.id] ?? usual), [field.id]: value };
     // Own words take the place of a ready answer, and the other way round.
     const note = noteOf(field);
     if (note && field.type === "choice") delete next[note.id];
@@ -227,7 +232,7 @@ function Form({ form, more, session, focused, from }: {
   const some = Object.values(values).some(filled);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (some && !open.length && !sent) void send(values);
+    if (some && !open.length && !sent && !adding) void send(values);
   };
   const showSend = !quick || filled(values[noteOf(only)?.id ?? ""]);
   return (
@@ -247,18 +252,18 @@ function Form({ form, more, session, focused, from }: {
                 {asked(field).small && <span className="mr-2 text-label font-normal text-muted-foreground">{asked(field).small}</span>}
                 {asked(field).main}
               </legend>
-              <Answers field={field} value={values[field.id]} onValue={(value) => set(field, value)} numbered={quick} />
+              <Answers field={field} value={values[field.id]} onValue={(value) => set(field, value)} onAdding={onAdding} numbered={quick} />
               {note && (
-                <Words className="mt-1.5" value={String(values[note.id] ?? "")} onValue={(value) => set(note, value)}
+                <Words className="mt-1.5" value={String(values[note.id] ?? "")} onValue={(value) => set(note, value)} onAdding={onAdding}
                   label={`Your own answer: ${asked(field).main}`} placeholder={field.options.length ? "Something else" : "Add a note"} />
               )}
             </fieldset>
           );
         })}
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className={answers}>
         {showSend && (
-          <Button type="submit" size="sm" className={answerButton} disabled={sent || !some || open.length > 0}
+          <Button type="submit" size="sm" className={answerButton} disabled={sent || !some || open.length > 0 || adding > 0}
             title={open.length ? `Answer “${asked(open[0]).main}” first` : undefined}>Send</Button>
         )}
         <Button type="button" size="sm" variant="ghost" className={answerButton} disabled={sent} onClick={() => void send({})}>
@@ -272,8 +277,8 @@ function Form({ form, more, session, focused, from }: {
 }
 
 /** The person's own words. A file they add becomes its path, for the agent to read it. */
-function Words({ value, onValue, label, placeholder, className }: {
-  value: string; onValue: (value: string) => void; label: string; placeholder?: string; className?: string;
+function Words({ value, onValue, onAdding, label, placeholder, className }: {
+  value: string; onValue: (value: string) => void; onAdding: (more: 1 | -1) => void; label: string; placeholder?: string; className?: string;
 }) {
   const chooser = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false);
@@ -281,10 +286,12 @@ function Words({ value, onValue, label, placeholder, className }: {
   latest.current = value;
   const add = async (files: File[]) => {
     setAdding(true);
+    onAdding(1);
     const kept = await Promise.all(files.map((file) => act(api.attach(file))));
     setAdding(false);
     const paths = kept.flatMap((file) => (file ? [file.path] : []));
     if (paths.length) onValue([latest.current.trim(), ...paths].filter(Boolean).join(" "));
+    onAdding(-1);
   };
   return (
     <div className={cn("flex items-center gap-1", className)}>
@@ -300,8 +307,8 @@ function Words({ value, onValue, label, placeholder, className }: {
   );
 }
 
-function Answers({ field, value, onValue, numbered }: {
-  field: FormField; value: FormValue | undefined; onValue: (value: FormValue) => void; numbered: boolean;
+function Answers({ field, value, onValue, onAdding, numbered }: {
+  field: FormField; value: FormValue | undefined; onValue: (value: FormValue) => void; onAdding: (more: 1 | -1) => void; numbered: boolean;
 }): ReactNode {
   if (field.type === "boolean") {
     return (
@@ -311,7 +318,7 @@ function Answers({ field, value, onValue, numbered }: {
     );
   }
   if (field.type === "string" && !field.secret) {
-    return <Words label={asked(field).main} value={String(value ?? "")} onValue={onValue} />;
+    return <Words label={asked(field).main} value={String(value ?? "")} onValue={onValue} onAdding={onAdding} />;
   }
   if (field.type !== "choice" && field.type !== "choices") {
     return (

@@ -122,7 +122,8 @@ const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u{e0000}-\u{e007f
 function useNewLink() {
   const { pathname, search, key } = useLocation();
   const navigate = useNavigate();
-  const known = useWork((s) => s.listed);
+  const listed = useWork((s) => s.listed);
+  const known = useData((s) => s.read) && listed;  // The folders as they are now, not as remembered.
   const done = useRef("");
   useEffect(() => {
     if (pathname !== "/work/new" || !known || done.current === key) return;
@@ -258,7 +259,7 @@ export function Now() {
         {now.map((session) => (
           <li key={session.id}>
             <button type="button" onClick={() => showSession(session)} className="flex min-h-15 w-full items-start gap-3 rounded-sm px-2.5 py-2 text-left active:bg-muted">
-              <span className="pt-1"><StateIcon state={session.state} terminal={session.kind === "terminal"} /></span>
+              <span className="pt-1"><StateIcon state={session.state} ended={session.ended} terminal={session.kind === "terminal"} /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{session.title}</span>

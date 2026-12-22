@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import re
 import secrets
 import shlex
@@ -558,11 +559,18 @@ class Workspace:
                     one._refresh()
 
     def lost(self) -> list[dict[str, Any]]:
-        """Return the folders, in the list or with flows, that are not where they were."""
+        """Return the folders, in the list or with flows, that are not where they were.
+
+        Each comes with the worktrees that lost it, where flows work.
+        """
+        trees: dict[str, list[str]] = {}
         places = {s.tree["project"] if s.tree else s.space for s in self.agents.values()}
+        for place in sorted(places):
+            if (main := git.main_of(Path(place))) and not main.is_dir():
+                trees.setdefault(str(main), []).append(place)
         listed = self.spaces.missing()
-        return [{"path": p, "listed": p in listed}
-                for p in sorted(places | listed) if not Path(p).is_dir()]
+        return [{"path": p, "listed": p in listed, "trees": trees.get(p, [])}
+                for p in sorted({*places, *listed, *trees}) if not Path(p).is_dir()]
 
     async def found(self, old: str, new: str) -> str:
         """Go on elsewhere with all that was in a folder that is not where it was.
@@ -579,8 +587,13 @@ class Workspace:
             raise WorkspaceError("Stop the agents that work there first")
         path = path.resolve()
         self.spaces.replace(old, path)
-        if (path / ".git").is_dir():
-            await git.repair_worktrees(path)
+        # A worktree that is something else by now cannot be repaired, and the rest goes on.
+        with suppress(WorkspaceError):
+            if (path / ".git").is_dir():
+                await git.repair_worktrees(path)
+            else:
+                for main in self.spaces.projects():
+                    await git.repair_worktree(main, old, path)
         for session in self.agents.values():
             if session.tree and session.tree["project"] == old:
                 session.tree["project"] = str(path)
@@ -899,8 +912,15 @@ class Workspace:
         """Get a new worktree ready: with the project's workflows, and the person's commands."""
         flows = ".atelier/conduits"
         if (main / flows).is_dir() and await git.ignores_workflows(path):
+            def there(folder: str, names: list[str]) -> list[str]:
+                """Name what the branch has itself."""
+                its = path / flows / Path(folder).relative_to(main / flows)
+                return [n for n in names if os.path.lexists(its / n) and not (
+                    (its / n).is_dir() and not (its / n).is_symlink()
+                    and (Path(folder) / n).is_dir() and not (Path(folder) / n).is_symlink())]
+
             await asyncio.to_thread(shutil.copytree, main / flows, path / flows, symlinks=True,
-                                    dirs_exist_ok=True)
+                                    dirs_exist_ok=True, ignore=there)
         folders = await self.spaces.view()
         actions = next((f["actions"] for f in folders if f["path"] == str(main.resolve())), [])
         for action in actions:
@@ -923,6 +943,7 @@ class Workspace:
             raise WorkspaceError("This worktree has changes that are not committed")
         here = [s for s in self.agents.values() if s.space == str(tree)]
         for session in here:
+            session.hush()
             await session.halt()
         for terminal in [t for t in self.terminals.values() if t.space == str(tree)]:
             await self.close_terminal(terminal.id)

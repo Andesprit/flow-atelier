@@ -8,13 +8,15 @@ import type { Item } from "@/features/work/types";
 vi.mock("@/features/work/api", () => ({ reason: String, api: new Proxy({}, { get: () => () => Promise.resolve({}) }) }));
 
 const text = (id: string, said: string) => ({ id, at: 1, kind: "assistant", text: said });
-const step = (id: string) => ({ id, at: 1, kind: "tool", title: `Read ${id}`, tool: "read", status: "completed" });
+const step = (id: string, more = {}) => ({ id, at: 1, kind: "tool", title: `Read ${id}`, tool: "read", status: "completed", ...more });
 const user = (id: string) => ({ id, at: 1, kind: "user", text: `message ${id}`, files: [], images: [] });
 const end = (id: string, reason = "end_turn") => ({ id: `${id}-end`, at: 1, kind: "turn_end", reason, seconds: 5, files: [], before: null, after: null });
 const turn = (id: string, reason?: string) => [
   user(id), text(`${id}1`, `look ${id}`), step(`${id}2`), text(`${id}3`, `found ${id}`), step(`${id}4`), text(`${id}5`, `answer ${id}`), end(id, reason),
 ] as unknown as Item[];
-const draw = (items: Item[]) => <div data-flow="c"><Transcript items={items} session="c" space="/demo" working={false} /></div>;
+const draw = (items: unknown[], working = false) => (
+  <div data-flow="c"><Transcript items={items as Item[]} session="c" space="/demo" working={working} /></div>
+);
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -70,7 +72,35 @@ describe("the way to an answer", () => {
   });
 
   it("keeps a single group of steps as it is", () => {
-    render(draw([user("a"), step("a1"), step("a2"), text("a3", "answer a"), end("a")] as unknown as Item[]));
+    render(draw([user("a"), step("a1"), step("a2"), text("a3", "answer a"), end("a")]));
     screen.getByText("Read a1");
+  });
+
+  it("ends before what failed after the last words", () => {
+    render(draw([user("a"), text("a1", "I look"), step("a2"), text("a3", "I fixed it"), step("a4"), text("a5", "Now the tests"),
+      step("a6", { tool: "execute", title: "npm test", status: "failed", exitCode: 1, command: "npm test" }), end("a")]));
+    screen.getByText(/exit 1|failed/i);
+  });
+
+  it("counts the steps that come in with earlier messages", () => {
+    const steps = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => step(`s${from + i}`));
+    const rest = [text("t1", "x"), step("m1"), text("t2", "y"), step("m2"), text("t3", "done"), end("a")];
+    const { rerender } = render(draw([...steps(150, 160), ...rest]));
+    screen.getByRole("button", { name: "Read 12 files" });
+    rerender(draw([user("a"), ...steps(0, 160), ...rest]));
+    screen.getByRole("button", { name: "Read 162 files" });
+  });
+
+  it("does not move the page while the next answer comes in", () => {
+    const talk = Array.from({ length: 12 }, (_, i) => [user(`q${i}`), text(`a${i}`, `answer ${i}`), end(`q${i}`)]).flat();
+    const long = Array.from({ length: 40 }, (_, i) => [text(`w${i}`, `word ${i}`), step(`s${i}`)]).flat();
+    const { rerender } = render(draw([...talk, user("big"), ...long], true));  // Opened while the agent works.
+    const done = [...talk, user("big"), ...long, text("fin", "the end"), end("big")];
+    rerender(draw(done, true));
+    rerender(draw([...done, user("next")], true));
+    const top = () => document.querySelector("[data-flow]")!.textContent!.match(/answer \d+|message q\d+/)?.[0];
+    const before = top();
+    rerender(draw([...done, user("next"), ...long.slice(0, 6).map((i) => ({ ...i, id: `n${i.id}` }))], true));
+    expect(top()).toBe(before);
   });
 });

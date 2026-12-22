@@ -72,7 +72,7 @@ function Try({ session, space }: { session: Session; space: string }) {
     <article className="rounded-sm border border-border">
       <button type="button" onClick={() => void showSession(session, apart ? "tab" : "row")} title="Show the whole conversation"
         className="flex min-h-10 w-full items-center gap-2.5 px-3 text-left text-body hover:bg-muted pointer-coarse:min-h-11">
-        <StateIcon state={session.state === "idle" ? "done" : session.state} />
+        <StateIcon state={session.state === "idle" && (session.ended ?? "end_turn") === "end_turn" ? "done" : session.state} ended={session.ended} />
         <span className="min-w-0 truncate font-medium">{session.title}</span>
         <span className="min-w-0 flex-1 truncate text-label text-muted-foreground">{!over(session) && session.line}</span>
         <span className="shrink-0 text-label tabular-nums text-muted-foreground">

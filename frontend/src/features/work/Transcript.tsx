@@ -16,7 +16,7 @@ import { GoOn } from "./Later";
 import { CopyIcon, Markdown } from "./Markdown";
 import { again, Retry, unheard } from "./Retry";
 import { RunCard, Saved } from "./RunThread";
-import { blocks, Fold, foldWays, Plan, plural, Steps, WayRow } from "./Steps";
+import { blocks, Fold, foldWays, Plan, plural, Steps, WayRow, type Block } from "./Steps";
 import { Picture, shownAs, Showing } from "./Shown";
 import { more, useWork, whole } from "./store";
 import { FlowCard, Reported } from "./Subflows";
@@ -254,7 +254,8 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
   }, [items, opened, ended]);
   // The first one drawn. The ones after it are drawn too, so nothing moves while someone reads.
   const [first, setFirst] = useState(() => all[Math.max(0, all.length - PAGE)]?.id);
-  const at = all.findIndex((block) => block.id === first || (block.kind === "steps" && block.steps.some((step) => step.id === first)));
+  const holds = (block: Block): boolean => block.id === first || (block.kind === "steps" && block.steps.some((step) => step.id === first));
+  const at = all.findIndex((block) => (block.kind === "way" ? block.id === first || block.blocks.some(holds) : holds(block)));
   const begin = at < 0 ? Math.max(0, all.length - PAGE) : at;
   const shown = all.slice(begin);
   const top = useRef<HTMLButtonElement>(null);
@@ -356,7 +357,7 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
                     onClick={() => void act(api.rewind(session, item.id)).then(filesChanged)}>Undo</button>
                 )}
                 {item.resets !== undefined && !working && !shown.slice(index).some((later) => later.kind === "item" && later.item.kind === "user") && <GoOn chat={session} resets={item.resets} />}
-                {!working && item.id === lastNotice && <Retry notice={item} message={failed} chat={session} space={space}
+                {!working && item.id === lastNotice && <Retry notice={item} message={failed} chat={session} space={space} workflow={!!workflowOf(failed?.to)}
                   stopped={item.tone === "error" && !workflowOf(asked?.to) && !shown.slice(index).some((later) => later.kind === "item" && later.item.kind === "user")} />}
               </p>
             );

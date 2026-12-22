@@ -198,8 +198,10 @@ class Subflows:
         if len(self.under(root)) + self._making[root.id] >= TOTAL:
             raise WorkspaceError(f"This flow already started {TOTAL} subflows. Do the rest here.")
         self._making[root.id] += 1  # A model often starts several at once.
+        turn = caller.turn
         try:
-            return await self._make(caller, task, title, agent, model, worktree, workflow, inputs)
+            return await self._make(caller, task, title, agent, model, worktree, workflow, inputs,
+                                    lambda: caller.stopping or caller.turn is not turn)
         finally:
             self._making[root.id] -= 1
 
@@ -209,7 +211,8 @@ class Subflows:
             raise WorkspaceError(f"{RUNNING} subflows already work. Wait for one to end.")
 
     async def _make(self, caller: AgentSession, task: str, title: str, agent: str, model: str,
-                    worktree: bool, workflow: str, inputs: dict[str, str] | None) -> str:
+                    worktree: bool, workflow: str, inputs: dict[str, str] | None,
+                    over: Callable[[], bool]) -> str:
         message: dict[str, Any] = {"text": task}
         if workflow:
             if caller.level == "plan":
@@ -234,6 +237,11 @@ class Subflows:
             message["brief"] = "\n\n".join(
                 [BRIEF, OWN_COPY.format(branch=branch) if branch else SHARED])
         child = await self.hub.new_chat(space, harness, caller.level, picked, parent=caller.id)
+        if over():  # The person stopped the flow while this one was made.
+            await self.hub.delete_chat(child.id)
+            if branch:
+                await self.hub.remove_worktree(caller.space, space, True)
+            raise WorkspaceError("The person stopped this flow")
         if title:
             child.title, child.named = _title(title), True
         child.owes = True
@@ -555,6 +563,10 @@ class Subflows:
         family = [s for s in self.under(session) if every or s.owes or s.trial]
         for child in family:
             child.owes = child.trial = False
+            if every:  # They go out of sight, so nothing may begin there.
+                child.hush()
+        if every:
+            session.hush()
         await asyncio.gather(*(s.stop() for s in (session, *family)))
 
     def catch_up(self) -> None:

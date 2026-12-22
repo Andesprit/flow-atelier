@@ -29,6 +29,12 @@ async function sendAgain(chat: string, item: UserItem) {
   if (!(await act(api.sendMessage(chat, message).then(() => true)))) addDraft(chat, again(full));
 }
 
+/** Put a workflow's inputs back in its form, where the person reads what it may do now. */
+async function openForm(chat: string, item: UserItem) {
+  const full = await act(whole(chat, item));
+  if (full && (await act(api.cutChat(chat, item.id, false)))) addDraft(chat, again(full));
+}
+
 async function signIn(space: string, chat: string, way: string) {
   const done = await act(api.signIn(chat, way));
   if (!done) return;
@@ -38,8 +44,8 @@ async function signIn(space: string, chat: string, way: string) {
 }
 
 /** What the person can do about a message that failed: sign in to the agent, and send it again or go on. */
-export function Retry({ notice, message, chat, space, stopped }: {
-  notice: NoticeItem; message?: UserItem; chat: string; space: string;
+export function Retry({ notice, message, chat, space, stopped, workflow }: {
+  notice: NoticeItem; message?: UserItem; chat: string; space: string; workflow?: boolean;
   /** The turn ended before the agent was ready. */
   stopped: boolean;
 }) {
@@ -57,8 +63,8 @@ export function Retry({ notice, message, chat, space, stopped }: {
         </button>
       ))}
       {message && (
-        <button type="button" className={link} disabled={busy} onClick={() => void go(sendAgain(chat, message))}>
-          <RotateCw className="size-3.5" /> Send the message again
+        <button type="button" className={link} disabled={busy} onClick={() => void go(workflow ? openForm(chat, message) : sendAgain(chat, message))}>
+          <RotateCw className="size-3.5" /> {workflow ? "Go back to its form" : "Send the message again"}
         </button>
       )}
       {!message && stopped && notice.resets === undefined && (

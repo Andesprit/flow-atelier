@@ -29,6 +29,8 @@ export interface Session {
   parent?: string | null;
   /** What it does now, or what it said last. */
   line?: string;
+  /** Why its last turn ended. */
+  ended?: string | null;
   /** The project of its worktree, when that is deleted. */
   was?: string | null;
 }
@@ -68,6 +70,8 @@ export interface LostFolder {
   path: string;
   /** The person added it to the list. Others only have flows. */
   listed: boolean;
+  /** Its worktrees with flows, which are still where they were. */
+  trees?: string[];
 }
 
 export interface FolderAction {

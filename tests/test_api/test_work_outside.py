@@ -74,6 +74,14 @@ def test_it_says_how_the_flow_ended(serve, project, atelier):
     assert "Sign in first" in run("send", id, "two", "--wait", exits=1).stderr
 
 
+def test_it_says_the_questions_of_the_agent(serve, project, atelier):
+    schema = {"type": "object", "properties": {"name": {
+        "type": "string", "title": "What is the new name?"}}}
+    run = atelier(serve(turns=[{"question": {"message": "", "requestedSchema": schema}}]))
+    asked = run("start", "one", "--in", str(project), "--agent", "fake", "--wait", exits=2)
+    assert "It asks: What is the new name?" in asked.stderr
+
+
 def test_what_is_wrong_is_said(serve, project, atelier):
     client = serve(turns=[])
     run = atelier(client)

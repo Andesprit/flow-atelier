@@ -60,7 +60,7 @@ export function viewName(space: string, view: View, sessions: Session[]): { name
   const session = sessionOf(view, sessions);
   switch (view.kind) {
     case "chat":
-      return { name: session?.title ?? "Flow", icon: session ? <StateIcon state={session.state} /> : <MessageSquare /> };
+      return { name: session?.title ?? "Flow", icon: session ? <StateIcon state={session.state} ended={session.ended} /> : <MessageSquare /> };
     case "terminal":
       return { name: session?.title ?? "Terminal", icon: session ? <StateIcon state={session.state} terminal /> : <SquareTerminal /> };
     case "file":

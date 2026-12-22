@@ -6,9 +6,10 @@ import { api } from "./api";
 import { Asks } from "./Asks";
 import { panes, useLayout } from "./layout";
 import { Markdown } from "./Markdown";
+import { Requests, useRun } from "./RunThread";
 import { Fold, plural } from "./Steps";
 import { useWork, watch, type Transcript } from "./store";
-import type { ChatDetail, FlowItem, Session, UserItem } from "./types";
+import type { ChatDetail, FlowItem, RunItem, Session, UserItem } from "./types";
 import { IconButton, StateIcon } from "./ui";
 
 const GOING = ["working", "blocked"];
@@ -35,7 +36,7 @@ export const FlowCard = memo(function FlowCard({ item, space }: { item: FlowItem
   return (
     <button type="button" onClick={() => beside(space, session)} title="Show this subflow beside"
       className="my-1.5 flex min-h-11 w-full items-center gap-2.5 rounded-sm border border-border px-3 py-1.5 text-left text-body transition-colors hover:border-border-strong hover:bg-muted">
-      <StateIcon state={session.state === "idle" ? "done" : session.state} />
+      <StateIcon state={session.state === "idle" && (session.ended ?? "end_turn") === "end_turn" ? "done" : session.state} ended={session.ended} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className="truncate">{session.title}</span>
@@ -101,7 +102,7 @@ export function AtWork({ id, space, focused, shown }: {
                   <span className="max-w-[60%] shrink-0 truncate">{session.title}</span>
                   <span className="min-w-0 flex-1 truncate text-label text-muted-foreground">{session.line}</span>
                 </button>
-                <IconButton label={`Stop ${session.title}`} onClick={() => void act(api.stop(session.id))}><Square className="size-3!" /></IconButton>
+                <IconButton label={`Stop ${session.title}`} onClick={() => void act(api.stop(session.id))}><Square className="size-3! fill-current" /></IconButton>
               </li>
             ))}
           </ul>
@@ -115,7 +116,15 @@ export function AtWork({ id, space, focused, shown }: {
 function Blocked({ session, focused }: { session: Session; focused: boolean }) {
   useEffect(() => watch(session.id), [session.id]);
   const chat = useWork((s) => s.chats[session.id]) as Transcript<ChatDetail> | undefined;
-  return chat ? <Asks chat={chat.detail} items={chat.items} focused={focused} from={session.title} /> : null;
+  const run = chat?.items.filter((item): item is RunItem => item.kind === "run").pop();
+  if (!chat) return null;
+  if (run && !chat.detail.held) return <RunAsks flow={run.flow} focused={focused} from={session.title} />;
+  return <Asks chat={chat.detail} items={chat.items} focused={focused} from={session.title} />;
+}
+
+function RunAsks(asks: { flow: string; focused: boolean; from: string }) {
+  useRun(asks.flow);
+  return <Requests {...asks} />;
 }
 
 /** The way back from a subflow to the flow it belongs to. */

@@ -209,7 +209,8 @@ def test_flows_go_on_where_their_renamed_folder_is(serve, project, tmp_path, hea
         "space": space, "harness": "fake", "level": "ask", "picked": {}})
 
     old.rename(now)
-    assert client.get("/work/spaces").json()["lost"] == [{"path": space, "listed": True}]
+    assert client.get("/work/spaces").json()["lost"] == [
+        {"path": space, "listed": True, "trees": [tree]}]
     assert client.post("/work/spaces/found", json={
         "path": space, "now": str(tmp_path / "nowhere")}).status_code == 422
     answer = client.post("/work/spaces/found", json={"path": space, "now": str(now)})

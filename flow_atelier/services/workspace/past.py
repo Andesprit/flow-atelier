@@ -121,7 +121,9 @@ def places() -> list[str]:
     for _, file in sorted(files, reverse=True)[:FILES]:
         with suppress(OSError, ValueError):
             with file.open("rb") as read:
-                said = WHERE.search(read.read(65536))
+                # It comes early, but a long first message may be before it.
+                said = WHERE.search(start := read.read(65536)) or WHERE.search(
+                    start + read.read(2_000_000))
             if said is None or said[1] in seen:
                 continue
             seen.add(said[1])

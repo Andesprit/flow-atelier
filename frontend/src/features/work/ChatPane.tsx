@@ -20,7 +20,7 @@ import { Snoozed } from "./Snooze";
 import { AtWork, Parent } from "./Subflows";
 import { Transcript } from "./Transcript";
 import type { ChatDetail, Level, PlanItem, RunItem } from "./types";
-import { Clock, Menu, type MenuItem } from "./ui";
+import { Clock, Menu, STATES, type MenuItem } from "./ui";
 import { About } from "./WorkflowForm";
 
 export function ChatPane({ id, space, pane, focused, visible }: {
@@ -130,8 +130,10 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
     </>}>
       <div ref={talk} data-flow={detail.id}><Transcript items={items} earlier={earlier} before={before} session={detail.id} parent={detail.parent ?? undefined} space={space} working={working} pinned={plan?.id} /></div>
       <Quote area={talk} session={detail.id} />
+      {/* Not the clock, or a screen reader would read out every second. */}
+      <p role="status" className="sr-only">{STATES[detail.state === "idle" ? "done" : detail.state].label}</p>
       {detail.state === "working" && (
-        <p role="status" className="mt-3 flex items-center gap-2 text-body text-muted-foreground">
+        <p className="mt-3 flex items-center gap-2 text-body text-muted-foreground">
           <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-primary" />
           {detail.stopping ? "Stopping…" : detail.connecting ? `Starting ${detail.harness}…` : <Clock since={turn[0]?.at} label="Working" />}
         </p>

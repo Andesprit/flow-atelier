@@ -59,7 +59,7 @@ export const IconButton = forwardRef<
 ));
 IconButton.displayName = "IconButton";
 
-const STATES: Record<SessionState, { label: string; icon: typeof Circle; tone: string }> = {
+export const STATES: Record<SessionState, { label: string; icon: typeof Circle; tone: string }> = {
   working: { label: "Working", icon: LoaderCircle, tone: "text-primary animate-spin [animation-duration:1.6s]" },
   blocked: { label: "Needs you", icon: CircleAlert, tone: "text-warning" },
   failed: { label: "Failed", icon: CircleX, tone: "text-destructive" },

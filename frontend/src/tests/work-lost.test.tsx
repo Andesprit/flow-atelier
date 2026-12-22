@@ -78,6 +78,19 @@ it("a comment that is being written stays, and goes to the flow it named", async
   expect(useDrafts.getState().drafts.a.text).toBe("Say four");
 });
 
+it("a screen reader hears that the agent works and that it is done, not each second", () => {
+  begin();
+  const state = (now: Session["state"]) => act(() => useWork.setState((s) => ({ chats: { a: { ...s.chats.a, detail: { ...detail("a"), state: now } } } })));
+  state("working");
+  render(<MemoryRouter><ChatPane id="a" space="/demo" focused visible pane="p" /></MemoryRouter>);
+  const said = screen.getByRole("status");
+  expect(said.textContent).toBe("Working");
+  state("blocked");
+  expect(said.textContent).toBe("Needs you");
+  state("idle");
+  expect(said.textContent).toBe("Done");
+});
+
 it("find opens the long message that has the words", async () => {
   vi.stubGlobal("CSS", { escape: (text: string) => text });
   Range.prototype.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;

@@ -14,16 +14,18 @@ import Workspace from "@/features/work/Workspace";
 const server = vi.hoisted(() => ({
   phone: { on: true, port: 8470, tailscale: false, addresses: [] as unknown[], devices: [] as unknown[] },
   turned: [] as boolean[],
+  login: { supported: false, on: false },
 }));
 vi.mock("@/features/work/api", () => {
   const spaces = { spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], suggested: [] };
   const answers: Record<string, () => unknown> = {
     spaces: () => spaces, files: () => ({ files: [], truncated: false }), agents: () => [], workflows: () => [], editors: () => [],
-    phone: () => server.phone, phoneCode: () => ({ code: "ABCD2345", until: Date.now() / 1000 + 600 }),
+    phone: () => server.phone, atLogin: () => server.login, phoneCode: () => ({ code: "ABCD2345", until: Date.now() / 1000 + 600 }),
   };
   return {
     reason: String,
     api: new Proxy({}, { get: (_, name: string) => (...args: unknown[]) => {
+      if (name === "setAtLogin") return Promise.resolve({ supported: true, on: args[0] });
       if (name === "setPhone") server.phone = { ...server.phone, on: args[0] as boolean };
       return Promise.resolve(name === "setPhone" ? server.phone : answers[name]?.() ?? {});
     } }),
@@ -143,5 +145,19 @@ describe("pairing", () => {
     expect(picture()).not.toBe(first);
     fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
     await screen.findByRole("button", { name: "Turn on phone access" });
+  });
+
+  it("starts Atelier at sign-in, where the computer can", async () => {
+    server.login = { supported: false, on: false };
+    const { unmount } = render(<PhoneDialog onClose={() => {}} />);
+    await screen.findByRole("button", { name: "Turn on phone access" });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    unmount();
+    server.login = { supported: true, on: false };
+    render(<PhoneDialog onClose={() => {}} />);
+    const box = await screen.findByRole<HTMLInputElement>("checkbox", { name: /^Start Atelier when I sign in/ });
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    await waitFor(() => expect(box.checked).toBe(true));
   });
 });

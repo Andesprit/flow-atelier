@@ -88,7 +88,7 @@ HELP_PANELS = {
     "Inspect and recover": (
         "status", "logs", "outputs", "diagnose", "wait", "stop", "compare", "timing", "history",
     ),
-    "Schedule": ("schedule",),
+    "Schedule": ("schedule", "service"),
     "Share packages": ("install", "update", "uninstall"),
     "Remote": ("runner",),
     "Advanced integrations": ("serve-hooks", "errors", "notify", "meetings-intake"),
@@ -303,6 +303,7 @@ from flow_atelier.cli.commands import (  # noqa: E402, F401
     schema,
     self_update,
     serve,
+    service,
     show,
     status,
     stop,

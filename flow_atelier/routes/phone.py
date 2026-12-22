@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from flow_atelier.services.api.phone import DEVICE, Phone, addresses
+from flow_atelier.services.scheduler.service import ServiceError
 
 router = APIRouter(prefix="/phone", tags=["phone"])
 
@@ -44,6 +45,26 @@ async def switch(body: Switch, phone: Here) -> dict[str, Any]:
             409, f"Port {phone.port} is in use, most likely by another Atelier server: {exc}"
         ) from exc
     return await read(phone)
+
+
+@router.get("/at-login")
+def read_at_login(request: Request, phone: Here) -> dict[str, Any]:
+    """Say whether Atelier starts when the person signs in to this computer."""
+    try:
+        return {"supported": True, "on": request.app.state.at_login.on}
+    except ServiceError:
+        return {"supported": False, "on": False}
+
+
+@router.put("/at-login")
+def switch_at_login(body: Switch, request: Request, phone: Here) -> dict[str, Any]:
+    """Start Atelier at each sign-in, or no longer."""
+    try:
+        at_login = request.app.state.at_login
+        at_login.turn_on() if body.on else at_login.turn_off()
+    except (OSError, ServiceError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return read_at_login(request, phone)
 
 
 @router.post("/code")

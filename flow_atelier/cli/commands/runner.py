@@ -16,7 +16,7 @@ from flow_atelier.services.runner.local import Local
 from flow_atelier.services.runner.worker import Worker
 from flow_atelier.services.scheduler.service import (
     ServiceError,
-    scheduler_service,
+    login_service,
     service_environment,
 )
 from flow_atelier.services.store.events import file_lock
@@ -200,7 +200,7 @@ runner.add_typer(service, name="service")
 def _change_service(install: bool) -> None:
     local = _local()
     try:
-        manager = scheduler_service(runner=True)
+        manager = login_service("runner")
         with file_lock(local.root / "execution.lock", wait=False) as idle:
             if not idle:
                 raise ServiceError("Wait for the current job to finish first.")
@@ -240,7 +240,7 @@ def service_uninstall():
 def service_status():
     """Show the OS login service and log location."""
     try:
-        manager = scheduler_service(runner=True)
+        manager = login_service("runner")
         state = manager.status()
     except ServiceError as exc:
         raise typer.BadParameter(str(exc)) from None

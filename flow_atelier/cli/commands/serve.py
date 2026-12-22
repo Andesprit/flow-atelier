@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import http.client
+import json
 import logging
 import os
 import sys
@@ -20,6 +22,7 @@ from flow_atelier.core.settings import AtelierSettings
 from flow_atelier.modules.liveness import is_runner_alive
 from flow_atelier.schemas.api import ScheduledJob
 from flow_atelier.schemas.log import TaskEvent
+from flow_atelier.services.at_login import begin, taken
 from flow_atelier.services.scheduler import (
     SchedulerAlreadyRunning,
     SchedulerDaemon,
@@ -65,6 +68,22 @@ class _IdleClock:
         return 0.0 if self.open else time.monotonic() - self.last
 
 
+def _listed_by_running(host: str, port: int, token: str) -> bool:
+    """Whether another Atelier server has the port; it then lists this folder too."""
+    connection = http.client.HTTPConnection(host, port, timeout=10)
+    try:
+        connection.request("POST", "/work/spaces", json.dumps({"path": str(Path.cwd())}), {
+            "Content-Type": "application/json",
+            **({"Authorization": f"Bearer {token}"} if token else {}),
+        })
+        with connection.getresponse() as response:
+            return response.status == 200 and "path" in json.loads(response.read(10_000))
+    except (OSError, ValueError, TypeError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
 @app.command(
     "serve",
     help="Start the dashboard server, with the embedded scheduler.",
@@ -101,6 +120,15 @@ def serve_cmd(
         "running flow in this directory and no scheduled run. 0 (default) "
         "keeps the server up until you stop it."
     ),
+    at_login: Path | None = typer.Option(
+        None, "--at-login", hidden=True,
+        help="Work in this folder and wait for the port. `atelier service` sets it.",
+    ),
+    global_atelier_dir: Path | None = typer.Option(None, "--global-atelier-dir", hidden=True),
+    log_file: Path | None = typer.Option(
+        None, "--log-file", hidden=True,
+        help="Append all output to this file. The Windows login service sets it.",
+    ),
 ) -> None:
     """Run the FastAPI HTTP and WebSocket server with the embedded scheduler.
 
@@ -114,7 +142,16 @@ def serve_cmd(
     :param open_browser: open the dashboard once the server is up.
     :param idle_exit: minutes of idleness before the server stops itself;
         0 never stops.
+    :param at_login: the folder to work in, when the login service starts this.
+    :param global_atelier_dir: the global store, which that service cannot know.
+    :param log_file: file that receives stdout and stderr, for consoles nobody sees.
     """
+    if global_atelier_dir is not None:
+        os.environ["ATELIER_GLOBAL_ATELIER_DIR"] = str(global_atelier_dir)
+    if log_file is not None:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        sys.stdout = sys.stderr = log_file.open("a", encoding="utf-8", buffering=1)
+
     import uvicorn
 
     # Imported here so other commands never pay for FastAPI start-up.
@@ -125,8 +162,16 @@ def serve_cmd(
         level=getattr(logging, log_level.upper(), logging.INFO),
         format="%(asctime)s %(levelname)-7s %(name)s — %(message)s",
     )
+    if at_login is not None:
+        begin(at_login, host, port)
 
     settings = AtelierSettings()
+    if port and taken(host, port) and _listed_by_running(host, port, settings.api_token):
+        console.print(f"Atelier already runs at [bold]http://{host}:{port}[/bold]. "
+                      "This folder is in its list now.")
+        if open_browser:
+            webbrowser.open(f"http://{host}:{port}")
+        raise typer.Exit(0 if open_browser else 1)
 
     # Conduits and flows resolve exactly as they do for the CLI: project store
     # (./.atelier) first, global store (~/.atelier) as fallback. Rooting the
@@ -332,8 +377,17 @@ def serve_cmd(
                 )
                 server.should_exit = True
 
+    async def _open_workspace() -> None:
+        """Follow the flows with no page open, once no other server does."""
+        while True:
+            try:
+                return api_app.state.workspace.start()
+            except WorkspaceError:
+                await asyncio.sleep(10)
+
     async def _run() -> None:
         """Start uvicorn and print the actual bind address once it is ready."""
+        opening = None
         serve_task = asyncio.create_task(server.serve())
         idle_watch = asyncio.create_task(_stop_when_idle()) if idle_exit else None
         # Wait for uvicorn to bind so we can print the actual port.
@@ -365,8 +419,13 @@ def serve_cmd(
         page_host = "127.0.0.1" if wildcard_bind else f"[{host}]" if ":" in host else host
         if server.started:
             api_app.state.workspace.address = f"http://{page_host}:{actual}"
+            api_app.state.at_login.running = at_login is not None
+            if port and not idle_exit:
+                api_app.state.at_login.port = port
             await api_app.state.phone.resume()
-            if not idle_exit and api_app.state.workspace.later.path.exists():
+            if at_login is not None:
+                opening = asyncio.create_task(_open_workspace())
+            elif not idle_exit and api_app.state.workspace.later.path.exists():
                 with suppress(WorkspaceError):  # Another server sends the planned messages.
                     api_app.state.workspace.start()
         stops = f", stops after {idle_exit:g} idle minutes" if idle_exit else ""
@@ -379,6 +438,8 @@ def serve_cmd(
         if open_browser and server.started:
             webbrowser.open(f"http://{page_host}:{actual}")
         await serve_task
+        if opening is not None:
+            opening.cancel()
         if exit_with_stdin:
             loop.remove_reader(fd)
             # Let cancelled HTTP runs reap their subprocesses before asyncio.run closes.

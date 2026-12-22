@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 
 from flow_atelier.cli import app
 from flow_atelier.services.runner.local import Local
-from flow_atelier.services.scheduler.service import Launchd, scheduler_service
+from flow_atelier.services.scheduler.service import Launchd, login_service
 from flow_atelier.services.store.events import file_lock
 from tests.runner.plane import Plane
 from tests.services.scheduler.test_service import FakeManager
@@ -28,9 +28,9 @@ def test_service_install_has_no_tokens_and_does_not_touch_scheduler(
         ("launchctl", "print", target): [(113, "absent")],
         ("launchctl", "bootout", target): [(113, "absent"), (113, "absent")],
     })
-    service = (Launchd(tmp_path, fake, uid=501, runner=True) if platform == "darwin" else
-               scheduler_service(platform, {}, tmp_path, fake, runner=True))
-    monkeypatch.setattr("flow_atelier.cli.commands.runner.scheduler_service",
+    service = (Launchd(tmp_path, fake, uid=501, kind="runner") if platform == "darwin" else
+               login_service("runner", platform, {}, tmp_path, fake))
+    monkeypatch.setattr("flow_atelier.cli.commands.runner.login_service",
                         lambda runner: service)
 
     def invoke(command):
@@ -60,7 +60,7 @@ def test_service_install_has_no_tokens_and_does_not_touch_scheduler(
 
 
 def test_runner_task_uses_distinct_name_and_log(tmp_path):
-    manager = scheduler_service("win32", {"USERNAME": "test"}, tmp_path, runner=True)
+    manager = login_service("runner", "win32", {"USERNAME": "test"}, tmp_path)
     assert manager.definition == "Flow Atelier Runner"
     xml = manager.task_xml(["atelier", "runner", "start"], tmp_path)
     assert "runner.log" in xml and "runner start" in xml and "scheduler.log" not in xml

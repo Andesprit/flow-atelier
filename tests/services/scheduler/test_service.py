@@ -13,18 +13,19 @@ from pathlib import Path
 import pytest
 
 from flow_atelier.services.scheduler.service import (
-    LAUNCHD_LABEL,
-    SYSTEMD_UNIT,
-    TASK_NAME,
     Launchd,
     ServiceError,
     Systemd,
     TaskScheduler,
     daemon_argv,
-    scheduler_service,
+    login_service,
     service_environment,
 )
 from flow_atelier.services.scheduler.store import SchedulerAlreadyRunning, ScheduleStore
+
+LAUNCHD_LABEL = "com.andesprit.atelier.scheduler"
+SYSTEMD_UNIT = "atelier-scheduler.service"
+TASK_NAME = "Flow Atelier Scheduler"
 
 
 class FakeManager:
@@ -184,16 +185,16 @@ def test_systemd_status_and_uninstall(tmp_path):
 
 def test_platform_selection(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "getuid", lambda: 501, raising=False)
-    assert isinstance(scheduler_service("darwin", {}, tmp_path), Launchd)
-    linux = scheduler_service("linux", {"XDG_CONFIG_HOME": str(tmp_path / "xdg")}, tmp_path)
+    assert isinstance(login_service("scheduler", "darwin", {}, tmp_path), Launchd)
+    linux = login_service("scheduler", "linux", {"XDG_CONFIG_HOME": str(tmp_path / "xdg")}, tmp_path)
     assert isinstance(linux, Systemd)
     assert linux.definition == tmp_path / "xdg/systemd/user" / SYSTEMD_UNIT
-    assert scheduler_service("linux", {}, tmp_path).definition == tmp_path / ".config/systemd/user" / SYSTEMD_UNIT
-    windows = scheduler_service("win32", {}, tmp_path)
+    assert login_service("scheduler", "linux", {}, tmp_path).definition == tmp_path / ".config/systemd/user" / SYSTEMD_UNIT
+    windows = login_service("scheduler", "win32", {}, tmp_path)
     assert isinstance(windows, TaskScheduler)
     assert windows.definition == TASK_NAME
     with pytest.raises(ServiceError, match="macOS, Linux and Windows"):
-        scheduler_service("freebsd14", {}, tmp_path)
+        login_service("scheduler", "freebsd14", {}, tmp_path)
 
 
 WINDOWS_ENV = {"USERNAME": "ana", "USERDOMAIN": "DESK", "SystemRoot": r"C:\Windows"}

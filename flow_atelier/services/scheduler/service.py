@@ -1,7 +1,9 @@
-"""Start the scheduler daemon at login with the operating system's service manager.
+"""Start a part of Atelier at login with the operating system's service manager.
+
+The parts are the scheduler daemon, the runner and the server (see :data:`Kind`).
 
 macOS gets a launchd user agent, Linux a systemd user unit and Windows a Task
-Scheduler task. The daemon command names the schedule store it watches. Login
+Scheduler task. A command names the store it works on. Login
 services on macOS and Linux do not read shell profiles, so their definitions
 also record the ``PATH`` of the shell that installed them. Windows tasks get
 the user's environment from the registry. The daemon runs with
@@ -19,15 +21,11 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
+from typing import Literal
 from xml.sax.saxutils import escape
 
-from flow_atelier.cli.updater import service_executable
-
-LAUNCHD_LABEL = "com.andesprit.atelier.scheduler"
-SYSTEMD_UNIT = "atelier-scheduler.service"
-TASK_NAME = "Flow Atelier Scheduler"
-
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
+Kind = Literal["scheduler", "runner", "server"]
 
 
 class ServiceError(RuntimeError):
@@ -36,7 +34,7 @@ class ServiceError(RuntimeError):
 
 @dataclass(frozen=True)
 class ServiceStatus:
-    """What the service manager reports for the scheduler service.
+    """What the service manager reports for a login service.
 
     :param definition: path of the launchd plist or systemd unit, or the
         Windows task name.
@@ -78,6 +76,9 @@ def daemon_argv(store_dir: Path) -> list[str]:
 
     :param store_dir: the global Atelier directory the daemon must watch.
     """
+    # The command line imports this module, so not at the top.
+    from flow_atelier.cli.updater import service_executable
+
     launcher = (
         [service_executable()] if getattr(sys, "frozen", False)
         else [sys.executable, "-m", "flow_atelier.main"]
@@ -104,10 +105,10 @@ class Launchd:
     install_note = "PATH saved from this shell. Run this command again after you change PATH."
 
     def __init__(
-        self, home: Path, run: Runner = _run, uid: int | None = None, *, runner: bool = False,
+        self, home: Path, run: Runner = _run, uid: int | None = None, *, kind: Kind = "scheduler",
     ) -> None:
-        self.label = "com.andesprit.atelier.runner" if runner else LAUNCHD_LABEL
-        self.kind = "runner" if runner else "scheduler"
+        self.label = f"com.andesprit.atelier.{kind}"
+        self.kind = kind
         self.home = home
         self.definition = home / "Library" / "LaunchAgents" / f"{self.label}.plist"
         self._run = run
@@ -118,8 +119,9 @@ class Launchd:
         """Describe where the daemon's output goes."""
         return str(_log_path(store_dir, self.kind))
 
-    def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path) -> None:
-        """Write the agent, then load it so it starts now and at every login."""
+    def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path,
+                start: bool = True) -> None:
+        """Write the agent, then load it so it starts now, unless told not to, and at login."""
         log = _log_path(store_dir, self.kind)
         log.parent.mkdir(parents=True, exist_ok=True)
         self.definition.parent.mkdir(parents=True, exist_ok=True)
@@ -133,13 +135,15 @@ class Launchd:
             "StandardOutPath": str(log),
             "StandardErrorPath": str(log),
         }))
-        self._unload()
-        _check(self._run, ["launchctl", "bootstrap", self._domain, str(self.definition)])
+        if start:
+            self._unload()
+            _check(self._run, ["launchctl", "bootstrap", self._domain, str(self.definition)])
 
-    def uninstall(self) -> bool:
-        """Stop and remove the agent. Return whether it was installed."""
+    def uninstall(self, stop: bool = True) -> bool:
+        """Remove the agent, and stop it unless told not to. Return whether it was installed."""
         installed = self.definition.exists()
-        self._unload()
+        if stop:
+            self._unload()
         self.definition.unlink(missing_ok=True)
         return installed
 
@@ -182,9 +186,11 @@ class Systemd:
 
     install_note = Launchd.install_note
 
-    def __init__(self, config_home: Path, run: Runner = _run, *, runner: bool = False) -> None:
-        self.kind = "runner" if runner else "scheduler"
-        self.unit = "atelier-runner.service" if runner else SYSTEMD_UNIT
+    def __init__(
+        self, config_home: Path, run: Runner = _run, *, kind: Kind = "scheduler",
+    ) -> None:
+        self.kind = kind
+        self.unit = f"atelier-{kind}.service"
         self.definition = config_home / "systemd" / "user" / self.unit
         self._run = run
 
@@ -192,8 +198,9 @@ class Systemd:
         """Describe where the daemon's output goes."""
         return f"journalctl --user -u {self.unit}"
 
-    def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path) -> None:
-        """Write the unit, enable it for future sessions and (re)start it now."""
+    def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path,
+                start: bool = True) -> None:
+        """Write the unit, enable it and (re)start it now, unless told not to."""
         self.definition.parent.mkdir(parents=True, exist_ok=True)
         lines = [
             "[Unit]",
@@ -213,13 +220,15 @@ class Systemd:
         self.definition.write_text("\n".join(lines), encoding="utf-8")
         _check(self._run, ["systemctl", "--user", "daemon-reload"])
         _check(self._run, ["systemctl", "--user", "enable", self.unit])
-        _check(self._run, ["systemctl", "--user", "restart", self.unit])
+        if start:
+            _check(self._run, ["systemctl", "--user", "restart", self.unit])
 
-    def uninstall(self) -> bool:
-        """Stop, disable and remove the unit. Return whether it was installed."""
+    def uninstall(self, stop: bool = True) -> bool:
+        """Remove the unit, and stop it unless told not to. Return whether it was installed."""
         installed = self.definition.exists()
         if installed:
-            self._run(["systemctl", "--user", "disable", "--now", self.unit])
+            now = ["--now"] if stop else []
+            self._run(["systemctl", "--user", "disable", *now, self.unit])
             self.definition.unlink()
             _check(self._run, ["systemctl", "--user", "daemon-reload"])
         return installed
@@ -246,11 +255,12 @@ class TaskScheduler:
     install_note = "The task uses your Windows user environment, including PATH."
 
     def __init__(
-        self, home: Path, environ: Mapping[str, str], run: Runner = _run, name: str = TASK_NAME,
+        self, home: Path, environ: Mapping[str, str], run: Runner = _run,
+        name: str | None = None, *, kind: Kind = "scheduler",
     ) -> None:
         self.home = home
-        self.kind = "runner" if name == "Flow Atelier Runner" else "scheduler"
-        self.definition = name
+        self.kind = kind
+        self.definition = name or f"Flow Atelier {kind.title()}"
         self._environ = environ
         self._run = run
 
@@ -307,10 +317,12 @@ class TaskScheduler:
 </Task>
 """
 
-    def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path) -> None:
-        """Register the task, replacing an earlier one, and start it now."""
+    def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path,
+                start: bool = True) -> None:
+        """Register the task, replacing an earlier one, and start it now, unless told not to."""
         _log_path(store_dir, self.kind).parent.mkdir(parents=True, exist_ok=True)
-        self._stop()
+        if start:
+            self._stop()
         with tempfile.TemporaryDirectory() as tmp:
             definition = Path(tmp) / "task.xml"
             # schtasks reads task XML as UTF-16; Python writes the byte order mark.
@@ -318,13 +330,15 @@ class TaskScheduler:
             _check(self._run, [
                 "schtasks", "/Create", "/TN", self.definition, "/XML", str(definition), "/F",
             ])
-        _check(self._run, ["schtasks", "/Run", "/TN", self.definition])
+        if start:
+            _check(self._run, ["schtasks", "/Run", "/TN", self.definition])
 
-    def uninstall(self) -> bool:
-        """Stop and delete the task. Return whether it was installed."""
+    def uninstall(self, stop: bool = True) -> bool:
+        """Delete the task, and stop it unless told not to. Return whether it was installed."""
         if not self._installed():
             return False
-        self._stop()
+        if stop:
+            self._stop()
         _check(self._run, ["schtasks", "/Delete", "/TN", self.definition, "/F"])
         return True
 
@@ -355,12 +369,12 @@ class TaskScheduler:
         return self._run(["schtasks", "/Query", "/TN", self.definition]).returncode == 0
 
 
-def scheduler_service(
+def login_service(
+    kind: Kind,
     platform: str = sys.platform,
     environ: Mapping[str, str] = os.environ,
     home: Path | None = None,
     run: Runner = _run,
-    *, runner: bool = False,
 ) -> Launchd | Systemd | TaskScheduler:
     """Return the service manager backend for this platform.
 
@@ -368,10 +382,9 @@ def scheduler_service(
     """
     home = home or Path.home()
     if platform == "darwin":
-        return Launchd(home, run, runner=runner)
+        return Launchd(home, run, kind=kind)
     if platform.startswith("linux"):
-        return Systemd(Path(environ.get("XDG_CONFIG_HOME") or home / ".config"), run, runner=runner)
+        return Systemd(Path(environ.get("XDG_CONFIG_HOME") or home / ".config"), run, kind=kind)
     if platform == "win32":
-        name = "Flow Atelier Runner" if runner else TASK_NAME
-        return TaskScheduler(home, environ, run, name=name)
+        return TaskScheduler(home, environ, run, kind=kind)
     raise ServiceError("starting a service at login is supported on macOS, Linux and Windows")

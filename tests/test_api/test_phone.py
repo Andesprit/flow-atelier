@@ -178,3 +178,27 @@ def test_the_addresses_of_this_computer(monkeypatch):
     answers["serve"] = '{"Web": {"x": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8470"}}}}}'
     assert phones.addresses(8470)["addresses"][0] == {
         "url": "https://mac.tail1.ts.net", "where": "tailscale", "secure": True}
+
+
+def test_only_this_computer_says_whether_atelier_starts_at_login(door, monkeypatch, tmp_path):
+    from flow_atelier.services import at_login
+    from flow_atelier.services.scheduler.service import Launchd, ServiceError
+    from tests.cli.test_schedule_service import FakeLaunchctl
+
+    agent = Launchd(tmp_path, FakeLaunchctl(), uid=501, kind="server")
+    monkeypatch.setattr(at_login, "login_service", lambda kind: agent)
+    assert door.get("/phone/at-login").json() == {"supported": True, "on": False}
+    assert door.put("/phone/at-login", json={"on": True}).json()["on"] is True
+    assert agent.definition.exists()
+    device = enter(door)
+    assert device.get("/phone/at-login").status_code == 403
+    assert device.put("/phone/at-login", json={"on": False}).status_code == 403
+    assert door.put("/phone/at-login", json={"on": False}).json()["on"] is False
+
+    def unsupported(kind):
+        raise ServiceError("not here")
+
+    monkeypatch.setattr(at_login, "login_service", unsupported)
+    assert door.get("/phone/at-login").json() == {"supported": False, "on": False}
+    refused = door.put("/phone/at-login", json={"on": True})
+    assert (refused.status_code, refused.json()["detail"]) == (409, "not here")

@@ -195,11 +195,16 @@ export const api = {
   phone: () => get<PhoneAccess>("/phone"),
   setPhone: (on: boolean) => send<PhoneAccess>("PUT", "/phone", { on }),
   phoneCode: () => send<{ code: string; until: number }>("POST", "/phone/code"),
+  atLogin: () => get<AtLoginState>("/phone/at-login"),
+  setAtLogin: (on: boolean) => send<AtLoginState>("PUT", "/phone/at-login", { on }),
   forgetDevice: (id: string) => send<void>("DELETE", `/phone/devices/${id}`),
 
   answerRun: (flowId: string, request: string, body: { answers?: Record<string, string>; answer?: string }) =>
     send<void>("POST", `/mobile/runs/${encodeURIComponent(flowId)}/inputs/${request}`, body),
 };
+
+/** Whether Atelier starts when the person signs in to the computer. */
+export interface AtLoginState { supported: boolean; on: boolean }
 
 export interface PhoneAccess {
   on: boolean;

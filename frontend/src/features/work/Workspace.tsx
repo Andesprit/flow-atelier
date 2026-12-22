@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AppWindow, BellRing, CalendarClock, Columns2, Files, GitCompare, History, MessageSquarePlus, PanelLeft, Play, Plus, Rows2, Search,
+  AppWindow, BellRing, CalendarClock, Columns2, Files, GitCompare, History, MessageSquarePlus, PanelLeft, Play, Plus, Power, Rows2, Search,
   Smartphone, SquareArrowOutUpRight, SquareTerminal, Workflow, X,
 } from "lucide-react";
 import { HERE } from "@/config/env";
@@ -126,7 +126,8 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       { id: "past", name: "Earlier conversations with agents", icon: <History />, run: here(showPast) },
       { id: "plans", name: "Planned messages", icon: <CalendarClock />, run: showPlans },
       { id: "folder", name: "Add a folder", run: () => setAdding(true) },
-      ...(HERE ? [{ id: "phone", name: "Use on your phone", icon: <Smartphone />, run: () => setPairing(true) }] : []),
+      ...(HERE ? [{ id: "phone", name: "Use on your phone", icon: <Smartphone />, run: () => setPairing(true) },
+        { id: "login", name: "Start Atelier when I sign in", icon: <Power />, run: () => setPairing(true) }] : []),
       { id: "designer", name: "Open the workflow designer", run: () => navigate("/designer") },
       { id: "dashboard", name: "Open the run history", run: () => navigate("/dashboard") },
     ];

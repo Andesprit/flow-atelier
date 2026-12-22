@@ -40,6 +40,7 @@ from flow_atelier.services.api.phone import DEVICE, Phone
 from flow_atelier.services.api.run_inputs import RunInputs
 from flow_atelier.services.api.server_runs import ServerRuns
 from flow_atelier.services.api.ws_manager import WebSocketBroker
+from flow_atelier.services.at_login import AtLogin
 from flow_atelier.services.store.events import AmbiguousFlowId, RunRecordError
 from flow_atelier.services.store.retention import daily_cleanup
 from flow_atelier.services.web_push import WebPush
@@ -281,6 +282,7 @@ class FastApiServer(ApiServerBase):
         # Over the air, unlike on this computer, a smaller answer is a faster one.
         phone.app = GZipMiddleware(app, minimum_size=1000, compresslevel=5)
         phone.busy = lambda: app.state.workspace.busy
+        app.state.at_login = AtLogin(atelier.settings.global_atelier_dir, Path.cwd())
 
         @app.post("/session", dependencies=[Depends(require_token)])
         def start_session() -> Response:

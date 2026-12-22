@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Bot, ChevronDown, ChevronRight, Folder, FolderGit2, ListTodo, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { act, agentToUse, newChat, open, setDraft, startIn, useDraft, usePrefs, workflowOf } from "./actions";
+import { act, agentToUse, archive, newChat, open, setDraft, startIn, useDraft, usePrefs, workflowOf } from "./actions";
 import { api } from "./api";
 import { Asks, waiting } from "./Asks";
 import { Composer, LEVEL_NAMES, Queue } from "./Composer";
@@ -92,9 +92,10 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
       <AtWork id={detail.id} space={space} focused={focused && !waits} shown={turn.some((item) => item.kind === "flow" && !!item.group)} />
       {detail.level === "plan" && !working && !workflow && ended?.kind === "turn_end" && ended.reason === "end_turn" && !detail.queue.length && <GoAhead chat={detail} />}
       {run && !working && (run.status === "failed" || run.status === "crashed") && <Failed run={run} chat={detail} />}
-      {request?.state === "OPEN" && (
+      {(request?.state === "OPEN" || (request?.state === "MERGED" && !working && !detail.archived)) && (
         <RequestStrip request={request} space={space} repo="" className="mb-2 rounded-sm border border-border bg-card/60 py-1 pl-3 pr-1" onChange={read}
           minds={detail.minds === request.number} onMinds={(minds) => void act(api.changeChat(detail.id, { minds }))}
+          onDone={() => void archive(detail, true)}
           onFix={working ? undefined : (text) => void act(api.sendMessage(detail.id, { text }))} />
       )}
       <Queue chat={detail} />

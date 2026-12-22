@@ -53,6 +53,16 @@ describe("the pull request of a flow", () => {
     expect(called("changeChat")).toEqual([["a", { minds: true }]]);
   });
 
+  it("lets the flow go to the archive once it is merged", async () => {
+    show({ ...request, state: "MERGED", fix: null });
+    fireEvent.click(await screen.findByRole("button", { name: "Archive this flow" }));
+    expect(called("changeChat")).toEqual([["a", { archived: true }]]);
+    cleanup();
+    show({ ...request, state: "MERGED", fix: null }, { state: "working" });
+    await waitFor(() => expect(called("pullRequest").length).toBeGreaterThan(1));
+    expect(screen.queryByRole("region", { name: "Pull request 12" })).toBeNull();
+  });
+
   it("does not offer a fix while the agent works, and says who looks after it", async () => {
     show(request, { state: "working", minds: 12 });
     await screen.findByRole("region", { name: "Pull request 12" });
@@ -75,12 +85,12 @@ describe("the pull request of a flow", () => {
     await waitFor(() => expect(called("mergePullRequest")).toEqual([["/demo", "", "squash", "abc", true]]));
   });
 
-  it("is not looked for on the main branch, and a merged one is gone", async () => {
+  it("is not looked for on the main branch, and a closed one is gone", async () => {
     const page = show(request, {}, "main");
     await waitFor(() => expect(called("files").length + called("agents").length).toBeGreaterThan(0));
     expect(called("pullRequest")).toEqual([]);
     page.unmount();
-    show({ ...request, state: "MERGED" });
+    show({ ...request, state: "CLOSED" });
     await waitFor(() => expect(called("pullRequest")).toHaveLength(1));
     expect(screen.queryByRole("region", { name: "Pull request 12" })).toBeNull();
   });

@@ -264,7 +264,7 @@ class Subflows:
     async def _list_agents(self, caller: AgentSession) -> str:
         lines = []
         for agent in self.hub.harnesses():
-            if not agent["available"] or not agent["favourite"]:
+            if not agent["available"] or not agent["installed"]:
                 continue
             models = [c["name"] if c["name"] == c["value"] else f"{c['name']} ({c['value']})"
                       for o in self.hub.offers.options(agent["id"]) if o["category"] == "model"
@@ -340,7 +340,7 @@ class Subflows:
                       lambda id: wanted in id.lower()):
             if id := next((id for id in ids if match(id)), None):
                 return id
-        names = ", ".join(a["id"] for a in found if a["favourite"])
+        names = ", ".join(a["id"] for a in found if a["installed"])
         raise WorkspaceError(f"There is no agent called {name}. You can use: {names}")
 
     def _model(self, harness: str, name: str) -> dict[str, str]:

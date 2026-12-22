@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Bot, ChevronDown, CircleCheck, CircleX, Eye, GitMerge, GitPullRequest, LoaderCircle } from "lucide-react";
+import { Archive, Bot, ChevronDown, CircleCheck, CircleX, Eye, GitMerge, GitPullRequest, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/cn";
 import { act } from "./actions";
@@ -42,11 +42,13 @@ function Checks({ checks }: { checks: PullRequest["checks"] }) {
 }
 
 /** How a pull request stands, and what can be done about it. */
-export function RequestStrip({ request, space, repo, minds, onMinds, onFix, onChange, className }: {
+export function RequestStrip({ request, space, repo, minds, onMinds, onFix, onDone, onChange, className }: {
   request: PullRequest; space: string; repo: string;
   /** A flow looks after it. Without `onMinds`, no flow is here to do so. */
   minds?: boolean; onMinds?: (on: boolean) => void;
   onFix?: (text: string) => void;
+  /** Puts the flow away once the pull request is merged. */
+  onDone?: () => void;
   onChange: () => void;
   className?: string;
 }) {
@@ -70,6 +72,7 @@ export function RequestStrip({ request, space, repo, minds, onMinds, onFix, onCh
         <span className="min-w-0 truncate">#{request.number} {request.title}</span>
       </a>
       {!opened && <span className="px-2 text-muted-foreground">{request.state === "MERGED" ? "Merged" : "Closed"}</span>}
+      {request.state === "MERGED" && onDone && <button type="button" className={cn(button, "text-primary")} onClick={onDone}><Archive /> Archive this flow</button>}
       {opened && (
         <span className="flex flex-wrap items-center">
           {request.conflicts && <span className="px-1.5 text-destructive">Conflicts</span>}

@@ -235,7 +235,7 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
           {branch && <span className="min-w-0 shrink-[2] truncate font-mono text-micro text-muted-foreground">{branch}</span>}
           {state && <span className="ml-auto pr-1"><StateIcon state={state} /></span>}
         </button>
-        <span className="flex opacity-0 focus-within:opacity-100 group-hover/space:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100">
+        <span className="hidden group-focus-within/space:flex group-hover/space:flex has-[[aria-expanded=true]]:flex pointer-coarse:flex">
           <IconButton label={`New flow in ${title}`} className="size-6" onClick={() => void openChat(path)}><Plus /></IconButton>
           <Menu label={`Actions for ${title}`} align="start" items={actions}>
             <IconButton label={`More for ${title}`} className="size-6"><EllipsisVertical /></IconButton>

@@ -301,3 +301,59 @@ html[data-theme="light"] {
     transform: translate(-50%, -50%);
   }
 }
+
+/* -----------------------------------------------------------------------
+   Workspace: colours of code, and text written by agents.
+----------------------------------------------------------------------- */
+:root {
+  --code-keyword: oklch(0.78 0.12 45);
+  --code-string: oklch(0.80 0.10 135);
+  --code-name: oklch(0.80 0.09 235);
+  --code-type: oklch(0.82 0.09 195);
+  --code-number: oklch(0.80 0.10 320);
+}
+html[data-theme="light"] {
+  --code-keyword: oklch(0.47 0.15 40);
+  --code-string: oklch(0.45 0.11 140);
+  --code-name: oklch(0.46 0.13 250);
+  --code-type: oklch(0.45 0.09 200);
+  --code-number: oklch(0.47 0.15 325);
+}
+.tok-keyword, .tok-operatorKeyword, .tok-bool, .tok-atom { color: var(--code-keyword); }
+.tok-string, .tok-string2, .tok-link, .tok-url { color: var(--code-string); }
+.tok-number, .tok-literal { color: var(--code-number); }
+.tok-typeName, .tok-className, .tok-namespace, .tok-labelName { color: var(--code-type); }
+.tok-variableName.tok-definition, .tok-propertyName, .tok-macroName, .tok-heading { color: var(--code-name); }
+.tok-comment, .tok-meta { color: var(--color-muted-foreground); }
+.tok-comment, .tok-emphasis { font-style: italic; }
+.tok-heading, .tok-strong { font-weight: 600; }
+.tok-deleted, .tok-invalid { color: var(--color-destructive); }
+.tok-inserted { color: var(--color-ok); }
+
+@layer components {
+  .work-prose {
+    overflow-wrap: break-word;
+  }
+  .work-prose > :first-child { margin-top: 0; }
+  .work-prose > :last-child { margin-bottom: 0; }
+  .work-prose p { margin: 0.6em 0; }
+  .work-prose :is(h1, h2, h3, h4) {
+    margin: 1.2em 0 0.4em;
+    font-family: var(--font-sans);
+    font-size: 1em;
+    font-weight: 600;
+  }
+  .work-prose :is(h1, h2) { font-size: 1.1em; }
+  .work-prose ul { list-style: disc; }
+  .work-prose ol { list-style: decimal; }
+  .work-prose :is(ul, ol) { margin: 0.5em 0; padding-left: 1.4em; }
+  .work-prose li { margin: 0.2em 0; }
+  .work-prose li::marker { color: var(--color-muted-foreground); }
+  .work-prose blockquote {
+    margin: 0.6em 0;
+    padding-left: 0.9em;
+    border-left: 2px solid var(--color-border-strong);
+    color: var(--color-muted-foreground);
+  }
+  .work-prose hr { margin: 1em 0; border-color: var(--color-border); }
+}

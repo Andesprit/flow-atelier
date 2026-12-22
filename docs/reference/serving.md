@@ -110,6 +110,9 @@ a conduit with a `tool:hitl` step is refused as before.
 | Method | Path | Notes |
 | ------ | ---- | ----- |
 | `GET`  | `/mobile/inputs?flow_id=<id>` | What runs are waiting for, the dashboard's too, oldest first; `flow_id` is optional |
+| `POST` | `/mobile/runs/:flow_id/stop` | Stop a run this server owns; it ends as `stopped`. 409 when another process runs it |
+| `POST` | `/mobile/runs/:flow_id/resume` | Continue a failed or crashed run here, keeping the steps that are done |
+| `GET`  | `/mobile/runs/:flow_id/launch` | The inputs the run was given, to start it again |
 | `POST` | `/mobile/runs/:flow_id/inputs/:request_id` | Answer one request: `{"answers": {...}}` for a form, `{"answer": "..."}` for a question |
 
 Each request has a `kind` of `form` (a `tool:hitl` step, with its `fields`)

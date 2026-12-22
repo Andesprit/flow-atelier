@@ -8,6 +8,8 @@ interface Props {
   summary?: Summary;
   /** The run's tasks: the ones nothing depends on hold its answer. */
   tasks: RunTask[];
+  /** Offer commands to copy; not needed next to buttons that do the same. */
+  commands?: boolean;
   error?: string;
   loading: boolean;
   onRetry: () => void;
@@ -47,7 +49,7 @@ function ResultBody({ result }: { result: RunResult }) {
  * Everything here comes from `GET /flows/<id>/summary`, which reuses
  * `atelier diagnose`; the page shows and copies commands, it never runs them.
  */
-export function RunSummary({ summary, tasks, error, loading, onRetry, onSelectTask }: Props) {
+export function RunSummary({ summary, tasks, commands = true, error, loading, onRetry, onSelectTask }: Props) {
   if (error) {
     return (
       <section className={BOX} data-testid="run-summary-error" aria-live="polite">
@@ -197,7 +199,7 @@ export function RunSummary({ summary, tasks, error, loading, onRetry, onSelectTa
         )}
       </div>
 
-      {(upfront.length > 0 || summary.parentFlowId) && (
+      {commands && (upfront.length > 0 || summary.parentFlowId) && (
         <div className={BOX} data-testid="run-next-steps">
           <h2 className="font-display text-panel">Next step</h2>
           {summary.observedState === "running" && (
@@ -218,7 +220,7 @@ export function RunSummary({ summary, tasks, error, loading, onRetry, onSelectTa
         </div>
       )}
 
-      {more.length > 0 && (
+      {commands && more.length > 0 && (
         <details className="order-2 font-mono text-label text-muted-foreground">
           <summary className="cursor-pointer">Read more in a terminal ({more.length})</summary>
           <ol className="mt-2 flex flex-col gap-3">

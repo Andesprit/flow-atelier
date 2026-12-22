@@ -1,0 +1,313 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  AppWindow, BellRing, Columns2, Files, GitCompare, MessageSquarePlus, PanelLeft, Plus, Rows2, Search,
+  SquareTerminal, Workflow, X,
+} from "lucide-react";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { useIsMobile } from "@/hooks/useIsMobile";
+import { cn } from "@/lib/cn";
+import { open, openChat, openTerminal } from "./actions";
+import { nextWaiting, useAttention } from "./attention";
+import { ChangesPanel } from "./ChangesPanel";
+import { filesChanged, loadRuns, loadSpaces, loadWorkflows, placeOf, useData, usePoll } from "./data";
+import { AddFolder } from "./dialogs";
+import { FilesPanel, SearchPanel } from "./FilesPanel";
+import {
+  EMPTY, focusPane, moveTab, openTab, panes, stepPane, toggleZoom, useLayout, type SidePanel, type Tab,
+} from "./layout";
+import { Palette, type Command } from "./Palette";
+import { focusedPane, shut, splitHere, Start, TabPanes, useViewName } from "./Panes";
+import { Sidebar } from "./Sidebar";
+import { connect, useWork } from "./store";
+import { IconButton, isMac, Menu } from "./ui";
+
+// Tabs already looked at stay alive behind the current one, so going back is instant.
+const KEPT_TABS = 12;
+
+const PANELS: { id: SidePanel; name: string; icon: typeof Files; shortcut: string }[] = [
+  { id: "files", name: "Files", icon: Files, shortcut: "Mod+Shift+E" },
+  { id: "changes", name: "Changes", icon: GitCompare, shortcut: "Mod+Shift+G" },
+  { id: "search", name: "Search in files", icon: Search, shortcut: "Mod+Shift+F" },
+];
+
+export default function Workspace() {
+  const link = useWork((s) => s.link);
+  const refusal = useWork((s) => s.refusal);
+  const { spaces, error } = useData();
+  const chosen = useLayout((s) => s.space);
+  const phone = useIsMobile();
+
+  useEffect(connect, []);
+  usePoll(useCallback(() => void loadSpaces(), []), 15_000);
+  usePoll(useCallback(() => void loadRuns(), []), 4000);
+  useAttention();
+
+  // A turn that ends has probably changed files.
+  const working = useWork((s) => s.sessions.filter((x) => x.kind === "agent" && x.state === "working").map((x) => x.id).join());
+  const before = useRef(working);
+  useEffect(() => {
+    if (before.current.split(",").some((id) => id && !working.includes(id))) filesChanged();
+    before.current = working;
+  }, [working]);
+
+  const place = placeOf(spaces, chosen);
+  useEffect(() => {
+    if (spaces?.length && !place) useLayout.getState().setSpace(spaces[0].path);
+  }, [spaces, place]);
+
+  const problem = link === "refused" ? refusal : error;
+  if (problem && !spaces) {
+    return <p role="alert" className="mx-auto max-w-xl p-8 text-sm">{problem}</p>;
+  }
+  if (!spaces) return <p role="status" className="p-8 text-body text-muted-foreground">Opening the workspace…</p>;
+  return (
+    <Shell space={place ? chosen! : null} phone={phone} lost={link === "lost"} refused={link === "refused" ? refusal : ""} />
+  );
+}
+
+function Shell({ space, phone, lost, refused }: { space: string | null; phone: boolean; lost: boolean; refused: string }) {
+  const { sidebar, panel, sideWidth, panelWidth, setPanel, toggleSidebar, edit } = useLayout();
+  const desk = useLayout((s) => (space ? s.desks[space] : undefined)) ?? EMPTY;
+  const [drawer, setDrawer] = useState<"sidebar" | SidePanel | null>(null);
+  const [palette, setPalette] = useState<"all" | "files" | null>(null);
+  const [adding, setAdding] = useState(false);
+  const navigate = useNavigate();
+  const tab = desk.tabs.find((t) => t.id === desk.active);
+  const view = tab && panes(tab.root).find((p) => p.id === tab.focus)?.view;
+
+  useEffect(() => { if (space) loadWorkflows(space).catch(() => {}); }, [space]);
+
+  const showPanel = useCallback((name: SidePanel) => {
+    if (phone) setDrawer(name);
+    else setPanel(useLayout.getState().panel === name ? null : name);
+  }, [phone, setPanel]);
+  const showSidebar = useCallback(() => (phone ? setDrawer("sidebar") : toggleSidebar()), [phone, toggleSidebar]);
+
+  const commands = useMemo((): Command[] => {
+    const here = (run: (space: string) => void) => () => { if (space) run(space); };
+    return [
+      { id: "chat", name: "New chat", shortcut: "Alt+N", icon: <MessageSquarePlus />, run: here((s) => void openChat(s)) },
+      { id: "terminal", name: "New terminal", shortcut: "Mod+J", icon: <SquareTerminal />, run: here((s) => void openTerminal(s)) },
+      { id: "workflow", name: "Run a workflow", icon: <Workflow />, run: here((s) => open(s, { kind: "workflow", ref: "" })) },
+      { id: "browser", name: "View a local site", icon: <AppWindow />, run: here((s) => open(s, { kind: "browser", ref: "" }, "row")) },
+      { id: "next", name: "Go to the next that needs you", shortcut: "Alt+U", icon: <BellRing />, run: nextWaiting },
+      { id: "right", name: "Split to the right", shortcut: "Mod+\\", icon: <Columns2 />, run: here((s) => splitHere(s, "row")) },
+      { id: "down", name: "Split down", shortcut: "Mod+Shift+\\", icon: <Rows2 />, run: here((s) => splitHere(s, "column")) },
+      { id: "zoom", name: "Fill the tab with this pane", shortcut: "Alt+Z", run: here((s) => edit(s, toggleZoom)) },
+      { id: "close", name: "Close this pane", shortcut: "Alt+W", run: here((s) => { const pane = focusedPane(s); if (pane) void shut(s, pane); }) },
+      { id: "sidebar", name: "Show or hide the sidebar", shortcut: "Mod+B", icon: <PanelLeft />, run: showSidebar },
+      ...PANELS.map((p): Command => ({ id: p.id, name: p.name, shortcut: p.shortcut, icon: <p.icon />, run: () => showPanel(p.id) })),
+      { id: "folder", name: "Add a folder", run: () => setAdding(true) },
+      { id: "designer", name: "Open the workflow designer", run: () => navigate("/designer") },
+      { id: "dashboard", name: "Open the run history", run: () => navigate("/dashboard") },
+    ];
+  }, [space, edit, showPanel, showSidebar, navigate]);
+  useShortcuts(space, commands, setPalette);
+
+  const side = <Sidebar onPick={() => setDrawer(null)} />;
+  const panelBody = (name: SidePanel | null) =>
+    !space || !name ? null
+      : name === "files" ? <FilesPanel space={space} active={view?.kind === "file" ? view.ref : undefined} />
+      : name === "changes" ? <ChangesPanel space={space} />
+      : <SearchPanel space={space} />;
+  // On a phone the drawer gives way to what was chosen in it.
+  const focus = tab?.focus;
+  const stamp = view && "stamp" in view ? view.stamp : undefined;
+  useEffect(() => setDrawer(null), [focus, stamp]);
+
+  return (
+    <div className="flex h-full overflow-hidden" data-testid="workspace">
+      {sidebar && !phone && (
+        <aside className="relative shrink-0 border-r border-border" style={{ width: sideWidth }}>
+          {side}
+          <Edge at="right" label="Resize the sidebar" width={sideWidth} onResize={(width) => useLayout.setState({ sideWidth: width })} />
+        </aside>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-9 shrink-0 items-stretch border-b border-border bg-card/50 pointer-coarse:h-12">
+          <span className="flex items-center px-1">
+            <IconButton label="Sidebar" shortcut="Mod+B" aria-pressed={!phone && sidebar} onClick={showSidebar}><PanelLeft /></IconButton>
+          </span>
+          {space && <Tabs space={space} tabs={desk.tabs} active={desk.active} />}
+          <span className="flex-1" />
+          {space && (
+            <span className="flex items-center gap-0.5 px-1">
+              {!phone && tab && (
+                <IconButton label="Split to the right" shortcut="Mod+\" onClick={() => splitHere(space, "row")}><Columns2 /></IconButton>
+              )}
+              {PANELS.map(({ id, name, icon: Icon, shortcut }) => (
+                <IconButton key={id} label={name} shortcut={shortcut} aria-pressed={!phone && panel === id} onClick={() => showPanel(id)}><Icon /></IconButton>
+              ))}
+            </span>
+          )}
+        </div>
+        {(lost || refused) && (
+          <p role="status" className="shrink-0 border-b border-warning bg-card px-3 py-1.5 text-body">
+            {refused || "The connection to Atelier was lost. Trying again…"}
+          </p>
+        )}
+        <Stage space={space} active={desk.active} phone={phone} />
+      </div>
+      {panel && !phone && space && (
+        <aside className="relative shrink-0 border-l border-border bg-card/50" style={{ width: panelWidth }} aria-label={PANELS.find((p) => p.id === panel)?.name}>
+          <Edge at="left" label="Resize the panel" width={panelWidth} onResize={(width) => useLayout.setState({ panelWidth: width })} />
+          {panelBody(panel)}
+        </aside>
+      )}
+      <Sheet open={phone && drawer !== null} onOpenChange={(next) => !next && setDrawer(null)}>
+        <SheetContent side={drawer === "sidebar" ? "left" : "right"} aria-describedby={undefined} className="w-[88%] pt-11 sm:max-w-sm">
+          <SheetTitle className="sr-only">{drawer === "sidebar" ? "Folders" : PANELS.find((p) => p.id === drawer)?.name ?? ""}</SheetTitle>
+          {drawer === "sidebar" ? side : panelBody(drawer)}
+        </SheetContent>
+      </Sheet>
+      <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} />
+      <AddFolder opened={adding} onClose={() => setAdding(false)} />
+    </div>
+  );
+}
+
+/** Every tab looked at lately, with only the current one on show. */
+function Stage({ space, active, phone }: { space: string | null; active: string | null; phone: boolean }) {
+  const desks = useLayout((s) => s.desks);
+  const [kept, setKept] = useState<{ space: string; tab: string }[]>([]);
+  const now = space && active ? { space, tab: active } : null;
+  useEffect(() => {
+    if (!now) return;
+    setKept((was) => [now, ...was.filter((k) => k.tab !== now.tab)].slice(0, KEPT_TABS));
+  }, [now?.space, now?.tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = now && !kept.some((k) => k.tab === now.tab) ? [now, ...kept] : kept;
+  // A steady order keeps React from moving panes about in the page.
+  const live = shown.flatMap((k) => {
+    const tab = desks[k.space]?.tabs.find((t) => t.id === k.tab);
+    return tab ? [{ space: k.space, tab }] : [];
+  }).sort((a, b) => (a.tab.id < b.tab.id ? -1 : 1));
+  return (
+    <div className="relative min-h-0 flex-1">
+      {space && !active && <Start space={space} />}
+      {!space && <p className="p-8 text-body text-muted-foreground">Add a folder to start.</p>}
+      {live.map((item) => (
+        <TabPanes key={item.tab.id} tab={item.tab} space={item.space} single={phone}
+          visible={item.space === space && item.tab.id === active} />
+      ))}
+    </div>
+  );
+}
+
+function Tabs({ space, tabs, active }: { space: string; tabs: Tab[]; active: string | null }) {
+  const { edit } = useLayout.getState();
+  return (
+    <div className="flex min-w-0 items-stretch overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label="Open tabs">
+      {tabs.map((tab) => <TabButton key={tab.id} tab={tab} space={space} active={tab.id === active} />)}
+      <span className="sticky right-0 flex items-center bg-card px-1">
+        <Menu label="Open in a new tab" items={[
+          { label: "Chat", icon: <MessageSquarePlus />, shortcut: "Alt+N", onSelect: () => void openChat(space) },
+          { label: "Terminal", icon: <SquareTerminal />, shortcut: "Mod+J", onSelect: () => void openTerminal(space) },
+          { label: "Workflow", icon: <Workflow />, onSelect: () => edit(space, (desk) => openTab(desk, { kind: "workflow", ref: "" })) },
+          { label: "Local site", icon: <AppWindow />, onSelect: () => edit(space, (desk) => openTab(desk, { kind: "browser", ref: "" })) },
+        ]}>
+          <IconButton label="Open in a new tab"><Plus /></IconButton>
+        </Menu>
+      </span>
+    </div>
+  );
+}
+
+function TabButton({ tab, space, active }: { tab: Tab; space: string; active: boolean }) {
+  const all = panes(tab.root);
+  const pane = all.find((p) => p.id === tab.focus) ?? all[0];
+  const { name, icon } = useViewName(space, pane.view);
+  const { edit } = useLayout.getState();
+  const button = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (active) button.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [active, name]);
+  const close = async () => { for (const each of all) await shut(space, each); };
+  return (
+    <div
+      ref={button}
+      draggable
+      onDragStart={(e) => e.dataTransfer.setData("application/x-atelier-tab", tab.id)}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("application/x-atelier-tab")) e.preventDefault(); }}
+      onDrop={(e) => {
+        const from = e.dataTransfer.getData("application/x-atelier-tab");
+        if (from) { e.preventDefault(); edit(space, (desk) => moveTab(desk, from, tab.id)); }
+      }}
+      onAuxClick={(e) => { if (e.button === 1) void close(); }}
+      className={cn("group/tab relative flex max-w-52 shrink-0 scroll-mr-11 items-center border-r border-border pr-1 text-body",
+        active ? "bg-background text-foreground after:absolute after:inset-x-0 after:-bottom-px after:h-px after:bg-background" : "text-muted-foreground hover:text-foreground")}
+    >
+      <button type="button" role="tab" aria-selected={active} title={name}
+        onClick={() => edit(space, (desk) => focusPane(desk, tab.id, tab.focus))}
+        className="flex h-full min-w-0 items-center gap-2 pl-3 pr-1 outline-offset-[-2px] [&>svg]:size-3.5 [&>svg]:shrink-0">
+        {icon}
+        <span className="truncate">{name}</span>
+        {all.length > 1 && <span className="shrink-0 text-micro text-muted-foreground">+{all.length - 1}</span>}
+      </button>
+      <IconButton label={`Close ${name}`} onClick={() => void close()}
+        className={cn("size-5 focus-visible:opacity-100 group-hover/tab:opacity-100 pointer-coarse:size-8 pointer-coarse:opacity-100", !active && "opacity-0")}><X className="size-3!" /></IconButton>
+    </div>
+  );
+}
+
+/** The line at the side of a panel that changes its width. */
+function Edge({ at, label, width, onResize }: { at: "left" | "right"; label: string; width: number; onResize: (width: number) => void }) {
+  const clamp = (value: number) => onResize(Math.round(Math.min(560, Math.max(180, value))));
+  const sign = at === "right" ? 1 : -1;
+  return (
+    <div role="separator" tabIndex={0} aria-label={label} aria-orientation="vertical" aria-valuenow={width}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        const handle = event.currentTarget;
+        const from = event.clientX;
+        handle.setPointerCapture(event.pointerId);
+        const move = (e: PointerEvent) => clamp(width + sign * (e.clientX - from));
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("lostpointercapture", () => handle.removeEventListener("pointermove", move), { once: true });
+      }}
+      onKeyDown={(e) => {
+        const step = { ArrowLeft: -16, ArrowRight: 16 }[e.key];
+        if (step) { e.preventDefault(); clamp(width + sign * step); }
+      }}
+      className={cn("absolute inset-y-0 z-[3] w-1.5 cursor-col-resize touch-none transition-colors hover:bg-primary/50 focus-visible:bg-primary focus-visible:outline-none",
+        at === "right" ? "-right-[3px]" : "-left-[3px]")} />
+  );
+}
+
+function useShortcuts(space: string | null, commands: Command[], setPalette: (mode: "all" | "files") => void) {
+  useEffect(() => {
+    const byKeys = new Map(commands.flatMap((c) => (c.shortcut ? [[c.shortcut, c.run] as const] : [])));
+    const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented) return;
+      // Dialogs keep their keys.
+      if (document.querySelector("[role=dialog][data-state=open]")) return;
+      const inTerminal = !!(event.target as HTMLElement).closest?.(".xterm");
+      const mod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      const key = event.code.replace(/^(Key|Digit)/, "").replace("Backslash", "\\");
+      const run = (work: () => void) => {
+        event.preventDefault();
+        event.stopPropagation();
+        work();
+      };
+      if (event.altKey && !mod && !event.shiftKey && !event.ctrlKey && space) {
+        const { edit } = useLayout.getState();
+        if (/^[1-9]$/.test(key)) {
+          return run(() => edit(space, (desk) => (desk.tabs[Number(key) - 1] ? { ...desk, active: desk.tabs[Number(key) - 1].id } : desk)));
+        }
+        if (key === "BracketLeft" || key === "BracketRight") {
+          return run(() => edit(space, (desk) => stepPane(desk, key === "BracketRight" ? 1 : -1)));
+        }
+        const work = byKeys.get(`Alt+${key}`);
+        if (work) run(work);
+        return;
+      }
+      if (!mod || event.altKey) return;
+      // Control keys belong to the program in a terminal.
+      if (!isMac && inTerminal && !event.shiftKey) return;
+      if (key === "K" && !event.shiftKey) return run(() => setPalette("all"));
+      if (key === "P") return run(() => setPalette(event.shiftKey ? "all" : "files"));
+      const work = byKeys.get(`Mod+${event.shiftKey ? "Shift+" : ""}${key}`);
+      if (work) run(work);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [space, commands, setPalette]);
+}

@@ -37,6 +37,7 @@ from flow_atelier.services.api.ws_manager import WebSocketBroker
 from flow_atelier.services.store.events import AmbiguousFlowId, RunRecordError
 from flow_atelier.services.store.retention import daily_cleanup
 from flow_atelier.services.web_push import WebPush
+from flow_atelier.services.workspace.hub import Workspace
 
 # Bundled SPA assets. Lives inside the package (flow_atelier/dist/) so it ships
 # in the wheel and is found both from a source checkout and an installed wheel.
@@ -216,6 +217,7 @@ class FastApiServer(ApiServerBase):
                         await app.state.server_runs.stop()
                         background.cancel_scope.cancel()
             finally:
+                await app.state.workspace.stop()
                 for chat in list(app.state.chats.values()):
                     await chat.close()
 
@@ -239,6 +241,7 @@ class FastApiServer(ApiServerBase):
         app.state.server_runs = ServerRuns()
         app.state.live_runs = WebSocketBroker(app.state.run_inputs)
         app.state.atelier = atelier
+        app.state.workspace = Workspace(atelier)
         app.state.api_token = api_token or ""
         app.state.session_key = secrets.token_hex(32).encode()
 
@@ -323,7 +326,11 @@ class FastApiServer(ApiServerBase):
                         "default-src 'self'; "
                         "script-src 'self' 'sha256-1G9wfX3SAFuNp6c2D3ARazNfC3dmtFF+vHXOqfWilLc='; "
                         "style-src 'self' 'unsafe-inline'; "
-                        "connect-src 'self' ws://127.0.0.1:*; frame-ancestors 'none'; "
+                        "connect-src 'self' ws://127.0.0.1:* ws://localhost:*; "
+                        # Pictures added to a chat, and the person's own local site in a pane.
+                        "img-src 'self' data:; "
+                        "frame-src http://localhost:* http://127.0.0.1:*; "
+                        "frame-ancestors 'none'; "
                         "object-src 'none'; base-uri 'self'"
                     ),
                 })

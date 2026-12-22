@@ -5,41 +5,41 @@ import { NotifyToggle } from "./NotifyToggle";
 import { ActiveWork } from "./ActiveWork";
 
 const NAV = [
+  { to: "/work", label: "workspace" },
   { to: "/dashboard", label: "dashboard" },
   { to: "/designer", label: "designer" },
   { to: "/kanban", label: "kanban" },
 ] as const;
 
 export function TopBar() {
-  const launcher = useLocation().pathname === "/launch";
+  const { pathname } = useLocation();
+  const launcher = pathname === "/launch";
   return (
     <header
       data-testid="top-bar"
-      className="group/top sticky top-0 z-sticky flex h-14 items-center gap-1 border-b border-border bg-background/90 px-2 backdrop-blur sm:gap-6 sm:px-6"
+      className={cn(
+        "sticky top-0 z-sticky flex h-14 items-center gap-1 border-b border-border bg-background/90 px-2 backdrop-blur sm:gap-6 sm:px-6",
+        // The workspace needs the height for its panes.
+        pathname === "/work" && "sm:h-11 sm:gap-2 sm:px-3 [&>button]:border-transparent",
+      )}
     >
-      {/* mr-auto replaces the empty aria-hidden flex-1 spacer that used to sit
-          between the wordmark and the nav. min-w-0 + truncate lets the wordmark
-          give way rather than pushing the theme toggle off-screen: at 390px the
-          three 44px nav targets plus the toggle leave it very little room. */}
+      {/* A phone has no room for the wordmark beside four 44px nav targets and
+          the toggles. The launch page shows one target, so it keeps it. */}
       <NavLink
         to="/dashboard"
         aria-label="flow-atelier home"
-        className="mr-auto flex h-11 shrink-0 items-center whitespace-nowrap max-sm:group-has-[[data-testid=active-work]]/top:hidden"
+        className={cn("mr-auto h-11 shrink-0 items-center whitespace-nowrap", launcher ? "flex" : "hidden sm:flex")}
       >
-        {/* Drops the "flow-" half below sm rather than ellipsizing the brand:
-            three 44px nav targets plus the theme toggle leave under 180px here,
-            and a wordmark reading "flow-ate…" looks broken rather than tight. */}
         <span className="font-display text-lg leading-none sm:text-xl">
           <span className="hidden sm:inline">flow-</span>
           <em className="text-primary italic">atelier</em>
         </span>
       </NavLink>
 
-      {/* Before the nav so it stays on screen on a phone, where it replaces the
-          wordmark while work is going. */}
+      {/* Before the nav so it stays on screen on a phone. */}
       <ActiveWork />
 
-      <nav className="flex shrink-0 items-center" aria-label="primary">
+      <nav className="flex min-w-0 items-center max-sm:mr-auto max-sm:overflow-x-auto max-sm:[scrollbar-width:none] sm:shrink-0" aria-label="primary">
         {NAV.map((n) => (
           <NavLink
             key={n.to}

@@ -1,0 +1,233 @@
+import {
+  forwardRef, useEffect, useRef, useState,
+  type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode,
+} from "react";
+import {
+  Check, Circle, CircleAlert, CircleCheck, CircleX, LoaderCircle, SquareTerminal,
+} from "lucide-react";
+import { cn } from "@/lib/cn";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import type { SessionState } from "./types";
+
+export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** Write a shortcut the way this computer's keyboard names it. */
+export function keys(shortcut: string): string {
+  if (!isMac) return shortcut.replace("Mod", "Ctrl");
+  return shortcut.replace("Mod", "⌘").replace("Alt", "⌥").replace("Shift", "⇧").replace(/\+/g, "");
+}
+
+export const IconButton = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & { label: string; shortcut?: string }
+>(({ label, shortcut, className, children, ...props }, ref) => (
+  <button
+    ref={ref}
+    type="button"
+    aria-label={label}
+    title={shortcut ? `${label} (${keys(shortcut)})` : label}
+    className={cn(
+      "inline-flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40 aria-pressed:bg-muted aria-pressed:text-foreground pointer-coarse:size-10 [&_svg]:size-4",
+      className,
+    )}
+    {...props}
+  >
+    {children}
+  </button>
+));
+IconButton.displayName = "IconButton";
+
+const STATES: Record<SessionState, { label: string; icon: typeof Circle; tone: string }> = {
+  working: { label: "Working", icon: LoaderCircle, tone: "text-primary animate-spin [animation-duration:1.6s]" },
+  blocked: { label: "Needs you", icon: CircleAlert, tone: "text-warning" },
+  failed: { label: "Failed", icon: CircleX, tone: "text-destructive" },
+  done: { label: "Done", icon: CircleCheck, tone: "text-ok" },
+  idle: { label: "Idle", icon: Circle, tone: "text-muted-foreground/60" },
+  ended: { label: "Ended", icon: Circle, tone: "text-muted-foreground/40" },
+};
+
+/** A state shown by shape as well as colour. */
+export function StateIcon({ state, terminal }: { state: SessionState; terminal?: boolean }) {
+  const { label, icon, tone } = STATES[state];
+  const Icon = terminal && (state === "idle" || state === "ended") ? SquareTerminal : icon;
+  return <Icon role="img" aria-label={label} className={cn("size-3.5 shrink-0", tone)} />;
+}
+
+export interface MenuItem {
+  label: string;
+  hint?: string;
+  icon?: ReactNode;
+  shortcut?: string;
+  checked?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+}
+
+/** A button that opens a list of choices. Long lists get a filter box. */
+export function Menu({
+  items, children, label, align = "start", side, heading, className,
+}: {
+  items: (MenuItem | null)[];
+  /** The button that opens it. */
+  children: ReactNode;
+  label: string;
+  align?: "start" | "end";
+  side?: "top" | "bottom";
+  heading?: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const long = items.length > 10;
+  const shown = items.filter(
+    (item) => !query || `${item?.label} ${item?.hint ?? ""}`.toLowerCase().includes(query.toLowerCase()),
+  );
+
+  function move(event: KeyboardEvent) {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const all = [...(list.current?.querySelectorAll<HTMLElement>("button:enabled") ?? [])];
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    all[(at + step + all.length) % all.length]?.focus();
+  }
+
+  return (
+    <Popover open={open} onOpenChange={(next) => { setOpen(next); setQuery(""); }}>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent
+        align={align}
+        side={side}
+        aria-label={label}
+        onKeyDown={move}
+        onCloseAutoFocus={(event) => {
+          // What the choice opened may have taken the focus already.
+          if (document.activeElement && document.activeElement !== document.body) event.preventDefault();
+        }}
+        className={cn("flex max-h-[min(24rem,var(--radix-popover-content-available-height))] w-64 flex-col p-1", className)}
+      >
+        {long && (
+          <input
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              const first = shown.find((item) => item && !item.disabled);
+              if (first) { setOpen(false); first.onSelect(); }
+            }}
+            placeholder="Filter"
+            aria-label={`Filter ${label.toLowerCase()}`}
+            className="mb-1 h-8 shrink-0 rounded-sm bg-muted px-2 text-body outline-none"
+          />
+        )}
+        {heading && <p className="px-2 pb-1 pt-1.5 text-label text-muted-foreground">{heading}</p>}
+        <div ref={list} className="min-h-0 overflow-y-auto">
+          {shown.map((item, index) =>
+            item === null ? (
+              !query && <div key={index} role="separator" className="my-1 h-px bg-border" />
+            ) : (
+              <button
+                key={index}
+                type="button"
+                disabled={item.disabled}
+                aria-pressed={item.checked}
+                onClick={() => { setOpen(false); item.onSelect(); }}
+                className={cn(
+                  "flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-body outline-none hover:bg-muted focus-visible:bg-muted disabled:opacity-40 pointer-coarse:min-h-11 [&_svg]:size-3.5 [&_svg]:shrink-0",
+                  item.danger && "text-destructive",
+                )}
+              >
+                {item.icon}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{item.label}</span>
+                  {item.hint && (
+                    <span className="block text-label text-muted-foreground">{item.hint}</span>
+                  )}
+                </span>
+                {item.shortcut && (
+                  <kbd className="text-micro text-muted-foreground">{keys(item.shortcut)}</kbd>
+                )}
+                {item.checked && <Check className="text-primary" />}
+              </button>
+            ),
+          )}
+          {shown.length === 0 && (
+            <p className="px-2 py-2 text-body text-muted-foreground">Nothing matches.</p>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** A name edited in place: Enter or leaving saves, Escape gives up. */
+export function RenameBox({ value, label, onDone }: {
+  value: string;
+  label: string;
+  onDone: (name: string | null) => void;
+}) {
+  const box = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    const dot = value.lastIndexOf(".");
+    box.current?.focus();
+    box.current?.setSelectionRange(value.lastIndexOf("/") + 1, dot > 0 ? dot : value.length);
+  }, [value]);
+  const finish = (name: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(name && name.trim() !== value ? name.trim() : null);
+  };
+  return (
+    <input
+      ref={box}
+      defaultValue={value}
+      aria-label={label}
+      onClick={(e) => e.stopPropagation()}
+      onBlur={(e) => finish(e.target.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") finish(e.currentTarget.value);
+        if (e.key === "Escape") finish(null);
+      }}
+      className="h-6 min-w-0 flex-1 rounded-sm border border-primary bg-background px-1 text-body outline-none"
+    />
+  );
+}
+
+/** The green and red line counts of a change. */
+export function Counts({ added, removed, className }: {
+  added: number | null;
+  removed: number | null;
+  className?: string;
+}) {
+  if (added === null && removed === null) return null;
+  return (
+    <span className={cn("shrink-0 font-mono text-micro tabular-nums", className)}>
+      {!!added && <span className="text-ok">+{added}</span>}
+      {!!added && !!removed && " "}
+      {!!removed && <span className="text-destructive">−{removed}</span>}
+    </span>
+  );
+}
+
+export const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1) || path;
+export const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+
+export function ago(seconds: number): string {
+  const passed = Math.max(0, Date.now() / 1000 - seconds);
+  if (passed < 60) return "now";
+  if (passed < 3600) return `${Math.floor(passed / 60)}m`;
+  if (passed < 86400) return `${Math.floor(passed / 3600)}h`;
+  return `${Math.floor(passed / 86400)}d`;
+}
+
+export function took(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${Math.round(seconds % 60)}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}

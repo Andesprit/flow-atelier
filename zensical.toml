@@ -37,6 +37,7 @@ nav = [
     { "Run on a schedule" = "guides/schedules.md" },
     { "Run unattended on Cloud Run" = "running-unattended.md" },
     { "Packages and platform recipes" = "guides/packages.md" },
+    { "The workspace" = "guides/workspace.md" },
     { "Dashboard and run pages" = "guides/dashboard.md" },
     { "Integrations and deployment" = [
       { "Dictaria meetings" = "meetings-to-tasks.md" },

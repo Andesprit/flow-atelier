@@ -2,6 +2,21 @@
 
 ## 0.15.0
 
+### The workspace
+
+- `atelier serve` now opens on a workspace. It shows agent chats, terminals,
+  files, git changes and workflow runs in tabs and split panes. Chats and
+  terminals keep going when the page closes, and chats continue after the
+  server restarts. The dashboard is one click away at `/dashboard`.
+- A chat can work in its own worktree, queue messages, ask before edits and
+  commands, and undo the files of one turn.
+- Commit, push and open a pull request from the page. A comment on a line of
+  a diff goes to the agent.
+- A run started from the workspace can be stopped, continued after a failure,
+  started again with the same inputs, or handed to an agent to fix.
+- Terminals are not available on Windows yet.
+- See [the workspace guide](https://flow-atelier.andesprit.com/docs/guides/workspace/).
+
 ### Free Remote preview and local launch checks
 
 - Use `atelier runner connect` with the Remote dashboard, or its separate

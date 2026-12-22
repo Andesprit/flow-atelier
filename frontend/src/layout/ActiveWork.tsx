@@ -32,10 +32,9 @@ function useActiveItems(): Item[] {
 const describe = (i: Item) =>
   `${i.conduitName || i.flowId} ${i.waiting ? "is waiting on you" : "is running"} (${i.origin})`;
 
-// Below sm it takes the wordmark's place (see TopBar) with a short label: the
-// three nav targets already fill a 390px bar.
+// Short below sm: the nav targets already fill a 390px bar.
 const chip =
-  "inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-sm border px-2 font-mono text-mini uppercase tracking-[0.08em] focus-visible:outline-2 focus-visible:outline-primary max-sm:mr-auto sm:px-2.5";
+  "inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-sm border px-2 font-mono text-mini uppercase tracking-[0.08em] focus-visible:outline-2 focus-visible:outline-primary sm:px-2.5";
 
 /**
  * Shown on every screen while work started in this tab is still going: the

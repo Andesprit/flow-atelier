@@ -4,6 +4,7 @@ A web UI for building, scheduling, and running conduit workflows — DAG-based p
 
 ## Features
 
+- **Workspace** — agent chats, terminals, files, diffs, git and workflow runs in split panes
 - **Dashboard** — browse conduits, view run history, and manage scheduled jobs
 - **Designer** — visual DAG editor for authoring conduit workflows with drag-and-drop node placement and dependency edges
 - **Kanban** — task board for tracking conduit runs across columns (todo → in progress → done) with live log streaming and HITL prompts
@@ -16,6 +17,7 @@ A web UI for building, scheduling, and running conduit workflows — DAG-based p
 - **Zustand** — state management
 - **XYFlow** — canvas/DAG rendering in the designer
 - **dnd-kit** — drag-and-drop in the kanban board
+- **xterm.js** and **CodeMirror** — terminals and the file editor, loaded when first opened
 - **Radix UI** — accessible primitives (dialogs, selects, tooltips, etc.)
 - **Vitest** — unit tests (jsdom environment)
 

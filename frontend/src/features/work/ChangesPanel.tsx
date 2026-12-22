@@ -1,0 +1,238 @@
+import { useCallback, useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, ExternalLink, GitBranch, GitPullRequest, Undo2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { cn } from "@/lib/cn";
+import { act, clearSent, discard, namesOf, open, setDraft, tellAgent, useDraft } from "./actions";
+import { api, type PullRequest } from "./api";
+import { SCOPES, useChanges } from "./ChangesPane";
+import { filesChanged } from "./data";
+import type { ChangedFile, Changes, Scope } from "./types";
+import { Counts, fileName, folderOf, IconButton, Menu } from "./ui";
+
+const TONES: Record<string, string> = {
+  A: "text-ok", "?": "text-ok", D: "text-destructive", M: "text-warning", R: "text-primary", U: "text-destructive",
+};
+
+export function ChangesPanel({ space }: { space: string }) {
+  const [repo, setRepo] = useState("");
+  const [scope, setScope] = useState<Scope>("uncommitted");
+  const state = useChanges(space, repo, scope);
+  const [left, setLeft] = useState<Set<string>>(new Set());
+  useEffect(() => { setRepo(""); setLeft(new Set()); }, [space]);
+
+  const changes = state?.changes;
+  if (state?.error) return <p role="alert" className="p-3 text-body text-destructive">{state.error}</p>;
+  if (!changes) return <p role="status" className="p-3 text-body text-muted-foreground">Reading changes…</p>;
+  if (!changes.repos.length) {
+    return <p className="p-3 text-body text-muted-foreground">This folder is not a git repository, so there are no changes to show.</p>;
+  }
+  const show = (path?: string) => open(space, {
+    kind: "changes", ref: changes.repo, scope, path, stamp: Date.now(),
+  });
+  const { files } = changes;
+  const wanted = files.filter((file) => !left.has(file.path));
+
+  return (
+    <div className="flex h-full flex-col">
+      {changes.repos.length > 1 && (
+        <Menu label="Repository" heading="Repository" align="end" items={changes.repos.map((name) => ({
+          label: name === "." ? "This folder" : name, checked: name === changes.repo,
+          onSelect: () => { setRepo(name); setLeft(new Set()); },
+        }))}>
+          <button type="button" className="flex min-h-9 items-center gap-2 border-b border-border px-3 text-left text-body hover:bg-muted">
+            <GitBranch className="size-3.5" /><span className="truncate">{changes.repo}</span>
+          </button>
+        </Menu>
+      )}
+      <div role="tablist" aria-label="Which changes" className="flex shrink-0 gap-1 border-b border-border p-1.5">
+        {(Object.keys(SCOPES) as Scope[]).map((name) => (
+          <button key={name} type="button" role="tab" aria-selected={scope === name} onClick={() => setScope(name)}
+            className="min-h-7 flex-1 rounded-sm px-2 text-label text-muted-foreground hover:text-foreground aria-selected:bg-muted aria-selected:text-foreground pointer-coarse:min-h-10">
+            {SCOPES[name]}
+          </button>
+        ))}
+      </div>
+      {scope === "branch" && changes.base && (
+        <p className="border-b border-border px-3 py-1.5 text-label text-muted-foreground">Compared with {changes.base}</p>
+      )}
+      <div className="flex min-h-9 shrink-0 items-center gap-2 px-3 text-body">
+        {scope === "uncommitted" && files.length > 0 && (
+          <input type="checkbox" aria-label="Commit every file" checked={!left.size}
+            ref={(el) => { if (el) el.indeterminate = left.size > 0 && wanted.length > 0; }}
+            onChange={() => setLeft(left.size ? new Set() : new Set(files.map((f) => f.path)))} className="accent-primary" />
+        )}
+        <span className="flex-1 text-muted-foreground">
+          {files.length ? `${files.length} file${files.length === 1 ? "" : "s"}` : "Nothing has changed."}
+        </span>
+        {files.length > 0 && (
+          <button type="button" onClick={() => show()} className="rounded-sm px-1.5 py-1 text-primary hover:bg-muted">Review all</button>
+        )}
+      </div>
+      <ul className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
+        {files.map((file) => (
+          <li key={file.path} className="group/row flex items-center gap-2 rounded-sm pl-1.5 hover:bg-muted">
+            {scope === "uncommitted" && (
+              <input type="checkbox" aria-label={`Commit ${file.path}`} checked={!left.has(file.path)} className="accent-primary"
+                onChange={() => setLeft((was) => {
+                  const next = new Set(was);
+                  if (!next.delete(file.path)) next.add(file.path);
+                  return next;
+                })} />
+            )}
+            <button type="button" title={file.path} onClick={() => show(file.path)}
+              className="flex min-h-7 min-w-0 flex-1 items-center gap-2 py-1 text-left text-body pointer-coarse:min-h-10">
+              <span className={cn("shrink-0", file.status === "D" && "text-muted-foreground line-through")}>{fileName(file.path)}</span>
+              <span className="min-w-0 flex-1 truncate text-label text-muted-foreground">{folderOf(file.path)}</span>
+              <Counts added={file.added} removed={file.removed} />
+              <span className={cn("w-3 shrink-0 text-center font-mono text-micro", TONES[file.status])}>{file.status === "?" ? "N" : file.status}</span>
+            </button>
+            {scope === "uncommitted" && (
+              <IconButton label={`Discard changes in ${file.path}`} onClick={() => void discard(space, changes.repo, file)}
+                className="hidden size-6 group-focus-within/row:inline-flex group-hover/row:inline-flex pointer-coarse:inline-flex"><Undo2 /></IconButton>
+            )}
+          </li>
+        ))}
+      </ul>
+      <Commit key={`${space}\n${changes.repo}`} space={space} changes={changes} files={scope === "uncommitted" ? wanted : []} scope={scope} />
+    </div>
+  );
+}
+
+function Commit({ space, changes, files, scope }: {
+  space: string; changes: Changes; files: ChangedFile[]; scope: Scope;
+}) {
+  const { repo, branch } = changes;
+  const id = `commit ${space} ${repo}`;
+  const draft = useDraft(id);
+  const message = draft.text;
+  const [busy, setBusy] = useState("");
+  const [request, setRequest] = useState<PullRequest | null>();
+  const [asking, setAsking] = useState(false);
+
+  const readRequest = useCallback(() => {
+    if (!branch?.upstream) return setRequest(null);
+    api.pullRequest(space, repo).then((read) => setRequest(read.pullRequest), () => setRequest(null));
+  }, [space, repo, branch?.upstream]);
+  useEffect(readRequest, [readRequest, branch?.name]);
+
+  async function commit(push: boolean) {
+    setBusy(push ? "push" : "commit");
+    const done = await act(api.commit(space, repo, message.trim(), files.flatMap(namesOf), push));
+    setBusy("");
+    if (!done) return;
+    clearSent(id, draft);
+    filesChanged();
+    if (done.pushError) toast.error(`Committed, but not pushed. ${done.pushError}`);
+    else toast.success(push ? `Committed and pushed to ${done.pushed}` : `Committed ${done.commit.slice(0, 7)}`);
+    if (push) readRequest();
+  }
+  async function push() {
+    setBusy("push");
+    const done = await act(api.push(space, repo));
+    setBusy("");
+    if (done) { toast.success(`Pushed ${done.branch}`); filesChanged(); readRequest(); }
+  }
+
+  const ready = !!message.trim() && files.length > 0 && !busy;
+  const toPush = branch?.name && (!branch.upstream || branch.ahead > 0);
+  return (
+    <div className="flex shrink-0 flex-col gap-2 border-t border-border p-2.5">
+      {scope === "uncommitted" && changes.files.length > 0 && (
+        <>
+          <textarea rows={2} value={message} onChange={(e) => setDraft(id, { text: e.target.value })} aria-label="Commit message"
+            placeholder={`Commit message for ${files.length} file${files.length === 1 ? "" : "s"}`}
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ready) void commit(false); }}
+            className="min-h-16 resize-y rounded-sm border border-border-strong bg-background p-2 text-body outline-none focus:border-primary" />
+          <div className="flex gap-2">
+            <Button type="button" size="sm" className="flex-1" disabled={!ready} onClick={() => void commit(false)}>
+              {busy === "commit" ? "Committing…" : "Commit"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" className="flex-1" disabled={!ready || !branch?.name} onClick={() => void commit(true)}>
+              {busy === "push" ? "Pushing…" : "Commit, push"}
+            </Button>
+          </div>
+        </>
+      )}
+      <div className="flex min-h-7 items-center gap-2 text-label text-muted-foreground">
+        <GitBranch className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate" title={branch?.upstream ? `Follows ${branch.upstream}` : "Not on the server yet"}>
+          {branch?.name ?? "No branch"}
+        </span>
+        {!!branch?.behind && <span className="inline-flex items-center" title={`${branch.behind} commits to pull`}><ArrowDown className="size-3" />{branch.behind}</span>}
+        {!!branch?.ahead && <span className="inline-flex items-center" title={`${branch.ahead} commits to push`}><ArrowUp className="size-3" />{branch.ahead}</span>}
+        {toPush && (
+          <button type="button" disabled={!!busy} onClick={() => void push()} className="rounded-sm px-1.5 py-1 text-primary hover:bg-muted disabled:opacity-40">
+            {branch.upstream ? "Push" : "Publish"}
+          </button>
+        )}
+      </div>
+      {request ? (
+        <a href={request.url} target="_blank" rel="noreferrer"
+          className="flex min-h-7 items-center gap-2 rounded-sm text-label text-primary hover:underline">
+          <GitPullRequest className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">#{request.number} {request.title}</span>
+          <ExternalLink className="size-3" />
+        </a>
+      ) : branch?.upstream && branch.name !== changes.base?.replace(/^[^/]+\//, "") && (
+        <button type="button" onClick={() => setAsking(true)} className="flex min-h-7 items-center gap-2 rounded-sm text-left text-label text-primary hover:underline">
+          <GitPullRequest className="size-3.5" /> Open a pull request
+        </button>
+      )}
+      <NewPullRequest space={space} repo={repo} opened={asking} branch={branch?.name ?? ""} onClose={() => { setAsking(false); readRequest(); }} />
+    </div>
+  );
+}
+
+function NewPullRequest({ space, repo, branch, opened, onClose }: {
+  space: string; repo: string; branch: string; opened: boolean; onClose: () => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [draft, setDraft] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (opened) setTitle((was) => was || branch.replace(/^[^/]*\//, "").replace(/[-_]/g, " ")); }, [opened, branch]);
+  return (
+    <Dialog open={opened} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Open a pull request</DialogTitle>
+          <DialogDescription>From {branch}, with the GitHub command line tool on this computer.</DialogDescription>
+        </DialogHeader>
+        <form className="grid gap-4" onSubmit={(e) => {
+          e.preventDefault();
+          setBusy(true);
+          void act(api.createPullRequest(space, repo, title.trim(), body, draft)).then((done) => {
+            setBusy(false);
+            if (!done) return;
+            toast.success("Pull request opened", { action: { label: "View", onClick: () => window.open(done.url, "_blank", "noopener") } });
+            onClose();
+          });
+        }}>
+          <label className="grid gap-1.5 text-body">Title
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} required />
+          </label>
+          <label className="grid gap-1.5 text-body">Description
+            <textarea rows={7} value={body} onChange={(e) => setBody(e.target.value)}
+              className="resize-y rounded-sm border border-border-strong bg-background p-2 text-body outline-none focus:border-primary" />
+          </label>
+          <label className="flex items-center gap-2 text-body">
+            <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} className="accent-primary" /> Draft
+          </label>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => {
+              onClose();
+              void tellAgent(space, "Open a pull request for this branch. Read the whole diff first, then write a clear title and a description that says what changed, why, and how it was checked.");
+            }}>Let the agent write it</Button>
+            <Button type="submit" disabled={busy || !title.trim()}>{busy ? "Opening…" : "Open"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+

@@ -1,0 +1,147 @@
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, Columns2, FileSymlink, Undo2 } from "lucide-react";
+import { cn } from "@/lib/cn";
+import { discard, openFile, tellAgent, usePrefs } from "./actions";
+import { api, reason, type DiffQuery } from "./api";
+import { useData } from "./data";
+import { DiffView } from "./DiffView";
+import type { TurnRef } from "./layout";
+import type { ChangedFile, Changes, Scope } from "./types";
+import { Counts, IconButton } from "./ui";
+
+export const SCOPES: Record<Scope, string> = {
+  uncommitted: "Not committed",
+  branch: "Whole branch",
+};
+
+/** What changed in one repository, read again whenever files may have changed. */
+export function useChanges(space: string, repo: string, scope: Scope, on = true) {
+  const stamp = useData((s) => s.stamp);
+  const [state, setState] = useState<{ key: string; changes?: Changes; error?: string }>();
+  const key = `${space}\n${repo}\n${scope}`;
+  useEffect(() => {
+    if (!on) return;
+    let active = true;
+    const read = () => {
+      if (document.hidden) return;
+      api.changes(space, repo, scope).then(
+        // The same answer keeps its identity, so nothing below it redraws.
+        (changes) => active && setState((was) =>
+          was?.key === key && JSON.stringify(was.changes) === JSON.stringify(changes) ? was : { key, changes }),
+        (error) => active && setState({ key, error: reason(error) }),
+      );
+    };
+    read();
+    const timer = setInterval(read, 4000);
+    return () => { active = false; clearInterval(timer); };
+  }, [space, repo, scope, key, stamp, on]);
+  return state?.key === key ? state : undefined;
+}
+
+export function ChangesPane({ space, repo, scope = "uncommitted", path, stamp, turn, visible }: {
+  space: string; repo: string; scope?: Scope; path?: string; stamp?: number; turn?: TurnRef; visible: boolean;
+}) {
+  const live = useChanges(space, repo, scope, visible && !turn);
+  const sideBySide = usePrefs((s) => s.sideBySide);
+  const list = useRef<HTMLDivElement>(null);
+  const files = turn?.files ?? live?.changes?.files;
+  const count = files?.length ?? 0;
+
+  useEffect(() => {
+    if (!path || !count) return;
+    const target = [...(list.current?.children ?? [])].find((el) => (el as HTMLElement).dataset.path === path);
+    target?.scrollIntoView({ block: "start" });
+  }, [path, stamp, count > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border pl-3 pr-1 text-body pointer-coarse:h-12">
+        <span className="min-w-0 flex-1 truncate">
+          {turn ? turn.title : SCOPES[scope]}
+          {repo && !turn && <span className="text-muted-foreground"> in {repo}</span>}
+          {files && <span className="text-muted-foreground"> · {count} file{count === 1 ? "" : "s"}</span>}
+        </span>
+        <IconButton label="Old and new side by side" aria-pressed={sideBySide}
+          onClick={() => usePrefs.setState({ sideBySide: !sideBySide })}><Columns2 /></IconButton>
+      </div>
+      <div ref={list} className="min-h-0 flex-1 overflow-y-auto">
+        {live?.error && <p role="alert" className="p-4 text-body text-destructive">{live.error}</p>}
+        {!files && !live?.error && <p role="status" className="p-4 text-body text-muted-foreground">Reading changes…</p>}
+        {files && !count && <p className="p-4 text-body text-muted-foreground">Nothing has changed.</p>}
+        {files?.map((file) => (
+          <FileDiff key={file.path} file={file} space={space} repo={turn ? "" : repo} scope={scope}
+            before={turn?.before} after={turn?.after} sideBySide={sideBySide} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const STATUS: Record<string, string> = { A: "New", D: "Deleted", R: "Renamed", M: "Changed", "?": "New", U: "Conflict" };
+
+const FileDiff = memo(function FileDiff({ file, space, repo, scope, before, after, sideBySide }: {
+  file: ChangedFile; space: string; repo: string; scope: Scope; before?: string; after?: string; sideBySide: boolean;
+}) {
+  const box = useRef<HTMLElement>(null);
+  const [near, setNear] = useState(false);
+  const [opened, setOpened] = useState(true);
+  const [patch, setPatch] = useState<string>();
+  const [error, setError] = useState("");
+  const inSpace = repo && repo !== "." ? `${repo}/${file.path}` : file.path;
+
+  // Only read what comes near the screen: a branch can change hundreds of files.
+  useEffect(() => {
+    const watcher = new IntersectionObserver(
+      ([entry]) => entry.isIntersecting && setNear(true), { rootMargin: "600px" },
+    );
+    if (box.current) watcher.observe(box.current);
+    return () => watcher.disconnect();
+  }, []);
+  const wanted = near && opened;
+  useEffect(() => {
+    if (!wanted) return;
+    let active = true;
+    const query: DiffQuery = before
+      ? { space, path: file.path, old_path: file.oldPath, before, after }
+      : { space, repo, path: file.path, old_path: file.oldPath, scope };
+    api.diff(query).then(
+      (read) => { if (active) { setPatch(read.patch); setError(""); } },
+      (caught) => active && setError(reason(caught)),
+    );
+    return () => { active = false; };
+  }, [wanted, file.path, file.oldPath, file.edited, file.added, file.removed, space, repo, scope, before, after]);
+
+  const onComment = useMemo(() => (line: number, code: string, text: string) =>
+    void tellAgent(space, `@${inSpace} line ${line}: ${text}\n> ${code.trim()}`), [space, inSpace]);
+
+  return (
+    <section ref={box} data-path={file.path} className="border-b border-border">
+      <header className="group/file sticky top-0 z-[1] flex min-h-9 items-center gap-2 border-b border-border/60 bg-card pl-2 pr-1 text-body">
+        <button type="button" aria-expanded={opened} onClick={() => setOpened(!opened)}
+          className="flex min-h-9 min-w-0 flex-1 items-center gap-2 text-left">
+          <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", opened && "rotate-90")} />
+          <span className="truncate font-mono text-label" title={file.path}>
+            {file.oldPath && <span className="text-muted-foreground">{file.oldPath} → </span>}{file.path}
+          </span>
+          {STATUS[file.status] !== "Changed" && (
+            <span className="shrink-0 text-label text-muted-foreground">{STATUS[file.status] ?? file.status}</span>
+          )}
+          <Counts added={file.added} removed={file.removed} />
+        </button>
+        {!before && scope === "uncommitted" && (
+          <IconButton label="Discard these changes" onClick={() => void discard(space, repo, file)}><Undo2 /></IconButton>
+        )}
+        {file.status !== "D" && (
+          <IconButton label="Open file" onClick={() => openFile(space, inSpace)}><FileSymlink /></IconButton>
+        )}
+      </header>
+      {opened && (error ? (
+        <p role="alert" className="px-3 py-2 text-body text-destructive">{error}</p>
+      ) : patch === undefined ? (
+        <div className="h-24" />
+      ) : (
+        <DiffView patch={patch} path={file.path} sideBySide={sideBySide} onComment={onComment} />
+      ))}
+    </section>
+  );
+});

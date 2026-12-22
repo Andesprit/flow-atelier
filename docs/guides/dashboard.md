@@ -1,6 +1,7 @@
 # Dashboard and run pages
 
-Start the dashboard with `atelier serve` and open the address it prints. Use
+Start the server with `atelier serve`, open the address it prints and choose
+**Dashboard**. The page it opens on is [the workspace](workspace.md). Use
 `--no-scheduler` when you only want the dashboard and API. In the Designer,
 open a conduit to edit its tasks and dependencies. An agent task has a
 `permissions` choice, and a loop with a stop condition can fail at its first

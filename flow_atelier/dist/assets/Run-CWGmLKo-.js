@@ -1,0 +1,1 @@
+import{Ht as e,Rt as t,Ut as n}from"./index-9zYZ8QUu.js";import{n as r,t as i}from"./RunDetails-DUt8pWEW.js";var a=t();function o(){let{flowId:t=``}=e(),[r,o]=n();return a.jsx(i,{flowId:t,asked:r.get(`task`)??void 0,onTask:e=>o({task:e},{replace:!0})})}export{o as default,r as defaultTask};

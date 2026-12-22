@@ -49,6 +49,9 @@ export async function forgetToken(): Promise<void> {
     for (const key of [TASKS_KEY, ACTIVE_PROJECT_KEY, PROJECTS_KEY, SELECTED_CONDUIT_STORAGE_KEY, NOTIFY_STORAGE_KEY]) {
       window.localStorage.removeItem(key);
     }
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith("atelier.work.")) window.localStorage.removeItem(key);
+    }
   } catch { /* Storage may be disabled. */ }
   window.location.reload();
 }

@@ -9,6 +9,7 @@ import { Toaster } from "@/components/ui/toaster";
 import Dashboard from "@/pages/dashboard";
 import * as runner from "@/runner";
 
+const Workspace = lazy(() => import("@/features/work/Workspace"));
 const Designer = lazy(() => import("@/pages/Designer"));
 const Kanban = lazy(() => import("@/pages/kanban"));
 const Run = lazy(() => import("@/pages/Run"));
@@ -60,7 +61,8 @@ export default function App() {
               <ErrorBoundary>
                 <Suspense fallback={<ScreenFallback />}>
                   <Routes>
-                    <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                    <Route path="/" element={<Navigate to="/work" replace />} />
+                    <Route path="/work" element={<Workspace />} />
                     <Route path="/dashboard" element={<Dashboard />} />
                     <Route path="/launch" element={<Launch />} />
                     <Route path="/notice/:token" element={<PushNotice />} />

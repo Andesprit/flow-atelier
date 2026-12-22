@@ -318,7 +318,9 @@ def serve_cmd(
         while not server.should_exit:
             await asyncio.sleep(min(30.0, limit / 4))
             # Skip the flow scan while a page is open: the clock is held anyway.
-            if not clock.open and (scheduled_runs or _flow_running_here()):
+            if not clock.open and (
+                scheduled_runs or api_app.state.workspace.busy or _flow_running_here()
+            ):
                 clock.touch()
             elif clock.idle_seconds() >= limit:
                 console.print(

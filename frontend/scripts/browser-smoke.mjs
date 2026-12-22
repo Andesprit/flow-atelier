@@ -115,6 +115,12 @@ async function checkPreview() {
   await visible('[aria-label="Review before launch"] code');
   return page.locator('[aria-label="Review before launch"]').first().innerText();
 }
+// The review names the folder only when it is not the one in the field.
+async function checkRunFolder(path) {
+  const review = await checkPreview();
+  assert.equal(await page.locator("#run-path").inputValue(), path);
+  assert.ok(!review.includes("Runs in"), review);
+}
 try {
   for (const directory of [first, second]) {
     await writeRecipe(
@@ -127,7 +133,7 @@ try {
   await mkdir(join(first, ".atelier/conduits/unavailable"));
   await writeFile(join(first, ".atelier/conduits/unavailable/conduit.yaml"), "tasks: [");
   const origin = await serve(first);
-  await navigate(origin);
+  await navigate(origin + "/dashboard");
 
   const text = async (selector) => page.locator(selector).innerText();
   const file = async (path) => (await readFile(path, "utf8").catch(() => "")).trim();
@@ -138,7 +144,7 @@ try {
     }
     throw new Error("Expected change not observed");
   }
-  const getButton = (name) => page.getByRole("button", { name });
+  const getButton = (name, options) => page.getByRole("button", { name, ...options });
   const launch = '[data-testid="run-conduit"]';
   const code = "private-value-592819";
   const script = "echo began >> starts.txt && sleep 4 && echo done >> results.txt";
@@ -147,9 +153,9 @@ try {
   await type("#input-note", code);
   await type("#run-path", join(first, "subfolder"));
   await page.getByRole("checkbox", { name: /remember this folder/i }).check();
-  assert.ok((await checkPreview()).includes(join(first, "subfolder")));
+  await checkRunFolder(join(first, "subfolder"));
   await page.reload();
-  assert.ok((await checkPreview()).includes(join(first, "subfolder")));
+  await checkRunFolder(join(first, "subfolder"));
   assert.notEqual(await page.locator("#input-note").inputValue(), code);
   await type("#input-note", code);
   await click(launch);
@@ -160,7 +166,7 @@ try {
   assert.match(ws[0].launchDigest ?? ws[0].launch_digest, /^[0-9a-f]{64}$/);
   assert.equal(ws[0].runPath ?? ws[0].run_path, join(first, "subfolder"));
   await page.close();
-  await navigate(origin, true);
+  await navigate(origin + "/dashboard", true);
   await visible("#run-path");
   await until(async () => (await file(results)) === "done");
   await pause(500);
@@ -224,10 +230,11 @@ try {
   await checkPreview();
   await page.goto("about:blank");
   assert.equal(await serve(second), origin);
-  await navigate(origin);
+  await navigate(origin + "/dashboard");
   const otherPreview = await checkPreview();
-  assert.ok(otherPreview.includes(second) && !otherPreview.includes(first));
-  assert.equal(await page.locator("#run-path").inputValue(), second);
+  assert.match(otherPreview, /Project recipe/);
+  assert.ok(!otherPreview.includes(first));
+  await checkRunFolder(second);
   assert.equal(await page.locator("#input-note").inputValue(), "");
   assert.ok(!(await page.getByRole("checkbox", { name: /remember this folder/i }).isChecked()));
   await click('nav [href="/kanban"]');
@@ -251,7 +258,7 @@ try {
   await page.getByText("Scheduler off", { exact: true }).waitFor();
   await page.goto("about:blank");
   assert.equal(await serve(second, true), origin);
-  await navigate(origin);
+  await navigate(origin + "/dashboard");
   await checkPreview();
   const request = async (path, data) => {
     const res = await page.request.fetch(origin + path, {
@@ -300,6 +307,19 @@ try {
   await pause(1750);
   assert.equal(await file(join(second, "global.txt")), "global");
   console.log("PASS scheduler off and on, timezone, folder, next fire, one execution after restart");
+
+  await navigate(origin);
+  await visible('[data-testid="workspace"]');
+  await getButton(/Open a terminal/).click();
+  await visible(".xterm-screen");
+  await page.keyboard.type("echo typed-$((40+2)) > typed.txt\n");
+  await until(async () => (await file(join(second, "typed.txt"))) === "typed-42");
+  await page.reload();
+  await visible(".xterm-screen");
+  await getButton("Files", { exact: true }).click();
+  await page.getByRole("complementary", { name: "Files" }).getByText("typed.txt").click();
+  await page.locator(".cm-content").getByText("typed-42").waitFor();
+  console.log("PASS workspace terminal survives a reload, and the editor opens what it wrote");
 
   assert.deepEqual(errors, []);
 } catch (error) {

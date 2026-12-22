@@ -187,7 +187,8 @@ def test_the_archive_stops_all_who_got_the_same_message(serve, project):
         None, turns=[{"chunks": ["b"], "delay_before": 20}])
     parent = new_chat(client, project)
     body = {"message": {"text": "Do it"}, "agents": [{"harness": "fake"}, {"harness": "other"}]}
-    assert client.post(f"/work/chats/{parent}/several", json=body).status_code == 204
+    answer = client.post(f"/work/chats/{parent}/several", json=body)
+    assert answer.status_code == 204, answer.text
     client.patch(f"/work/chats/{parent}", json={"archived": True})
     assert [c["state"] for c in children(client, parent)] == ["idle", "idle"]
 

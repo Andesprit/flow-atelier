@@ -84,6 +84,21 @@ def test_a_subflow_that_was_being_made_ends_with_a_stop(serve, project, tmp_path
     assert not client.get("/work/spaces").json()["spaces"][0]["worktrees"]
 
 
+def test_a_subflow_that_was_being_made_outlives_the_turn(serve, project, monkeypatch):
+    ready = hub.Workspace._ready
+
+    async def slowly(self, *folders):
+        await asyncio.sleep(1)
+        await ready(self, *folders)
+
+    monkeypatch.setattr(hub.Workspace, "_ready", slowly)
+    client = serve(turns=[{"chunks": ["one"], "delay_before": 0.6}, {"chunks": ["two"]}])
+    chat = new_chat(client, project, "one")
+    # The turn ends by itself while the worktree is made: nobody stopped anything.
+    assert "Started subflow" in use(client, chat, "start_flow", task="Look", worktree=True)
+    assert len(children(client, chat)) == 1
+
+
 @pytest.mark.parametrize("how", ["archive", "remove the worktree"])
 def test_a_message_after_a_stop_waits_when_its_flow_is_put_away(serve, project, tmp_path, how):
     client = serve(turns=[{"chunks": ["never"], "delay_before": 30}], reload="resume",

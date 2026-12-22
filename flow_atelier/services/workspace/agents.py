@@ -283,6 +283,7 @@ class AgentSession(_ProbeClient):
         self.moving = False
         self.replays = False  # It began elsewhere, and its agent tells here what was said.
         self._stopping = False
+        self.stops = 0  # How often a turn was stopped.
         self._cut = False  # Atelier closed during the turn, which nobody stopped.
         self._starting: asyncio.Task[None] | None = None
         self._leaving = False
@@ -1140,6 +1141,7 @@ class AgentSession(_ProbeClient):
             return
         if not self._stopping:
             self._fresh.clear()  # What was written before this stop waits for the person.
+            self.stops += 1
         self._stopping = True
         self._answer_all(None)
         self._refresh()

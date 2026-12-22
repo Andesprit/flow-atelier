@@ -198,10 +198,11 @@ class Subflows:
         if len(self.under(root)) + self._making[root.id] >= TOTAL:
             raise WorkspaceError(f"This flow already started {TOTAL} subflows. Do the rest here.")
         self._making[root.id] += 1  # A model often starts several at once.
-        turn = caller.turn
+        stops = caller.stops
         try:
             return await self._make(caller, task, title, agent, model, worktree, workflow, inputs,
-                                    lambda: caller.stopping or caller.turn is not turn)
+                                    lambda: caller.stopping or caller.stops != stops
+                                    or caller.closed or caller.archived)
         finally:
             self._making[root.id] -= 1
 

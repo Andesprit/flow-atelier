@@ -72,6 +72,15 @@ it("offers the folders where someone worked before", async () => {
   await waitFor(() => expect(called("addSpace")).toEqual([["addSpace", "/code/shop", undefined]]));
 });
 
+it("adds the folder that is written in the box", async () => {
+  show([flow("a")]);
+  fireEvent.click(screen.getByRole("button", { name: "Add another folder" }));
+  await screen.findByRole("button", { name: "Add shop" });
+  fireEvent.change(screen.getByRole("textbox", { name: "Folder" }), { target: { value: "/code/other/" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add other" }));
+  await waitFor(() => expect(called("addSpace")).toEqual([["addSpace", "/code/other", undefined]]));
+});
+
 describe("a folder that is not where it was", () => {
   const lost = [{ path: "/old/shop", listed: true }];
   beforeEach(() => { calls.lost = lost; useData.setState({ lost }); });
@@ -83,6 +92,7 @@ describe("a folder that is not where it was", () => {
     fireEvent.click(within(group).getByText("Flow a"));
     const dialog = await screen.findByRole("dialog", { name: "Where is shop now?" });
     expect(useLayout.getState().space).toBe("/demo");
+    expect(called("folders")[0]).toEqual(["folders", "/old"]);
     fireEvent.click(await within(dialog).findByRole("button", { name: "It is shop" }));
     await waitFor(() => expect(called("foundSpace")).toEqual([["foundSpace", "/old/shop", "/new/shop"]]));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

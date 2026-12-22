@@ -125,10 +125,17 @@ describe("what several agents did", () => {
   });
 });
 
-function Row({ session }: { session: Session }) {
+function Row({ session, item }: { session: Session; item?: string }) {
   const { items } = useSessionItems(session);
-  return <button type="button" onClick={() => items.at(-1)!.onSelect()}>row</button>;
+  return <button type="button" onClick={() => (item ? items.find((one) => one?.label === item) : items.at(-1))!.onSelect()}>row</button>;
 }
+
+it("brings the work of a subflow home from its own menu", async () => {
+  show([detail("a"), child("one", "idle")]);
+  render(<Row session={child("one", "idle")} item="Bring its work to demo" />);
+  fireEvent.click(screen.getByRole("button", { name: "row" }));
+  await waitFor(() => expect(called("bring")).toEqual([["/demo", "/trees/one"]]));
+});
 
 it("offers to delete the worktree of a flow with it, unless another flow works there", async () => {
   show([detail("a"), child("one", "idle")]);

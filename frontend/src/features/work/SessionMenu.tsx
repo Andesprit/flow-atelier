@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { toast } from "sonner";
-import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, ClipboardCopy, CopyPlus, FolderInput, PencilLine, PictureInPicture2, Pin, PinOff, Split, Trash2, Workflow } from "lucide-react";
+import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, ClipboardCopy, CopyPlus, FolderDown, FolderInput, PencilLine, PictureInPicture2, Pin, PinOff, Split, Trash2, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { act, addTo, archive, copyChat, deleteFlows, pin, rename, sideFlow, wake, workflowOf } from "./actions";
+import { act, addTo, archive, bring, copyChat, deleteFlows, pin, rename, sideFlow, wake, workflowOf } from "./actions";
 import { api } from "./api";
-import { useData } from "./data";
+import { placeOf, useData } from "./data";
 import { openWindow } from "./layout";
 import { askMove } from "./Move";
 import { askSnooze } from "./Snooze";
@@ -132,6 +132,13 @@ export function useSessionItems(session: Session | undefined): {
   }
   if (session.kind === "agent" && !session.archived && !["working", "blocked"].includes(session.state)) {
     items.push({ label: "Move to another folder", icon: <FolderInput />, onSelect: () => askMove(session) });
+    const place = placeOf(useData.getState().spaces, session.space);
+    if (place?.worktree) {
+      items.push({
+        label: `Bring its work to ${place.space.name}`, hint: "All that this worktree has, not committed", icon: <FolderDown />,
+        onSelect: () => void bring(place.space.path, session.space),
+      });
+    }
   }
   if (lasts && !isTouch()) items.push({ label: "Open in its own window", icon: <PictureInPicture2 />, onSelect: () => openWindow(session.id) });
   if (lasts && !session.archived && !session.parent) {

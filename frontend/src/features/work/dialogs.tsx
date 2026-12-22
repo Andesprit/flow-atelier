@@ -39,13 +39,22 @@ export function AddFolder({ opened, lost, onClose }: { opened: boolean; lost?: s
   const [cloning, setCloning] = useState(false);
   const [name, setName] = useState("");
 
-  const go = (path: string) => api.folders(path).then(
+  const go = (path: string, other?: string): Promise<void> => api.folders(path).then(
     (read) => { setAt(read); setTyped(read.path); setError(""); },
-    (caught) => setError(reason(caught)),
+    (caught) => (other ? go(other) : setError(reason(caught))),
   );
+  // The folder in the box is the one that counts, and the list follows it.
+  const here = typed.trim().replace(/(.)\/+$/, "$1");
+  useEffect(() => {
+    if (!opened || !here || here === at?.path) return;
+    let active = true;
+    const timer = setTimeout(() => { api.folders(here).then((read) => { if (active) { setAt(read); setError(""); } }, () => {}); }, 200);
+    return () => { active = false; clearTimeout(timer); };
+  }, [opened, here, at?.path]);
   useEffect(() => {
     if (!opened) return;
-    void go("~");
+    // One that got another name is most likely still there.
+    void (lost ? go(folderOf(lost), "~") : go("~"));
     if (!lost) api.pastSpaces().then(setPast, () => {});
   }, [opened, lost]);
 
@@ -56,9 +65,8 @@ export function AddFolder({ opened, lost, onClose }: { opened: boolean; lost?: s
   };
   const clone = async (event: FormEvent) => {
     event.preventDefault();
-    if (!at) return;
     setCloning(true);
-    const made = await act(api.clone(address.trim(), at.path));
+    const made = await act(api.clone(address.trim(), here));
     setCloning(false);
     if (!made) return;
     setAddress("");
@@ -88,7 +96,7 @@ export function AddFolder({ opened, lost, onClose }: { opened: boolean; lost?: s
           </div>
         )}
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void go(typed); }}>
-          <Input value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Folder" spellCheck={false} />
+          <Input value={typed} onChange={(e) => setTyped(e.target.value)} onFocus={(e) => e.target.select()} aria-label="Folder" spellCheck={false} />
           <Button type="submit" size="sm" variant="outline" className="h-9">Go</Button>
         </form>
         {error && <p role="alert" className="text-body text-destructive">{error}</p>}
@@ -102,20 +110,20 @@ export function AddFolder({ opened, lost, onClose }: { opened: boolean; lost?: s
           ))}
           {at && !at.folders.length && <p className="p-2 text-body text-muted-foreground">No folders inside.</p>}
         </div>
-        {!lost && <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (at) void add(at.path, name.trim()); }}>
+        {!lost && <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void add(here, name.trim()); }}>
           <Input value={name} onChange={(e) => setName(e.target.value)} aria-label="Name of a new project here" required
             placeholder="Name of a new project" spellCheck={false} />
-          <Button type="submit" size="sm" variant="outline" className="h-9" disabled={!at}>Create</Button>
+          <Button type="submit" size="sm" variant="outline" className="h-9" disabled={!here}>Create</Button>
         </form>}
         {!lost && <form className="flex gap-2" onSubmit={(e) => void clone(e)}>
           <Input value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Repository to clone here" required
             placeholder="Clone: owner/name, or an address" spellCheck={false} />
-          <Button type="submit" size="sm" variant="outline" className="h-9" disabled={cloning || !at}>{cloning ? "Cloning…" : "Clone"}</Button>
+          <Button type="submit" size="sm" variant="outline" className="h-9" disabled={cloning || !here}>{cloning ? "Cloning…" : "Clone"}</Button>
         </form>}
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="button" disabled={!at} onClick={() => at && void add(at.path)}>
-            <span className="max-w-52 truncate normal-case">{lost ? "It is" : "Add"} {at ? fileName(at.path) : ""}</span>
+          <Button type="button" disabled={!here} onClick={() => void add(here)}>
+            <span className="max-w-52 truncate normal-case">{lost ? "It is" : "Add"} {fileName(here)}</span>
           </Button>
         </DialogFooter>
       </DialogContent>

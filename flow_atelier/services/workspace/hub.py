@@ -7,7 +7,10 @@ import json
 import logging
 import re
 import secrets
+import shlex
 import shutil
+import subprocess
+import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import ExitStack, suppress
@@ -637,6 +640,18 @@ class Workspace:
         terminal = Terminal(str(root), command, self._changed)
         terminal.start(cwd)
         self.terminals[terminal.id] = terminal
+        self._changed(terminal)
+        return terminal
+
+    async def sign_in(self, session: AgentSession, way: str) -> Terminal | None:
+        """Sign in to an agent, in a terminal when that is how it does it."""
+        command = session.sign_in_command(way)
+        if command is None:
+            session.sign_in(way)
+            return None
+        line = (subprocess.list2cmdline if sys.platform == "win32" else shlex.join)(command)
+        terminal = await self.new_terminal(session.space, line)
+        terminal.name = f"Sign in to {session.harness}"
         self._changed(terminal)
         return terminal
 

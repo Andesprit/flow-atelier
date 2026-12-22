@@ -2,13 +2,14 @@
 import json
 import os
 import sys
+import time
 
 import pytest
 
 from flow_atelier.services.workspace import tools
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.tools import ToolServers, parsed
-from tests.test_api.test_work import new_chat, wait
+from tests.test_api.test_work import chat_view, kinds, new_chat, said, wait
 
 SERVER = '''
 import os
@@ -154,3 +155,77 @@ async def test_tries_a_server(tmp_path, home, monkeypatch):
     with pytest.raises(WorkspaceError, match="did not answer"):
         await servers.attempt("slow")
     assert os.environ.get("WORD") is None
+
+
+# --- Signing in ------------------------------------------------------------------
+
+
+WAYS = [{"id": "page", "name": "A page"}, {"id": "code", "name": "A code"},
+        {"id": "program", "name": "A program", "args": ["--cli", "log in"]},
+        {"id": "key", "name": "A key", "meta": {"api-key": {}}}]
+
+
+def signed_out(serve, project, tmp_path):
+    client = serve(auth_methods=WAYS, fail_session="Please log in",
+                   signs_in=str(tmp_path / "in"), turns=[{"chunks": ["hello"]}])
+    id = new_chat(client, project, "hi")
+    notice = wait(client, id, ("failed",))["items"][-2]
+    assert notice["ways"] == [{"id": way["id"], "name": way["name"], "about": ""}
+                              for way in WAYS[:3]], "a key has nothing to open"
+    assert "in a terminal" not in notice["text"]
+    return client, id
+
+
+def last(client, id, kind, **fields):
+    for _ in range(200):
+        item = chat_view(client, id)["items"][-1]
+        if item["kind"] == kind and all(item.get(k) == v for k, v in fields.items()):
+            return item
+        time.sleep(0.05)
+    raise AssertionError(item)
+
+
+def test_an_agent_signs_in_on_its_page_and_the_message_goes_again(serve, project, tmp_path):
+    client, id = signed_out(serve, project, tmp_path)
+    assert client.post(f"/work/chats/{id}/sign-in", json={"way": "page"}).json() == {
+        "terminal": None}
+    last(client, id, "notice", text="You are signed in to fake.")
+
+    asked = next(i["id"] for i in chat_view(client, id)["items"] if i["kind"] == "user")
+    message = client.post(f"/work/chats/{id}/cut/{asked}", json={"files": False}).json()
+    client.post(f"/work/chats/{id}/messages", json={"text": message["text"]})
+    view = wait(client, id, ("done",))
+    assert said(view) == ["hello"] and kinds(view) == ["user", "assistant", "turn_end"]
+
+
+def test_a_used_up_plan_is_no_reason_to_sign_in(serve, project):
+    client = serve(auth_methods=WAYS, turns=[
+        {"fail_auth": "You've hit your 5-hour limit", "chunks": []}])
+    notice = wait(client, new_chat(client, project, "hi"), ("failed",))["items"][-2]
+    assert "limit" in notice["text"] and "ways" not in notice and "resets" in notice
+
+
+def test_an_agent_signs_in_with_a_code(serve, project, tmp_path):
+    client, id = signed_out(serve, project, tmp_path)
+    client.post(f"/work/chats/{id}/sign-in", json={"way": "code"})
+    form = last(client, id, "form", answer=None)
+    assert (form["text"], form["url"], form["fields"]) == (
+        "Enter the code ABCD", "https://example.com/device", [])
+    assert chat_view(client, id)["detail"]["state"] == "blocked"
+    client.post(f"/work/chats/{id}/forms/{form['id']}", json={"answer": []})
+    assert last(client, id, "notice", tone="error")["ways"], "one can try again"
+
+    client.post(f"/work/chats/{id}/sign-in", json={"way": "code"})
+    form = last(client, id, "form", answer=None)
+    client.post(f"/work/chats/{id}/forms/{form['id']}", json={"answer": [["opened", True]]})
+    last(client, id, "notice", text="You are signed in to fake.")
+
+
+def test_an_agent_signs_in_with_a_program(serve, project, tmp_path):
+    client, id = signed_out(serve, project, tmp_path)
+    terminal = client.post(f"/work/chats/{id}/sign-in", json={"way": "program"}).json()["terminal"]
+    assert terminal["title"] == "Sign in to fake" and terminal["space"] == str(project)
+    typed = client.app.state.workspace.terminals[terminal["id"]]._typed.decode()
+    assert typed.endswith(" --cli 'log in'\n")
+    client.delete(f"/work/terminals/{terminal['id']}")
+    assert client.post(f"/work/chats/{id}/sign-in", json={"way": "gone"}).status_code == 422

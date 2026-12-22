@@ -1,0 +1,54 @@
+import { LogIn, RotateCw } from "lucide-react";
+import { toast } from "sonner";
+import { act, know, open, setDraft, type Draft } from "./actions";
+import { api } from "./api";
+import { whole } from "./store";
+import type { Item, NoticeItem, UserItem } from "./types";
+
+const link = "mr-4 mt-1.5 inline-flex items-center gap-1.5 rounded-sm text-primary hover:underline pointer-coarse:min-h-11";
+
+export const again = ({ text, images, attached, inputs, about }: UserItem): Draft => ({ text, images, attached, inputs, about });
+
+/** The message to which an agent did nothing at all, so that sending it again loses nothing. */
+export function unheard(items: Item[]): UserItem | undefined {
+  const at = items.map((item) => item.kind).lastIndexOf("user");
+  const rest = items.slice(at + 1);
+  const failed = rest.some((item) => item.kind === "turn_end" && item.reason === "failed");
+  return at >= 0 && failed && !(items[at] as UserItem).flows && rest.every((item) => item.kind === "notice" || item.kind === "turn_end" || (item.kind === "form" && item.url))
+    ? items[at] as UserItem : undefined;
+}
+
+/** Send a message again in its own place. */
+async function sendAgain(chat: string, item: UserItem) {
+  const full = await act(whole(chat, item));
+  const message = full && await act(api.cutChat(chat, item.id, false));
+  if (message && !(await act(api.sendMessage(chat, message).then(() => true)))) setDraft(chat, again(full));
+}
+
+async function signIn(space: string, chat: string, way: string) {
+  const done = await act(api.signIn(chat, way));
+  if (!done) return;
+  if (!done.terminal) return void toast("The agent opens its page to sign in, on the computer Atelier runs on.");
+  know(done.terminal);
+  open(space, { kind: "terminal", ref: done.terminal.id }, "row");
+}
+
+/** What the person can do about a message that failed: sign in to the agent, and send it again. */
+export function Retry({ notice, message, chat, space }: {
+  notice: NoticeItem; message?: UserItem; chat: string; space: string;
+}) {
+  return (
+    <span className="block">
+      {notice.ways?.map((way) => (
+        <button key={way.id} type="button" className={link} title={way.about || undefined} onClick={() => void signIn(space, chat, way.id)}>
+          <LogIn className="size-3.5" /> Sign in: {way.name}
+        </button>
+      ))}
+      {message && (
+        <button type="button" className={link} onClick={() => void sendAgain(chat, message)}>
+          <RotateCw className="size-3.5" /> Send the message again
+        </button>
+      )}
+    </span>
+  );
+}

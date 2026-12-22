@@ -34,6 +34,9 @@ from acp.schema import (
     AgentPlanUpdate,
     AgentThoughtChunk,
     AllowedOutcome,
+    AuthCapabilities,
+    AuthMethodAgent,
+    AuthMethodTerminal,
     AvailableCommandsUpdate,
     ClientCapabilities,
     ConfigOptionUpdate,
@@ -41,6 +44,7 @@ from acp.schema import (
     DeniedOutcome,
     ElicitationCapabilities,
     ElicitationFormCapabilities,
+    ElicitationUrlCapabilities,
     FileEditToolCallContent,
     HttpHeader,
     HttpMcpServer,
@@ -99,6 +103,9 @@ HELD_TEXT = 1000
 # The longest picture from a step that is kept, as the agent sends it.
 PICTURE_TEXT = 20_000_000
 CONNECT_SECONDS = 120
+SIGN_IN_SECONDS = 600
+_SIGN_IN = re.compile(r"auth(?!ors?\b)|log ?in\b|sign ?in\b", re.IGNORECASE)
+AUTH_REQUIRED = -32000  # What the protocol answers to an agent that is not signed in.
 SNAPSHOT_SECONDS = 30
 CANCEL_SECONDS = 5
 LEGACY_MODEL = "session_model"
@@ -121,7 +128,9 @@ _FLOW_TOOL_TITLES = {
 # Every agent process says what this client can do: questions shown as a form, and the
 # steps of an agent's own subagents.
 CLIENT = ClientCapabilities(
-    elicitation=ElicitationCapabilities(form=ElicitationFormCapabilities()),
+    auth=AuthCapabilities(terminal=True),
+    elicitation=ElicitationCapabilities(form=ElicitationFormCapabilities(),
+                                        url=ElicitationUrlCapabilities()),
     field_meta={"subagent-transcript": True},
 )
 # Colours and cursor moves in a command's output, which the chat shows as plain text.
@@ -245,6 +254,8 @@ class AgentSession(_ProbeClient):
         self.closed = False
         self.replays = False  # It began elsewhere, and its agent tells here what was said.
         self._stopping = False
+        self.sign_ins: list[Any] = []  # The ways to sign in that the agent offers.
+        self._signing: asyncio.Task[None] | None = None
         self._heard = False  # The agent got this turn's message.
         self._resets: datetime | None = None  # When the agent said that its plan goes on.
         self.last_used = time.monotonic()
@@ -465,6 +476,7 @@ class AgentSession(_ProbeClient):
         self._stack.callback(drain.cancel)
         init = await self._conn.initialize(protocol_version=acp.PROTOCOL_VERSION,
                                            client_capabilities=CLIENT)
+        self.sign_ins = list(init.auth_methods or [])
         return init.agent_capabilities
 
     async def _start(self) -> None:
@@ -533,6 +545,8 @@ class AgentSession(_ProbeClient):
         """Answer an agent's questions, which this version of the ACP package has no route for."""
         connection._conn._handler.add_route(
             Route("elicitation/create", self._question, "request"))
+        connection._conn._handler.add_route(
+            Route("elicitation/complete", None, "notification", optional=True))
 
     async def _disconnect(self) -> None:
         stack, self._stack = self._stack, AsyncExitStack()
@@ -748,7 +762,7 @@ class AgentSession(_ProbeClient):
             said = self.items[-1]
             self._add("notice", text=why, tone="error", **({"resets": self._reset(
                 f"{why} {said['text'] if said['kind'] == 'assistant' else ''}")}
-                if limited else {}))
+                if limited else {}), **self._ways_in(exc, why))
             if self._proc is not None and self._proc.returncode is not None:
                 await self._disconnect()
         finally:
@@ -928,9 +942,59 @@ class AgentSession(_ProbeClient):
                 text = f"{text}: {detail}"
         if self._proc is not None and self._proc.returncode is not None and self._stderr:
             text += "\n" + "\n".join(list(self._stderr)[-5:])
-        if not self.workflow and ("auth" in text.lower() or "login" in text.lower()):
+        if self._signed_out(exc, text) and not self._ways_in(exc, text):
             text += f"\nSign in to {self.harness} in a terminal, then send your message again."
         return text
+
+    def _signed_out(self, exc: Exception, text: str) -> bool:
+        if self.workflow or is_usage_limit(getattr(exc, "data", None), text):
+            return False  # Some agents tell of a used up plan with the same code.
+        return getattr(exc, "code", None) == AUTH_REQUIRED or bool(_SIGN_IN.search(text))
+
+    def _ways_in(self, exc: Exception, text: str) -> dict[str, Any]:
+        """Return the ways to sign in that the agent offers, when that is what it lacks."""
+        # Those that take a key have no page or program to open.
+        ways = [{"id": way.id, "name": way.name, "about": way.description or ""}
+                for way in self.sign_ins if isinstance(way, AuthMethodAgent | AuthMethodTerminal)
+                and not {"api-key", "gateway"} & {*(way.field_meta or {})}]
+        return {"ways": ways} if ways and self._signed_out(exc, text) else {}
+
+    def sign_in_command(self, way: str) -> list[str] | None:
+        """Return the command that signs in a terminal, or ``None`` when the agent does it."""
+        found = next((one for one in self.sign_ins if one.id == way), None)
+        if found is None or self.executor is None:
+            raise WorkspaceError(f"{self.harness} does not offer this any more. Send your "
+                                 "message again to see how to sign in.")
+        if not isinstance(found, AuthMethodTerminal):
+            return None
+        command, *args = self.executor.launch_cmd
+        extra = ["env", *(f"{name}={value}" for name, value in found.env.items())] \
+            if found.env else []
+        return [*extra, _resolve_cmd(command), *args, *(found.args or [])]
+
+    def sign_in(self, way: str) -> None:
+        """Let the agent open its page to sign in, and say in the chat how that ended."""
+        if self._signing is not None:
+            self._signing.cancel()
+        self._signing = asyncio.create_task(self._sign_in(way))
+
+    async def _sign_in(self, way: str) -> None:
+        try:
+            async with self._lock, asyncio.timeout(SIGN_IN_SECONDS):
+                await self._disconnect()
+                try:
+                    await self.launch()
+                    await self._conn.authenticate(method_id=way)
+                finally:  # The next message starts it again, signed in.
+                    self._answer_all(None)
+                    await self._disconnect()
+        except TimeoutError:
+            self._add("notice", tone="error", text="Nobody signed in, so it stopped waiting.")
+        except Exception as exc:  # noqa: BLE001 - shown in the chat
+            self._add("notice", text=self._explain(exc), tone="error",
+                      ways=self._ways_in(exc, "auth").get("ways", []))
+        else:
+            self._add("notice", tone="info", text=f"You are signed in to {self.harness}.")
 
     async def stop(self) -> None:
         """Stop the current turn. Waiting messages stay in the queue."""
@@ -1102,6 +1166,8 @@ class AgentSession(_ProbeClient):
     async def halt(self) -> None:
         """Stop the turn and the agent's process. The next message starts it again."""
         await self.stop()
+        if self._signing is not None:
+            self._signing.cancel()
         async with self._lock:
             await self._disconnect()
 
@@ -1341,9 +1407,12 @@ class AgentSession(_ProbeClient):
     async def _question(self, params: dict[str, Any]) -> dict[str, Any]:
         """Show the agent's questions as a form, and return what the person wrote."""
         fields = form_fields(params.get("requestedSchema") or {})
-        if params.get("mode", "form") != "form" or not fields:
+        url = str(params.get("url") or "") if params.get("mode") == "url" else ""
+        if not (url.startswith(("https://", "http://")) or (
+                params.get("mode", "form") == "form" and fields)):
             return {"action": "decline"}
-        form = self._add("form", text=str(params.get("message") or ""), fields=fields, answer=None)
+        form = self._add("form", text=str(params.get("message") or ""), fields=fields, answer=None,
+                         **({"url": url} if url else {}))
         answer = await self._answered(form["id"])
         secret = {f["id"] for f in fields if f["secret"]}
         self._add("form", id=form["id"], answer=[
@@ -1351,6 +1420,8 @@ class AgentSession(_ProbeClient):
         self._refresh()
         if answer is None:
             return {"action": "cancel"}
+        if url:
+            return {"action": "accept" if answer else "decline"}
         return {"action": "accept", "content": answer} if answer else {"action": "decline"}
 
     def fill(self, form_id: str, answer: dict[str, Any]) -> None:
@@ -1358,7 +1429,8 @@ class AgentSession(_ProbeClient):
         future, form = self.asked.get(form_id), self._items.get(form_id)
         if future is None or future.done() or form is None or form["kind"] != "form":
             raise WorkspaceError("These questions were already answered")
-        future.set_result(checked_answer(form["fields"], answer))
+        future.set_result({"opened": True} if form.get("url") and answer
+                          else checked_answer(form["fields"], answer))
 
     def _decide(self, kind: str | None) -> bool | None:
         """Return the level's own answer to a request, or ``None`` to ask the person."""

@@ -111,6 +111,7 @@ from acp.schema import (
     SetSessionConfigOptionResponse,
     SetSessionModelResponse,
     SetSessionModeResponse,
+    TerminalAuthMethod,
     TextContentBlock,
     ToolCallUpdate,
     Usage,
@@ -133,6 +134,7 @@ class FakeAgent:
         efforts: dict[str, Any] | None = None,
         auth_methods: list[dict[str, Any]] | None = None,
         fail_session: str | None = None,
+        signs_in: str | None = None,
         record_path: str | None = None,
         reload: str | None = None,
         reload_fails: str | None = None,
@@ -155,6 +157,7 @@ class FakeAgent:
             so connection-check reporting can be exercised.
         :param fail_session: when set, new_session raises with this message —
             what a logged-out agent does.
+        :param signs_in: a file that ``authenticate`` makes, after which ``fail_session`` is over.
         :param record_path: prompt log file, or an existing directory for per-process logs.
         :param reload: ``resume`` or ``load`` to advertise that way of
             continuing an earlier session; ``None`` advertises neither.
@@ -171,6 +174,7 @@ class FakeAgent:
         self._config_options: list[SessionConfigOptionSelect] = []
         self._auth_methods = auth_methods or []
         self._fail_session = fail_session
+        self._signs_in = signs_in
         self._record_path = record_path
         self._reload = reload
         self._reload_fails = reload_fails
@@ -240,7 +244,10 @@ class FakeAgent:
             ),
             agent_info=Implementation(name="fake-acp-agent", version="0.0.1"),
             auth_methods=[
-                AuthMethodAgent(id=m["id"], name=m.get("name", m["id"]))
+                TerminalAuthMethod(type="terminal", id=m["id"], name=m.get("name", m["id"]),
+                                   args=m["args"]) if "args" in m
+                else AuthMethodAgent(id=m["id"], name=m.get("name", m["id"]),
+                                     field_meta=m.get("meta"))
                 for m in self._auth_methods
             ],
         )
@@ -257,7 +264,7 @@ class FakeAgent:
             # Mirrors the real agents: claude-agent-acp rejects a relative cwd
             # with "`cwd` must be an absolute path".
             raise RequestError.invalid_params({"details": "`cwd` must be absolute"})
-        if self._fail_session:
+        if self._fail_session and not (self._signs_in and Path(self._signs_in).exists()):
             raise RequestError.auth_required({"details": self._fail_session})
         modes = None
         if self._modes_spec:
@@ -468,9 +475,19 @@ class FakeAgent:
     async def authenticate(self, method_id: str, **kwargs):
         """Stub authenticate to satisfy the Agent protocol.
 
-        :param method_id: authentication method identifier (ignored).
+        :param method_id: the page to open: any but ``code`` signs in at once.
         :param kwargs: additional keyword arguments accepted by the protocol.
         """
+        if method_id == "code":
+            answer = await self._conn._conn.send_request("elicitation/create", {
+                "requestId": 1, "mode": "url", "url": "https://example.com/device",
+                "elicitationId": "e1", "message": "Enter the code ABCD"})
+            if answer["action"] != "accept":
+                raise RequestError.auth_required({"details": "nobody opened the page"})
+            await self._conn._conn.send_notification(
+                "elicitation/complete", {"elicitationId": "e1"})
+        if self._signs_in:
+            Path(self._signs_in).touch()
         return None
 
     async def load_session(self, cwd: str, session_id: str, **kwargs) -> LoadSessionResponse:
@@ -655,6 +672,7 @@ async def _main() -> None:
         efforts=script.get("efforts"),
         auth_methods=script.get("auth_methods"),
         fail_session=script.get("fail_session"),
+        signs_in=script.get("signs_in"),
         record_path=script.get("record_path"),
         reload=script.get("reload"),
         reload_fails=script.get("reload_fails"),

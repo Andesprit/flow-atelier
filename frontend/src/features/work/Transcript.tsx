@@ -14,6 +14,7 @@ import { useGoal } from "./Find";
 import { scrollerOf } from "./follow";
 import { GoOn } from "./Later";
 import { CopyIcon, Markdown } from "./Markdown";
+import { again, Retry, unheard } from "./Retry";
 import { RunCard } from "./RunThread";
 import { blocks, Fold, Plan, plural, Steps } from "./Steps";
 import { Picture, shownAs, Showing } from "./Shown";
@@ -28,8 +29,6 @@ const restoreFiles = async (session: string, message: string) => {
   await act(api.rewind(session, message));
   filesChanged();
 };
-
-const again = ({ text, images, attached, inputs, about }: UserItem): Draft => ({ text, images, attached, inputs, about });
 
 /** Write a message again: here, where it takes back all that came after it, or in a copy. */
 function GoBack({ item, session, space, previous, opened, onClose }: {
@@ -277,6 +276,8 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
     return false;
   });
   const lastRun = items.filter((item) => item.kind === "run").pop()?.id;
+  const lastNotice = items.filter((item) => item.kind === "notice").pop()?.id;
+  const failed = useMemo(() => unheard(items), [items]);
   // The messages after which someone else answers.
   const turns = useMemo(() => {
     const users = items.filter((item) => item.kind === "user" && !item.flows) as UserItem[];
@@ -336,6 +337,7 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
                     onClick={() => void act(api.rewind(session, item.id)).then(filesChanged)}>Undo</button>
                 )}
                 {item.resets !== undefined && !working && !shown.slice(index).some((later) => later.kind === "item" && later.item.kind === "user") && <GoOn chat={session} resets={item.resets} />}
+                {!working && item.id === lastNotice && <Retry notice={item} message={failed} chat={session} space={space} />}
               </p>
             );
           case "turn_end":

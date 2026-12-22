@@ -24,8 +24,9 @@ export function Asks({ chat, items, focused, from }: {
   const [first, ...rest] = waiting(items);
   if (!first) return null;
   const props = { more: rest.length, session: chat.id, focused, from };
-  return first.kind === "ask"
-    ? <Ask key={first.id} ask={first} items={items} {...props} />
+  if (first.kind === "ask") return <Ask key={first.id} ask={first} items={items} {...props} />;
+  return first.url
+    ? <Page key={first.id} form={first} url={first.url} {...props} />
     : <Form key={first.id} form={first} {...props} />;
 }
 
@@ -126,6 +127,33 @@ function Held({ chat, focused, from }: { chat: ChatDetail; focused: boolean; fro
         <Button type="button" size="sm" className={answerButton} disabled={sent} onClick={() => void decide(true)}>Run it</Button>
         <Button type="button" size="sm" variant="outline" className={answerButton} disabled={sent} onClick={() => void decide(false)}>Do not run it</Button>
       </div>
+    </div>
+  );
+}
+
+/** The agent wants the person to open a page, such as one to sign in. */
+function Page({ form, url, more, session, focused, from }: {
+  form: FormItem; url: string; more: number; session: string; focused: boolean; from?: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [sent, setSent] = useState(false);
+  useEffect(() => { if (focused) box.current?.focus({ preventScroll: true }); }, [focused]);
+  const send = async (answer: [string, FormValue][]) => {
+    setSent(true);
+    if (!(await act(api.fillForm(session, form.id, answer).then(() => true)))) setSent(false);
+  };
+  return (
+    <div ref={box} tabIndex={-1} role="group" aria-label="The agent asks you to open a page" className={card}>
+      <From name={from} />
+      <p className="select-text whitespace-pre-wrap break-words text-sm font-medium">{form.text || "Open this page?"}</p>
+      <p className="mt-0.5 break-all text-body text-muted-foreground">{url}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button asChild size="sm" className={answerButton}>
+          <a href={url} target="_blank" rel="noreferrer" onClick={() => void send([["opened", true]])}>Open the page</a>
+        </Button>
+        <Button type="button" size="sm" variant="ghost" className={answerButton} disabled={sent} onClick={() => void send([])}>Do not open it</Button>
+      </div>
+      <More count={more} />
     </div>
   );
 }
@@ -259,6 +287,16 @@ function Answers({ field, value, onValue, numbered }: {
 
 /** Questions that were answered, as the transcript keeps them. */
 export function Answered({ form }: { form: FormItem }) {
+  if (form.url) {
+    // What it says may hold a code that the page asks for next.
+    return (
+      <p className="my-3 whitespace-pre-wrap break-words rounded-sm border border-border px-3 py-2 text-body">
+        {form.text} {form.answer?.length
+          ? <a href={form.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">Open the page again</a>
+          : <span className="text-muted-foreground">You did not open the page.</span>}
+      </p>
+    );
+  }
   const answers = new Map(form.answer);
   const said = (field: FormField): string => {
     const value = answers.get(field.id);

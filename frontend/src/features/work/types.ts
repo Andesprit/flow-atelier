@@ -197,6 +197,8 @@ export interface FormItem extends Base {
   kind: "form";
   text: string;
   fields: FormField[];
+  /** A page that the person should open, instead of questions. */
+  url?: string;
   answer: [string, FormValue][] | null;
 }
 export interface PlanItem extends Base {
@@ -218,6 +220,8 @@ export interface NoticeItem extends Base {
   tone: "info" | "error";
   /** Set when the agent's subscription is used up: when it can go on, if it said so. */
   resets?: number | null;
+  /** How to sign in to the agent, when that is what it lacks. */
+  ways?: { id: string; name: string; about: string }[];
   /** The files as they were before this happened. */
   snapshot?: string | null;
 }

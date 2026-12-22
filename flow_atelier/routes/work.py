@@ -893,6 +893,17 @@ async def fill_form(chat_id: str, form_id: str, body: Filled, work: Work) -> Res
     return Response(status_code=204)
 
 
+class SignIn(Body):
+    way: str
+
+
+@router.post("/chats/{chat_id}/sign-in")
+async def sign_in(chat_id: str, body: SignIn, work: Work) -> dict[str, Any]:
+    """Sign in to an agent, and return the terminal in which that happens, if any."""
+    terminal = await work.sign_in(work.chat(chat_id), body.way)
+    return {"terminal": terminal and terminal.view()}
+
+
 @router.get("/chats/{chat_id}/item")
 async def read_item(chat_id: str, id: str, work: Work) -> dict[str, Any]:
     """Return one item of a transcript with the long output that the transcript leaves out."""

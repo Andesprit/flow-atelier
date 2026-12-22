@@ -159,7 +159,7 @@ export async function newChat(space: string, message?: Message, harness?: string
 }
 
 /** The socket says so too, but the pane that opens next needs it now. */
-function know(session: Session) {
+export function know(session: Session) {
   useWork.setState((s) =>
     s.sessions.some((known) => known.id === session.id) ? s : { sessions: [...s.sessions, session] },
   );

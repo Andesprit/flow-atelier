@@ -183,6 +183,9 @@ export const api = {
   /** Answer an agent's questions. No answers skip them. */
   fillForm: (id: string, form: string, answer: [string, FormValue][]) =>
     send<void>("POST", `/work/chats/${id}/forms/${form}`, { answer }),
+  /** Sign in to a flow's agent. Some do it in a terminal. */
+  signIn: (id: string, way: string) =>
+    send<{ terminal: Session | null }>("POST", `/work/chats/${id}/sign-in`, { way }),
   rewind: (id: string, message: string) =>
     send<{ paths: string[] }>("POST", `/work/chats/${id}/rewind/${message}`),
   /** Take a message and all after it out of a chat, to write it again. */

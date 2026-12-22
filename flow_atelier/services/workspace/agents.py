@@ -341,8 +341,9 @@ class AgentSession(_ProbeClient):
     @property
     def line(self) -> str:
         """What a list says about this flow: what it asks or does now, or what it said last."""
-        if self.waiting and (asked := question(self.workflows.runs, self.runs[-1])):
-            return asked
+        for flow in self.runs[-1:] if self.waiting else []:
+            if asked := question(self.workflows.runs, flow):
+                return asked
         for item in reversed(self.items):
             if item["kind"] == "form" and item["answer"] is None:
                 asked = [item["text"], *(field["text"] for field in item["fields"])]

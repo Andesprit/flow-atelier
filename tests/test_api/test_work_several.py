@@ -76,7 +76,7 @@ def test_the_work_of_one_is_brought_home_and_the_rest_deleted(serve, project):
     git(theirs, "add", "-A")
     git(theirs, "commit", "-m", "theirs")
     refused = bring(client, project, second["space"])
-    assert refused.status_code == 422 and "app.py" in refused.json()["detail"]
+    assert refused.status_code == 409 and "app.py" in refused.json()["detail"]
     assert not (project / "more.txt").exists()
     (project / "app.py").write_text("zero\none\ntwo\n")
     git(project, "commit", "-am", "ours")

@@ -92,9 +92,11 @@ class Workflows:
     @staticmethod
     def _ended(thread: RunThread) -> Item:
         thread.items()
-        status = thread.view.display_status
+        status = thread.status
         done = status == "completed"
-        return {"status": status, "text": "" if done else thread.failure(),
+        no = thread.refused() if status == "stopped" else ""
+        return {"status": status,
+                "text": "" if done else f"You said no at “{no}”." if no else thread.failure(),
                 "results": thread.results() if done else []}
 
     async def told(self, flow_id: str) -> tuple[Item, Item]:
@@ -230,7 +232,8 @@ class RunSessions:
             view = self._view(flow)
             views[view["id"]] = view
         for id in self.views.keys() - views.keys():
-            self.hub.say({"type": "gone", "session": id})
+            # Its record may still be there, such as for a run that a flow goes on with.
+            self.hub.say({"type": "unlisted", "session": id})
         for id, view in views.items():
             if self.views.get(id) != view:
                 self.hub.say({"type": "session", "session": view})
@@ -345,7 +348,7 @@ class RunSessions:
 
     def _detail(self, id: str, thread: RunThread) -> dict[str, Any]:
         view, listed = thread.view, self.views.get(id, {})
-        status = view.display_status
+        status = thread.status
         going = "blocked" if self.waits(thread.flow_id) else "working"
         return {
             "id": id, "kind": "run", "space": view.run_path or "", "flow": thread.flow_id,

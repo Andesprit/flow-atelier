@@ -191,7 +191,7 @@ export const RunCard = memo(function RunCard({ item, space, last }: {
     <div className="my-2">
       <div className="flex min-h-7 items-center gap-2 px-1.5 text-label text-muted-foreground">
         <Workflow className="size-3.5 shrink-0" />
-        <span className="min-w-0 truncate">{item.name} {ENDED[item.status]}</span>
+        <span className="min-w-0 truncate">{item.name}{item.status === "stopped" && item.text ? `: ${item.text}` : ` ${ENDED[item.status] ?? ""}`}</span>
         {!live && (
           <button type="button" aria-expanded={opened} onClick={() => setOpened(!opened)}
             className="shrink-0 rounded-sm px-1.5 py-1 hover:bg-muted hover:text-foreground">{opened ? "Hide steps" : "Steps"}</button>
@@ -200,7 +200,7 @@ export const RunCard = memo(function RunCard({ item, space, last }: {
         <IconButton label="Show this run beside" onClick={() => open(space, { kind: "run", ref: item.flow }, "row")}><PanelRightOpen /></IconButton>
       </div>
       {(live || opened) && <Followed flow={item.flow} space={space} />}
-      {!live && !opened && item.text && (
+      {!live && !opened && item.text && item.status !== "stopped" && (
         <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words px-1.5 text-body text-destructive">{item.text}</pre>
       )}
       <Results results={item.results ?? []} space={space} />

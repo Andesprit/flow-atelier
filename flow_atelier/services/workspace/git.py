@@ -36,6 +36,10 @@ class WorkspaceError(ValueError):
     """Something the person has to fix, in words the page can show."""
 
 
+class Conflict(WorkspaceError):
+    """Two sides changed the same thing."""
+
+
 _still: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
@@ -525,7 +529,7 @@ async def bring(root: Path, source: Path) -> tuple[str, list[str]]:
                                   "--no-messages", *sides, ok=(0, 1))).split("\0")[:-1]
     if clashes:
         names = ", ".join(clashes[:5]) + (" and more" if len(clashes) > 5 else "")
-        raise WorkspaceError(f"Both sides changed the same lines in {names}. Nothing was changed.")
+        raise Conflict(f"Both sides changed the same lines in {names}. Nothing was changed.")
     return now, await restore(root, merged, None, now)
 
 

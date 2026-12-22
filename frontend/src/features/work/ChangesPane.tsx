@@ -3,11 +3,13 @@ import { ChevronRight, Columns2, FileSymlink, Space, Undo2 } from "lucide-react"
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { cn } from "@/lib/cn";
-import { chatFor, discard, openFile, tellAgent, usePrefs } from "./actions";
+import { chatFor, commentOn, commentsIn, discard, open, openFile, useDrafts, usePrefs, viewOf } from "./actions";
 import { api, reason, type DiffQuery } from "./api";
 import { useData } from "./data";
 import { DiffView } from "./DiffView";
 import type { TurnRef } from "./layout";
+import { plural } from "./Steps";
+import { useWork } from "./store";
 import { follow, nameAt } from "./Places";
 import { Picture, shownAs } from "./Shown";
 import type { ChangedFile, Changes, Scope, Session } from "./types";
@@ -78,6 +80,7 @@ export function ChangesPane({ space, repo, scope = "uncommitted", path, stamp, t
           {repo && !turn && <span className="text-muted-foreground"> in {repo}</span>}
           {files && <span className="text-muted-foreground"> · {count} file{count === 1 ? "" : "s"}{read > 0 && `, ${read === count ? "all" : read} viewed`}</span>}
         </span>
+        <Comments space={space} />
         <IconButton label="Leave out changes in spaces" aria-pressed={!whitespace}
           onClick={() => usePrefs.setState({ whitespace: !whitespace })}><Space /></IconButton>
         <IconButton label="Old and new side by side" aria-pressed={sideBySide}
@@ -93,6 +96,21 @@ export function ChangesPane({ space, repo, scope = "uncommitted", path, stamp, t
         ))}
       </div>
     </div>
+  );
+}
+
+/** The way to the flow whose next message has the comments that were made here. */
+function Comments({ space }: { space: string }) {
+  const sessions = useWork((s) => s.sessions);
+  const flows = useDrafts((s) => commentsIn(s.drafts).map((one) => one.flow).join());
+  const all = flows.split(",");
+  const to = sessions.find((s) => s.space === space && all.includes(s.id));
+  if (!to) return null;
+  return (
+    <button type="button" onClick={() => open(space, viewOf(to))} title={`In your next message to “${to.title}”`}
+      className="min-h-7 shrink-0 rounded-sm px-1.5 text-primary hover:bg-muted pointer-coarse:min-h-11">
+      {plural(all.filter((id) => id === to.id).length, "comment")} to send
+    </button>
   );
 }
 
@@ -138,7 +156,10 @@ const FileDiff = memo(function FileDiff({ id, file, space, repo, scope, before, 
   }, [wanted, file.path, file.oldPath, file.edited, file.added, file.removed, space, repo, scope, before, after, whitespace]);
 
   const onComment = useMemo(() => (line: number, code: string, text: string, to?: Session) =>
-    void tellAgent(space, `@${inSpace} line ${line}: ${text}\n> ${code.trim()}`, to), [space, inSpace]);
+    void commentOn(space, inSpace, line, code, text, to), [space, inSpace]);
+  // As text, so that only a change here draws this file again.
+  const comments = useDrafts((s) => JSON.stringify(commentsIn(s.drafts).filter(({ path }) => path === inSpace)));
+  const said = useMemo(() => new Map((JSON.parse(comments) as ReturnType<typeof commentsIn>).map((one) => [`${one.line} ${one.code}`, one.said])), [comments]);
 
   const to = useCallback(() => chatFor(space), [space]);
 
@@ -183,7 +204,7 @@ const FileDiff = memo(function FileDiff({ id, file, space, repo, scope, before, 
         <div className="h-24" />
       ) : (
         <>
-          <DiffView patch={patch} path={file.path} sideBySide={sideBySide} onComment={onComment} to={to} />
+          <DiffView patch={patch} path={file.path} sideBySide={sideBySide} onComment={onComment} to={to} said={said} />
           {file.status !== "D" && !after && shownAs(file.path) === "picture" && (
             <div className="px-3 py-2"><Picture src={api.raw(space, inSpace, String(file.edited ?? ""))} alt={file.path} className="max-h-80" /></div>
           )}

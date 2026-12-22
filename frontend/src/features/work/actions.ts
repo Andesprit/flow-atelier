@@ -2,7 +2,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { PHONE } from "@/hooks/useIsMobile";
-import { Unreachable } from "@/services/client";
+import { ApiError, Unreachable } from "@/services/client";
 import { api, computerUrl, reason, type Message } from "./api";
 import { filesChanged, loadSpaces, placeOf, useData } from "./data";
 import { isPicture, readPicture } from "./pictures";
@@ -83,6 +83,36 @@ export const useDrafts = create<{ drafts: Record<string, Draft> }>()(
   }),
 );
 share(useDrafts);
+
+/** Their pictures, in the browser's larger store: a phone throws away a page that is not in view. */
+async function keepPictures() {
+  const db = await new Promise<IDBDatabase>((done, fail) => {
+    const asked = indexedDB.open("atelier.work", 1);
+    asked.onupgradeneeded = () => asked.result.createObjectStore("pictures");
+    asked.onsuccess = () => done(asked.result);
+    asked.onerror = () => fail(asked.error);
+  });
+  const store = () => db.transaction("pictures", "readwrite").objectStore("pictures");
+  const read = store().openCursor();
+  read.onsuccess = () => {
+    const at = read.result;
+    if (!at) return;
+    const id = String(at.key);
+    const draft = useDrafts.getState().drafts[id];
+    if (!draft) at.delete();
+    else if (!draft.images.length) useDrafts.setState((s) => ({ drafts: { ...s.drafts, [id]: { ...draft, images: at.value as Draft["images"] } } }));
+    at.continue();
+  };
+  useDrafts.subscribe(({ drafts }, { drafts: was }) => {
+    if (drafts === was) return;
+    for (const id of new Set([...Object.keys(was), ...Object.keys(drafts)])) {
+      const { images } = drafts[id] ?? NOTHING;
+      const before = was[id]?.images ?? NOTHING.images;
+      if (images !== before && (images.length || before.length)) images.length ? store().put(images, id) : store().delete(id);
+    }
+  });
+}
+if ("indexedDB" in window) keepPictures().catch(() => {});  // Such as in a private window.
 
 export const useDraft = (id: string): Draft => useDrafts((s) => s.drafts[id]) ?? NOTHING;
 
@@ -434,15 +464,32 @@ export async function deleteFlows(sessions: Session[], worktrees = false) {
   if (space && spaces?.length && !placeOf(spaces, space)) setSpace(spaces[0].path);
 }
 
+const MERGE = (source: string, why: string) => `Bring the work of the git worktree ${source} into this folder. Git cannot do it alone: ${why}
+
+The work is all that the worktree has and the commit it started from does not: its own commits, the changes that are not committed, and its new files. Put it in the files here. Where both sides changed the same lines, keep what each of them wanted, and tell me what you chose. Change nothing in the worktree, and do not commit.`;
+
+/** When the work of a worktree was last brought home from this device. */
+export const useBrought = create<Record<string, number | undefined>>()(persist(() => ({}), { name: "atelier.work.brought", version: 1 }));
+
 /** Put the work of a worktree in the files of another folder, with a way back. */
 export async function bring(space: string, source: string) {
-  const done = await act(api.bring(space, source));
+  const done = await api.bring(space, source).catch((error) => {
+    const clash = error instanceof ApiError && error.status === 409;
+    toast.error(reason(error), !clash ? {} : {
+      duration: Infinity, closeButton: true,
+      action: { label: "Let an agent do it", onClick: () => void tellAgent(space, MERGE(source, reason(error)), "new") },
+    });
+  });
   if (!done) return;
   filesChanged();
+  useBrought.setState({ [source]: Date.now() / 1000 });
   if (!done.paths.length) return void toast(`${spaceName(space)} has all of it already`);
   toast(`Brought ${done.paths.length} file${done.paths.length === 1 ? "" : "s"} to ${spaceName(space)}. Nothing is committed yet.`, {
     duration: 15_000,
-    action: { label: "Undo", onClick: () => void act(api.restore(space, "", done.snapshot, done.paths).then(filesChanged)) },
+    action: { label: "Undo", onClick: () => void act(api.restore(space, "", done.snapshot, done.paths).then(() => {
+      filesChanged();
+      useBrought.setState({ [source]: undefined });
+    })) },
   });
 }
 
@@ -496,6 +543,19 @@ export function chatFor(space: string): Session | undefined {
   const last = useLayout.getState().desks[space]?.chat;
   return chats.find((s) => s.id === last) ?? chats[0];
 }
+
+/** How a comment on a line stands in the message that is being written. */
+const COMMENT = /^@(.+) line (\d+): ([^]*?)\n> ?(.*)$/gm;
+
+/** Put a comment on a line of a diff in the message for the agent, without going there. */
+export async function commentOn(space: string, path: string, line: number, code: string, text: string, to?: Session) {
+  const chat = useWork.getState().sessions.find((s) => s.id === to?.id) ?? chatFor(space) ?? (await newChat(space));
+  if (chat) addTo(chat, `@${path} line ${line}: ${text}\n> ${code.trim()}`, null);
+}
+
+/** The comments that were not sent yet, each with the flow it is for. */
+export const commentsIn = (drafts: Record<string, Draft>) => Object.entries(drafts).flatMap(([flow, { text }]) =>
+  [...text.matchAll(COMMENT)].map(([, path, line, said, code]) => ({ flow, path, line: Number(line), said, code })));
 
 /** Add text to the message being written to an agent, and show that chat. A `new` one opens beside the pane in focus. */
 export async function tellAgent(space: string, text: string, to: "latest" | "new" | Session = "latest") {

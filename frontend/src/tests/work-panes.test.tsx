@@ -757,8 +757,10 @@ describe("a workflow run", () => {
   });
 
   it("runs again as a chat with the same inputs", async () => {
-    useData.setState({ workflows: { "/demo": [{ name: "note", source: "project", error: null, main: "text", inputs: [], steps: [] }] } });
+    useData.setState({ workflows: {} });
     show({ status: "completed" });
+    // Which input the message fills in is read first.
+    await waitFor(() => expect(useData.getState().workflows["/demo"]).toBeDefined());
     fireEvent.click(screen.getByRole("button", { name: "Run again" }));
     await waitFor(() => expect(called("chatAboutRun")[0]).toMatchObject(["chatAboutRun", flowId, { harness: "workflow:note" }]));
     await waitFor(() => expect(useDrafts.getState().drafts.n).toEqual({ text: "Hello", images: [], inputs: { to_whom: "Ann" } }));

@@ -18,7 +18,7 @@ from typing import Any
 
 from flow_atelier.services.executor.login_files import replace_private
 from flow_atelier.services.workspace import git
-from flow_atelier.services.workspace.git import WorkspaceError
+from flow_atelier.services.workspace.git import Conflict, WorkspaceError
 
 FILE_LIMIT = 40_000
 TEXT_LIMIT = 2_000_000
@@ -37,10 +37,6 @@ SETTINGS = {
     # The worktree of a flow is deleted with its move to the archive, when all is committed.
     "tidy_worktrees": False,
 }
-
-
-class Conflict(WorkspaceError):
-    """The file changed on disk after the page read it."""
 
 
 def digest(content: bytes) -> str:

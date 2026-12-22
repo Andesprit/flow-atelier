@@ -58,11 +58,13 @@ interface Props {
   sideBySide?: boolean;
   /** Offers a comment on each line, sent with the line it is about. */
   onComment?: (line: number, code: string, text: string, to?: Session) => void;
+  /** The comments that wait to be sent, by the line's number and text. */
+  said?: Map<string, string>;
   /** Says which flow gets a comment that begins now. */
   to?: () => Session | undefined;
 }
 
-export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComment, to }: Props) {
+export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComment, to, said }: Props) {
   const diff = useMemo(() => parseDiff(patch), [patch]);
   const [all, setAll] = useState(false);
   const [colours, setColours] = useState<Colours>();
@@ -128,6 +130,11 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
       />
     );
 
+  const saidOf = (line: DiffLine | null) => line && said?.get(`${line.new ?? line.old} ${line.text.trim()}`);
+  const note = (text?: string | null) => text && (
+    <p className="sticky left-0 my-1 w-[min(36rem,100cqi)] whitespace-pre-wrap break-words border-l-2 border-primary bg-card px-2 py-1 font-sans text-body">{text}</p>
+  );
+
   return (
     <div className="font-mono text-label leading-[1.55]">
       {diff.notes.map((note) => (
@@ -155,6 +162,7 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
                   <code className={cn("whitespace-pre-wrap break-all border-l border-border/60 pl-2 pr-2", right ? right.kind === "add" && TONE.add : "bg-muted/30")}>
                     {right && text(right)}
                   </code>
+                  {(saidOf(left) || saidOf(right)) && <div className="col-span-4">{note(saidOf(left) || saidOf(right))}</div>}
                   {(form(left) || (right !== left && form(right))) && (
                     <div className="col-span-4">{form(left) || form(right)}</div>
                   )}
@@ -171,6 +179,7 @@ export const DiffView = memo(function DiffView({ patch, path, sideBySide, onComm
                     {line.kind === "add" ? "+" : line.kind === "del" ? "−" : ""}
                   </span>
                   <code onClick={tap(line)} className={cn("whitespace-pre pr-4", TONE[line.kind])}>{text(line)}</code>
+                  {saidOf(line) && <div className="col-span-4">{note(saidOf(line))}</div>}
                   {isAt(line) && <div className="col-span-4">{form(line)}</div>}
                 </Fragment>
               ))}

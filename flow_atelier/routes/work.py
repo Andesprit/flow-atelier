@@ -28,10 +28,9 @@ from flow_atelier.services.api.phone import DEVICE
 from flow_atelier.services.api.sites import running
 from flow_atelier.services.workspace import editors, git, shown, spaces, words
 from flow_atelier.services.workspace.agents import LEVELS, WORKFLOW, check_image
-from flow_atelier.services.workspace.git import WorkspaceError
+from flow_atelier.services.workspace.git import Conflict, WorkspaceError
 from flow_atelier.services.workspace.hub import Page, Workspace
 from flow_atelier.services.workspace.past import places
-from flow_atelier.services.workspace.spaces import Conflict
 from flow_atelier.services.workspace.workflows import RUN
 
 router = APIRouter(prefix="/work", tags=["workspace"])

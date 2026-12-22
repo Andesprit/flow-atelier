@@ -8,13 +8,16 @@ import { useData } from "@/features/work/data";
 import { useLayout } from "@/features/work/layout";
 import { DeleteDialog, useSessionItems } from "@/features/work/SessionMenu";
 import { useWork } from "@/features/work/store";
+import { ApiError } from "@/services/client";
 import type { ChatDetail, Item, Level, Session, SessionState, Space } from "@/features/work/types";
 
-const calls = vi.hoisted(() => ({ list: [] as unknown[][] }));
+const calls = vi.hoisted(() => ({ list: [] as unknown[][], clash: false }));
 vi.mock("@/features/work/api", () => ({
   reason: String,
   api: new Proxy({}, { get: (_, name: string) => (...args: unknown[]) => {
     calls.list.push([name, ...args]);
+    if (name === "bring" && calls.clash) return Promise.reject(new ApiError(409, "Both sides changed the same lines in a.py."));
+    if (name === "newChat") return Promise.resolve({ id: "new", kind: "agent", state: "idle", title: "New flow", ...args[0] as object });
     const answers: Record<string, unknown> = {
       files: { files: [] }, workflows: [], spaces: { spaces: useData.getState().spaces }, bring: { snapshot: "abc", paths: ["a.py"] },
       agents: [{ id: "codex", available: true, installed: true }, { id: "claude-code", available: true, installed: true }, { id: "gemini", available: false, installed: true }],
@@ -98,8 +101,19 @@ describe("what several agents did", () => {
     expect(screen.queryByText("claude-code at work")).toBeNull();  // The card says so already.
     fireEvent.click(within(one).getByRole("button", { name: /Bring its changes here/ }));
     await waitFor(() => expect(called("bring")).toEqual([["/demo", "/trees/one"]]));
+    await within(one).findByRole("button", { name: "Brought here" });
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
     expect(called("restore")).toEqual([["/demo", "", "abc", ["a.py"]]]);
+    await within(one).findByRole("button", { name: /Bring its changes here/ });
+  });
+
+  it("lets an agent bring what git cannot", async () => {
+    calls.clash = true;
+    show([detail("a"), child("one", "idle")], { a: parent.slice(0, 2), one: answered });
+    fireEvent.click(screen.getByRole("button", { name: /Bring its changes here/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Let an agent do it" }));
+    await waitFor(() => expect(Object.values(useDrafts.getState().drafts).map((draft) => draft.text).join()).toMatch(/\/trees\/one[^]*same lines in a\.py/));
+    calls.clash = false;
   });
 
   it("lets the agent compare them, or deletes them with their worktrees", async () => {

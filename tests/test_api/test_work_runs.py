@@ -76,7 +76,7 @@ def listed(client, wanted, timeout=15):
                 sessions = {s["id"]: s for s in message["sessions"]}
             elif message["type"] == "session":
                 sessions[message["session"]["id"]] = message["session"]
-            elif message["type"] == "gone":
+            elif message["type"] in ("gone", "unlisted"):
                 sessions.pop(message["session"], None)
             if wanted(sessions):
                 return sessions
@@ -245,6 +245,22 @@ def test_an_approval_blocks_the_chat_until_it_is_answered(serve, project, workfl
     assert (gate["prompt"], gate["answer"], gate["allowed"]) == ("Ship it?", "yes", True)
 
 
+def test_a_no_at_an_approval_is_not_a_failure(serve, project, workflow):
+    client = serve()
+    chat = new_chat(client, project, harness=workflow(GATE))
+    post(client, f"/work/chats/{chat}/messages", text="")
+    flow = run_of(wait(client, chat, state=("blocked",)))["flow"]
+    asked = next(i for i in chat_view(client, f"run:{flow}")["items"] if i["kind"] == "request")
+    post(client, f"/mobile/runs/{flow}/inputs/{asked['id']}", answers={"ok": "no"})
+    view = wait(client, chat, state=("idle",))
+    assert (run_of(view)["status"], run_of(view)["text"]) == (
+        "stopped", "You said no at “approve”.")
+    thread = chat_view(client, f"run:{flow}")
+    assert thread["detail"]["status"] == "stopped"
+    assert [i["state"] for i in thread["items"] if i["kind"] == "step"] == [
+        "stopped", "cancelled"]
+
+
 def test_a_failed_run_continues_where_it_stopped(serve, project, workflow):
     client = serve()
     recipe = {"name": "two", "description": "Two steps", "tasks": [
@@ -372,6 +388,22 @@ def test_a_chat_begins_with_a_run_from_elsewhere(serve, project, workflow, tmp_p
     assert "it broke" in told and flow in told
     assert f"run:{flow}" not in listed(client, lambda s: chat in s and not any(
         id.startswith("run:") for id in s))
+
+
+def test_a_run_that_goes_on_in_a_flow_can_still_be_read(serve, project, workflow):
+    client = serve()
+    workflow(sh("quiet", "echo hi"))
+    flow = outside(client, project, "quiet")
+    listed(client, lambda s: s.get(f"run:{flow}", {}).get("status") == "completed")
+    heard = []
+    with client.websocket_connect("/ws/work", headers=HOST) as socket:
+        socket.send_json({"type": "watch", "session": f"run:{flow}"})
+        post(client, f"/work/runs/{flow}/chat", space=str(project), harness="fake")
+        while "unlisted" not in heard:
+            message = socket.receive_json()
+            if message.get("session") == f"run:{flow}":
+                heard.append(message["type"])
+    assert "items" in heard and "gone" not in heard
 
 
 def test_a_run_that_still_works_cannot_begin_a_chat(serve, project, workflow):

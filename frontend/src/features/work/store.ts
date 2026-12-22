@@ -34,7 +34,7 @@ interface WorkState {
 export type WorkMessage =
   | { type: "sessions"; sessions: Session[] }
   | { type: "session"; session: Session }
-  | { type: "gone"; session: string }
+  | { type: "gone" | "unlisted"; session: string }
   | { type: "items"; session: string; items: Item[]; detail: ChatDetail | RunDetail; earlier?: number; before?: string | null }
   | { type: "earlier"; session: string; to: string; items: Item[]; earlier: number; before: string | null }
   | { type: "item"; session: string; item: Item }
@@ -56,6 +56,8 @@ export function apply(state: WorkState, message: WorkMessage): WorkState {
       else sessions[index] = message.session;
       return { ...state, sessions };
     }
+    case "unlisted":
+      return { ...state, sessions: state.sessions.filter((s) => s.id !== message.session) };
     case "gone": {
       const { [message.session]: _, ...chats } = state.chats;
       return {

@@ -188,7 +188,8 @@ class RunThread:
         if running:
             state = "running" if self.going else "stopped"
         elif last is not None:
-            state = "completed" if last.exit_code == 0 else "failed"
+            state = ("completed" if last.exit_code == 0 else
+                     "stopped" if last.extra.get("approval_rejected") else "failed")
         else:
             state = task.status
         top: Item = {
@@ -268,7 +269,7 @@ class RunThread:
         begun, ended = _at(self.view.started_at), _at(self.view.finished_at)
         return {
             "id": f"{self.flow_id}/end", "kind": "run_end", "at": ended,
-            "status": self.view.display_status, "results": self.results(),
+            "status": self.status, "results": self.results(),
             "seconds": round(ended - begun, 1) if begun and ended else None,
         }
 
@@ -293,6 +294,19 @@ class RunThread:
                 found.append({"task": task.name, "text": _redact(text)[:RESULT_TEXT],
                               "code": task.tool == "tool:bash"})
         return found
+
+    def refused(self) -> str:
+        """Name the approval step where a person said no, if one did."""
+        for (name, _), entries in self._entries.items():
+            if entries[-1].extra.get("approval_rejected"):
+                return name
+        return next((found for child in self._subs.values() if (found := child.refused())), "")
+
+    @property
+    def status(self) -> str:
+        """How the run is doing. A person who says no at an approval stops it."""
+        status = self.view.display_status
+        return "stopped" if status == "failed" and self.refused() else status
 
     def failure(self) -> str:
         """Say which step failed and with what, for an agent that has to fix it."""

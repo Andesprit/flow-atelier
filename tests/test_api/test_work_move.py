@@ -73,6 +73,7 @@ def test_a_flow_comes_back_from_its_worktree_with_its_commits(serve, project):
 
     answer = move(client, chat, str(project), files=True)
     assert "Both sides changed the same lines in app.py" in answer.json()["detail"]
+    assert answer.status_code == 409  # The page offers to let an agent do it.
     assert (project / "app.py").read_text() == "zero\none\ntwo\nfour\n"
 
     (project / "app.py").write_text("zero\none\ntwo\n")

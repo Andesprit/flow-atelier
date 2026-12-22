@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { RunDetails } from "@/features/run/RunDetails";
 import { act, chatAboutRun, open } from "./actions";
 import { api } from "./api";
-import { useData } from "./data";
+import { useWorkflows } from "./data";
 import { Follow, useSeen } from "./follow";
 import { Requests, Results, Thread, useRun } from "./RunThread";
 import { RUN, useWork } from "./store";
@@ -93,7 +93,7 @@ export const FIX = "This run failed. Find the cause and fix it.";
 /** Where a run that ended can go from here. */
 function Next({ detail, space }: { detail: RunDetail; space: string }) {
   const [busy, setBusy] = useState(false);
-  const known = useData((s) => s.workflows[space])?.find((w) => w.name === detail.workflow);
+  const known = useWorkflows(space)?.find((w) => w.name === detail.workflow);
   const failed = detail.status === "failed" || detail.status === "crashed";
   const go = async (work: Promise<unknown>) => {
     setBusy(true);

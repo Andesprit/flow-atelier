@@ -115,6 +115,7 @@ flow can have eight subflows at work, and a subflow can start its own.
   what was said, while the flow goes on.
 - **Also ask** under a new message gives it to up to six agents, each in its own
   worktree. Compare what they did, and bring the work of one into your folder.
+  When both sides changed the same lines, an agent can do it.
   They start from the last commit, without changes you have not committed. Each
   uses its own plan.
 - An agent can plan a message to itself, to look again at something slow. After
@@ -185,7 +186,8 @@ write it, commit and push. The name of the branch at the bottom opens the list
 of branches: go to another one, start a new one, or look for new commits on the
 server. **Pull** brings those in when nothing has to be merged. A folder does
 not change its branch while an agent works in it. A comment on a line of a diff
-goes to the agent as your next message. Discarded changes can be brought back
+goes in your next message to the agent. You stay in the review until you have
+said all, and a button above it goes to the message. Discarded changes can be brought back
 from the notice that follows. Tick **Viewed** on a file to fold it. It opens
 again when it changes.
 

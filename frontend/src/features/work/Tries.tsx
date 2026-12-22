@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
-import { ChevronRight, FolderDown, GitCompareArrows, Plus, Scale, Trash2 } from "lucide-react";
+import { Check, ChevronRight, FolderDown, GitCompareArrows, Plus, Scale, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { act, bring, deleteFlows, open, showSession, usePrefs } from "./actions";
+import { act, bring, deleteFlows, open, showSession, useBrought, usePrefs } from "./actions";
 import { api } from "./api";
 import { Markdown } from "./Markdown";
 import { plural } from "./Steps";
 import { useWork, watch, type Transcript } from "./store";
 import type { ChatDetail, FlowItem, Harness, Session, TurnEndItem } from "./types";
-import { Clock, Counts, Menu, StateIcon, took, type MenuItem } from "./ui";
+import { ago, Clock, Counts, Menu, StateIcon, took, type MenuItem } from "./ui";
 
 const COMPARE = `Compare what these agents did with my request. Read each subflow with read_flow, and look at its changes with git in its folder. Say which one is best and why, what another one did better, and what is wrong or missing. Do not change any files.`;
 
@@ -58,6 +58,7 @@ function Try({ session, space }: { session: Session; space: string }) {
   const text = over(session) && said?.kind === "assistant" ? said.text : "";
   const files = last?.files ?? [];
   const apart = session.space !== space;
+  const brought = useBrought((s) => s[session.space]);
   const review = () => {
     const [first] = ends;
     // After a second turn the folder itself says best what changed.
@@ -97,7 +98,7 @@ function Try({ session, space }: { session: Session; space: string }) {
             {apart && files.length > 0 && (
               <button type="button" onClick={() => void bring(space, session.space)} title="Put its changes in this folder's files. Nothing is committed."
                 className="inline-flex min-h-7 items-center gap-1.5 rounded-sm px-1.5 text-primary hover:bg-muted pointer-coarse:min-h-11">
-                <FolderDown className="size-3.5" /> Bring its changes here
+                {brought ? <><Check className="size-3.5" /> Brought here{ago(brought) === "now" ? "" : ` ${ago(brought)} ago`}</> : <><FolderDown className="size-3.5" /> Bring its changes here</>}
               </button>
             )}
           </div>

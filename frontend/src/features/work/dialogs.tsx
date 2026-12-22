@@ -90,12 +90,12 @@ export function AddFolder({ opened, onClose }: { opened: boolean; onClose: () =>
         </div>
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (at) void add(at.path, name.trim()); }}>
           <Input value={name} onChange={(e) => setName(e.target.value)} aria-label="Name of a new project here" required
-            placeholder="Start a new project here: its name" spellCheck={false} />
+            placeholder="Name of a new project" spellCheck={false} />
           <Button type="submit" size="sm" variant="outline" className="h-9" disabled={!at}>Create</Button>
         </form>
         <form className="flex gap-2" onSubmit={(e) => void clone(e)}>
           <Input value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Repository to clone here" required
-            placeholder="Or clone here: owner/name or an address" spellCheck={false} />
+            placeholder="Clone: owner/name, or an address" spellCheck={false} />
           <Button type="submit" size="sm" variant="outline" className="h-9" disabled={cloning || !at}>{cloning ? "Cloning…" : "Clone"}</Button>
         </form>
         <DialogFooter>

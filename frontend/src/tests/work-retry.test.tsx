@@ -49,7 +49,7 @@ describe("a message that failed", () => {
     show([said, notice, end]);
     server.answers.signIn = { terminal: null };
     fireEvent.click(screen.getByRole("button", { name: "Sign in: ChatGPT" }));
-    await screen.findByText(/opens its page to sign in/);
+    await screen.findByText(/on the computer that Atelier runs on/);
     expect(called("signIn")).toEqual([["a", "page"]]);
 
     server.answers.signIn = { terminal: { id: "t", kind: "terminal", space: "/demo", state: "idle", title: "Sign in to codex" } as Session };
@@ -58,10 +58,9 @@ describe("a message that failed", () => {
   });
 
   it("goes again in its own place, and stays in the box when it cannot be sent", async () => {
-    show([said, notice, end]);
-    server.answers.cutChat = { text: "Hello", files: [], images: [] };
+    show([{ ...said, about: [{ id: "b", title: "Flow b" }] } as Item, notice, end]);
     fireEvent.click(screen.getByRole("button", { name: "Send the message again" }));
-    await waitFor(() => expect(called("sendMessage")).toEqual([["a", { text: "Hello", files: [], images: [] }]]));
+    await waitFor(() => expect(called("sendMessage")).toEqual([["a", { text: "Hello", files: [], images: [], about: ["b"] }]]));
     expect(called("cutChat")).toEqual([["a", "u", false]]);
 
     server.answers.sendMessage = new Error("offline");

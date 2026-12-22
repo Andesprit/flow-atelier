@@ -21,14 +21,16 @@ export function unheard(items: Item[]): UserItem | undefined {
 /** Send a message again in its own place. */
 async function sendAgain(chat: string, item: UserItem) {
   const full = await act(whole(chat, item));
-  const message = full && await act(api.cutChat(chat, item.id, false));
-  if (message && !(await act(api.sendMessage(chat, message).then(() => true)))) setDraft(chat, again(full));
+  if (!full || !(await act(api.cutChat(chat, item.id, false)))) return;
+  const { text, files, images, attached, inputs, about } = full;
+  const message = { text, files, images, attached, inputs, about: about?.map((flow) => flow.id) };
+  if (!(await act(api.sendMessage(chat, message).then(() => true)))) setDraft(chat, again(full));
 }
 
 async function signIn(space: string, chat: string, way: string) {
   const done = await act(api.signIn(chat, way));
   if (!done) return;
-  if (!done.terminal) return void toast("The agent opens its page to sign in, on the computer Atelier runs on.");
+  if (!done.terminal) return void toast("Signing in. When a page opens, it is on the computer that Atelier runs on.");
   know(done.terminal);
   open(space, { kind: "terminal", ref: done.terminal.id }, "row");
 }

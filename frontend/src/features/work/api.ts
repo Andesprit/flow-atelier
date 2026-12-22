@@ -195,7 +195,7 @@ export const api = {
     send<{ paths: string[] }>("POST", `/work/chats/${id}/rewind/${message}`),
   /** Take a message and all after it out of a chat, to write it again. */
   cutChat: (id: string, message: string, files: boolean) =>
-    send<Message>("POST", `/work/chats/${id}/cut/${message}`, { files }),
+    send<unknown>("POST", `/work/chats/${id}/cut/${message}`, { files }),
   /** Open a new chat with this conversation, up to one of its items. */
   copyChat: (id: string, until?: string, side = false) =>
     send<Session>("POST", `/work/chats/${id}/copy`, { until, side }),

@@ -385,7 +385,9 @@ export async function addSpace(path: string, name?: string) {
   const added = await act(api.addSpace(path, name));
   if (!added) return false;
   await loadSpaces();
-  useLayout.getState().setSpace(added.path);
+  // A folder without flows opens with one that is ready to write in.
+  if (useWork.getState().sessions.some((s) => s.space === added.path && !s.archived)) useLayout.getState().setSpace(added.path);
+  else await openChat(added.path);
   return true;
 }
 

@@ -111,7 +111,9 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
         <div className="mx-auto my-auto w-full max-w-2xl p-4 pb-[8vh]">
           {workflow ? <About name={workflow} space={space} /> : (
             <h2 className="mb-4 text-center font-display text-head">
-              What should change in <span className="whitespace-nowrap"><FolderMenu chat={detail} name={place?.name ?? "this folder"} />?</span>
+              {place?.name === "No project" ? <>What do you need? <FolderMenu chat={detail} name={place.name} /></> : (
+                <>What should change in <span className="whitespace-nowrap"><FolderMenu chat={detail} name={place?.name ?? "this folder"} />?</span></>
+              )}
             </h2>
           )}
           {composer}

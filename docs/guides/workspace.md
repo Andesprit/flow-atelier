@@ -18,7 +18,7 @@ folder are its flows and terminals, with a mark for the ones that need you.
 A new flow can work in the folder itself or in a new worktree: a second copy of
 the files on its own branch, so two agents do not get in each other's way. You
 choose this for each flow, and **Settings** can make the worktree the usual way.
-Worktrees are made under `~/.atelier/worktrees`. Removing one keeps its branch,
+Worktrees are made under `~/.atelier/worktrees`, with the project's workflows. Removing one keeps its branch,
 unless the branch has no commits of its own. A worktree with changes that are
 not committed is not removed. The flow stays, and brings its worktree back when
 you open it again.
@@ -99,7 +99,8 @@ An agent can start subflows: other agents, or workflows, that work beside it. It
 gets a message when they end. They are listed above its message box and under it
 in the sidebar, and you can open, answer or stop each of them. A workflow
 started this way waits for your approval first, unless the agent has full
-access. A flow can have eight subflows at work, and a subflow can start its own.
+access. The card lists what it may do, and what you read there is what runs. A
+flow can have eight subflows at work, and a subflow can start its own.
 
 - `/side` and a question asks something beside a flow, in a subflow that knows
   what was said, while the flow goes on.
@@ -251,11 +252,11 @@ atelier flow list
 atelier flow show "$id"
 ```
 
-`--wait` prints the answer. It ends with 1 when the flow fails, and with 2 when
-the agent needs you. A flow asks before edits and commands, as one from the page
-does, so give a script that nobody watches `--level edits` or `--level full`.
-`-` as the message reads it from the standard input, and `--json` prints the
-flow as JSON.
+`--wait` prints the answer, once the subflows are done too. It ends with 1 when
+the flow fails, and with 2 when the agent needs you. A flow asks before edits
+and commands, as one from the page does, so give a script that nobody watches
+`--level edits` or `--level full`. `-` as the message reads it from the standard
+input, and `--json` prints the flow as JSON.
 
 ## Your other computers
 

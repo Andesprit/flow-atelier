@@ -159,6 +159,8 @@ class Authoring:
         space = await self._home(caller)
         done = await asyncio.to_thread(self._save, space, name, definition, replace)
         conduit, warnings = done
+        if space != Path(caller.space):  # For this flow to use it too.
+            await asyncio.to_thread(_write, _file(Path(caller.space), name), definition.encode())
         caller._add("workflow", name=name, space=str(space), text=conduit.description,
                     steps=len(conduit.tasks))
         needed = [n for n, spec in conduit.inputs.items() if spec.default is None]
@@ -171,18 +173,17 @@ class Authoring:
                         "replace:\n" + "\n".join(f"- {w}" for w in warnings))
         return "\n".join(told)
 
-    @staticmethod
-    async def _home(caller: AgentSession) -> Path:
+    async def _home(self, caller: AgentSession) -> Path:
         """Return the folder that keeps a flow's workflows.
 
         In a worktree, that is the main folder when Git does not take workflows along: they
         would be lost with the worktree.
         """
         space = Path(caller.space)
-        if (space / ".git").is_file() and await git.ignored(
-            space, [".atelier/conduits/new/conduit.yaml"]
-        ):
-            return Path((await git.worktrees(space))[0]["path"])
+        if (space / ".git").is_file() and await git.ignores_workflows(space):
+            main = str(Path((await git.worktrees(space))[0]["path"]).resolve())
+            if main in await self.hub.spaces.known():  # Not when only the worktree is open.
+                return Path(main)
         return space
 
     def _save(self, space: Path, name: str, definition: str,
@@ -193,7 +194,7 @@ class Authoring:
         # One of its own can ask the person, which the one that only lists workflows cannot.
         atelier = Atelier(settings=project_atelier(
             self.hub.workflows.runs.atelier, str(space)).settings)
-        path = space / ".atelier/conduits" / name / "conduit.yaml"
+        path = _file(space, name)
         before = path.read_bytes() if path.exists() else None
         if before is not None and not replace:
             raise WorkspaceError(f"There is a workflow called {name} already. Choose another "
@@ -229,6 +230,13 @@ def _name(definition: str) -> str:
     return name
 
 
+def _file(space: Path, name: str) -> Path:
+    path = space / ".atelier/conduits" / name / "conduit.yaml"
+    if not path.resolve().is_relative_to(space.resolve()):  # A link, which a repository can bring.
+        raise WorkspaceError(f"{path.parent} leads out of this project, so it was not saved")
+    return path
+
+
 def _write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     new = path.with_name(f".{uuid4().hex}")
@@ -253,7 +261,7 @@ def tools(tool: Callable[..., dict[str, Any]]) -> list[dict[str, Any]]:
             "Save a workflow that the person asked for in this project, such as the steps of this "
             "conversation to run again with other inputs. It is checked first. The person gets a "
             "button to run it.",
-            needs=("definition",),
+            needs=("definition",), destroys=True,
             definition={"type": "string", "description": "The whole conduit.yaml, as text."},
             replace={"type": "boolean", "description":
                      "Put it in the place of the workflow with the same name."},

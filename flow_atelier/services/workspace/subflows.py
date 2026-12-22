@@ -55,12 +55,13 @@ _ID = {"type": "string", "description": "A subflow's id, as start_flow returned 
 
 
 def _tool(name: str, about: str, /, needs: tuple[str, ...] = (), reads: bool = False,
-          **fields: Any) -> dict[str, Any]:
+          destroys: bool = False, **fields: Any) -> dict[str, Any]:
     return {
         "name": name, "description": about,
         "inputSchema": {"type": "object", "properties": fields, "required": list(needs),
                         "additionalProperties": False},
-        "annotations": {"readOnlyHint": reads, "destructiveHint": False, "openWorldHint": False},
+        "annotations": {"readOnlyHint": reads, "destructiveHint": destroys,
+                        "openWorldHint": False},
     }
 
 
@@ -216,6 +217,8 @@ class Subflows:
             harness, picked = WORKFLOW + workflow, {}
             message["inputs"] = {n: str(v) for n, v in (inputs or {}).items()}
             await self.hub.workflows.check(caller.space, workflow, message)
+            reviewed = (await asyncio.to_thread(
+                self.hub.workflows.review, caller.space, workflow))["digest"]
         else:
             harness = self.agent(agent) if agent else caller.harness
             picked = self.model(harness, model) if model else (
@@ -239,7 +242,8 @@ class Subflows:
         what = f"Started subflow {child.id[:8]}" + (f" on the branch {branch}" if branch else "")
         if workflow and caller.level != "full":
             # A workflow runs commands on its own, which this agent may not do without asking.
-            child.hold(message)
+            # The person allows it as it is now: one that changed since does not run.
+            child.hold({**message, "digest": reviewed})
             return (f"{what}, but the person has to allow the workflow first. You get a message "
                     "when it ends. Finish your turn if you have nothing else to do.")
         child.send(message)

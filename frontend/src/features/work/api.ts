@@ -188,7 +188,7 @@ export const api = {
   sendMessage: (id: string, message: Message, now = false) =>
     send<void>("POST", `/work/chats/${id}/messages`, { ...message, now }),
   stop: (id: string) => send<void>("POST", `/work/chats/${id}/stop`),
-  resumeQueue: (id: string) => send<void>("POST", `/work/chats/${id}/queue/resume`),
+  resumeQueue: (id: string, digest?: string) => send<void>("POST", `/work/chats/${id}/queue/resume`, undefined, { digest }),
   sendNow: (id: string, message: string) =>
     send<void>("POST", `/work/chats/${id}/queue/${message}/now`),
   unqueue: (id: string, message: string) =>

@@ -270,7 +270,10 @@ class AgentSession(_ProbeClient):
         self._cut = False  # Atelier closed during the turn, which nobody stopped.
         self._starting: asyncio.Task[None] | None = None
         self._leaving = False
-        self._after: str | None = None  # The message to go on with once it has stopped.
+        # Waiting messages, the first in the queue, that were written after a stop. They go
+        # by themselves, while the ones before them wait for the person.
+        self._fresh: set[str] = set()
+        self._ending = False  # The process is on its way out, so no turn may use it.
         self.sign_ins: list[Any] = []  # The ways to sign in that the agent offers.
         self._signing: asyncio.Task[None] | None = None
         self._heard = False  # The agent got this turn's message.
@@ -290,9 +293,11 @@ class AgentSession(_ProbeClient):
         self._mode: str | None = None  # The last mode set here, not by the agent.
         if saved.get("working"):
             self._settle_tools("failed")
-            if self.items and self.items[-1]["kind"] == "run":
-                self._add("run", id=self.items[-1]["id"], status="crashed")
             self._add("notice", text=CUT_OFF, tone="error")
+        # The server ended before it was known how this run did.
+        for item in [i for i in self.items if i["kind"] == "run" and i["status"] == "running"]:
+            self._add("run", id=item["id"], status="crashed")
+            self.outcome = "failed"
 
     # --- What the page sees ---------------------------------------------------
 
@@ -707,12 +712,12 @@ class AgentSession(_ProbeClient):
         :returns: the message's id.
         """
         message = {"id": uuid4().hex, **message}
-        if self.turn is None and not self.moving:
+        if self.turn is None and not self.moving and not self._ending:
             self._begin(message)
-        elif self._stopping and not self.between and self._after is None and not self.moving:
+        elif self.moving or self._stopping and not self.between:
             # Written after the person pressed stop, so it is not one of those that wait for them.
-            self._after = message["id"]
-            self.queue.insert(0, message)
+            self.queue.insert(len(self._fresh), message)
+            self._fresh.add(message["id"])
             self._refresh()
         else:
             self.queue.append(message)
@@ -869,7 +874,11 @@ class AgentSession(_ProbeClient):
             flow = await launch
             await self.workflows.runs.stop_run(flow)
         self.waiting = False
-        ended = await self.workflows.outcome(flow)
+        reading = asyncio.ensure_future(self.workflows.outcome(flow))
+        try:
+            ended = await asyncio.shield(reading)
+        except asyncio.CancelledError:  # Such as a server that ends. The page has to know it.
+            stopped, ended = True, await reading
         if ended["status"] == "running":  # It ended without saying so.
             ended["status"] = "crashed"
         if ended["status"] != "completed":
@@ -902,15 +911,26 @@ class AgentSession(_ProbeClient):
             self.paused or self._stopping or self.closed
             or end["reason"] in ("failed", "cancelled")
         )
-        after, self._after = self._after, None
-        if self.between:
+        if end["reason"] == "failed" and not self._stopping:
+            self._fresh.clear()
+        if self.between or self._ending:
             self._refresh()
-        elif self.queue and (not self.paused or self.queue[0]["id"] == after) and not self.closed:
-            self.paused = self.paused and len(self.queue) > 1
-            self._begin(self.queue.pop(0))
-        else:
+        elif not self.go_on():
             self._refresh()
             self.rested(self)
+
+    def go_on(self) -> bool:
+        """Send the next message, unless it waits for the person.
+
+        :returns: whether the agent works now.
+        """
+        if self.turn is None and self.queue and not self.closed and (
+                not self.paused or self.queue[0]["id"] in self._fresh):
+            message = self.queue.pop(0)
+            self._fresh.discard(message["id"])
+            self.paused = self.paused and bool(self.queue)
+            self._begin(message)
+        return self.turn is not None
 
     async def _snapshot(self, turn: str, when: str) -> str | None:
         """Save the folder's files so this turn can be shown and undone."""
@@ -1082,6 +1102,8 @@ class AgentSession(_ProbeClient):
             # It is ending already. A second stop would cut short what it still has to clean up.
             await asyncio.wait({turn})
             return
+        if not self._stopping:
+            self._fresh.clear()  # What was written before this stop waits for the person.
         self._stopping = True
         self._answer_all(None)
         self._refresh()
@@ -1091,17 +1113,24 @@ class AgentSession(_ProbeClient):
             done, _ = await asyncio.wait({turn}, timeout=CANCEL_SECONDS)
             if done:
                 return
-        turn.cancel()
-        await asyncio.wait({turn})
         # It did not stop when asked, so its process cannot be trusted to be idle.
-        async with self._lock:
-            await self._disconnect()
+        self._ending = True
+        try:
+            turn.cancel()
+            await asyncio.wait({turn})
+            async with self._lock:
+                await self._disconnect()
+        finally:
+            self._ending = False
+        if not self.between and not self.go_on():
+            self.rested(self)
 
     async def send_now(self, message_id: str) -> None:
         """Stop the current turn and send this waiting message next."""
         message = self._waiting(message_id)
         self.queue.remove(message)
         self.queue.insert(0, message)
+        self._fresh.clear()
         self.between = True
         try:
             await self.stop()
@@ -1109,16 +1138,22 @@ class AgentSession(_ProbeClient):
             self.between = False
         self.resume_queue()
 
-    def resume_queue(self) -> None:
-        """Send the messages that were held back after a stop, an error or a restart."""
+    def resume_queue(self, digest: str = "") -> None:
+        """Send the messages that were held back after a stop, an error or a restart.
+
+        :param digest: the workflow that was held, as the person read it.
+        """
+        if self.held and self.queue and digest:
+            self.queue[0]["digest"] = digest
         self.paused = False
-        if self.queue and self.turn is None and not self.moving:
-            self._begin(self.queue.pop(0))
+        if not self.moving:
+            self.go_on()
 
     def unqueue(self, message_id: str) -> dict[str, Any]:
         """Take a waiting message back out of the queue."""
         message = self._waiting(message_id)
         self.queue.remove(message)
+        self._fresh.discard(message_id)
         self.paused = self.paused and bool(self.queue)
         if self.held:
             self.held = False

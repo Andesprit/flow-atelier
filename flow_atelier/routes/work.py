@@ -323,7 +323,7 @@ async def list_branches(space: str, work: Work, repo: str = "") -> dict[str, Any
         git.branches(root), git.remote_branches(root), git.base_branch(root), git.worktrees(root))
     # Git has a branch open in one folder only.
     return {"branches": here, "remote": remote, "base": base, "trees": [
-        tree for tree in trees if tree["branch"] and not Path(tree["path"]).samefile(root)]}
+        tree for tree in trees if tree["branch"] and Path(tree["path"]).resolve() != root]}
 
 
 # --- Files -----------------------------------------------------------------------
@@ -912,8 +912,8 @@ async def stop_chat(chat_id: str, work: Work) -> Response:
 
 
 @router.post("/chats/{chat_id}/queue/resume", status_code=204)
-async def resume_queue(chat_id: str, work: Work) -> Response:
-    work.chat(chat_id).resume_queue()
+async def resume_queue(chat_id: str, work: Work, digest: str = "") -> Response:
+    work.chat(chat_id).resume_queue(digest)
     return Response(status_code=204)
 
 

@@ -10,6 +10,7 @@ import { Markdown } from "./Markdown";
 import { Output, StepBody } from "./Steps";
 import type { AskItem, ChatDetail, FormField, FormItem, FormValue, Item, ToolItem } from "./types";
 import { isTouch, isWriting, useStray } from "./ui";
+import { Effects, useReview } from "./WorkflowForm";
 
 /** What an agent waits for, the first asked first. */
 export const waiting = (items: Item[]) =>
@@ -119,18 +120,20 @@ function Held({ chat, focused, from }: { chat: ChatDetail; focused: boolean; fro
   const [sent, setSent] = useState(false);
   const stray = useStray();
   const message = chat.queue[0];
+  // What the person reads here is what runs. One that changes after this is refused.
+  const read = useReview(chat.space, workflowOf(chat.harness), chat.state);
   useFocus(box, focused);
   if (!message) return null;
   const decide = async (run: boolean) => {
     setSent(true);
-    const done = await act((run ? api.resumeQueue(chat.id) : api.unqueue(chat.id, message.id)).then(() => true));
+    const done = await act((run ? api.resumeQueue(chat.id, read?.review?.digest) : api.unqueue(chat.id, message.id)).then(() => true));
     if (!done) setSent(false);
   };
   return (
     <div ref={box} tabIndex={-1} role="group" aria-label="The agent wants to run a workflow" className={card}
       onKeyDown={(e) => {
         const key = numberKey(e);
-        if (!sent && (key === 0 || key === 1)) { e.preventDefault(); void decide(key === 0); }
+        if (!sent && (key === 1 || (key === 0 && read?.review))) { e.preventDefault(); void decide(key === 0); }
       }}>
       <From name={from} />
       <p className="text-sm font-medium">Run the workflow {workflowOf(chat.harness)}?</p>
@@ -143,8 +146,15 @@ function Held({ chat, focused, from }: { chat: ChatDetail; focused: boolean; fro
           ))}
         </div>
       )}
+      {read?.review && (
+        <details className="mt-2 text-body" open={!isTouch()}>
+          <summary className="cursor-pointer text-muted-foreground pointer-coarse:py-2.5">What it may do</summary>
+          <div className="mt-1.5 max-h-48 overflow-y-auto"><Effects review={read.review} space={chat.space} /></div>
+        </details>
+      )}
+      {read?.error && <p role="alert" className="mt-2 text-body text-destructive">{read.error}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="button" size="sm" className={answerButton} disabled={sent} onClick={() => { if (!stray()) void decide(true); }}>Run it</Button>
+        <Button type="button" size="sm" className={answerButton} disabled={sent || !read?.review} onClick={() => { if (!stray()) void decide(true); }}>Run it</Button>
         <Button type="button" size="sm" variant="outline" className={answerButton} disabled={sent} onClick={() => void decide(false)}>Do not run it</Button>
       </div>
     </div>

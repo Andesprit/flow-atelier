@@ -432,7 +432,7 @@ def serve_cmd(
             pass
         page_host = "127.0.0.1" if wildcard_bind else f"[{host}]" if ":" in host else host
         if server.started:
-            api_app.state.workspace.address = f"http://{page_host}:{actual}"
+            api_app.state.workspace.serves(f"http://{page_host}:{actual}")
             api_app.state.at_login.running = at_login is not None
             if port and not idle_exit:
                 api_app.state.at_login.port = port

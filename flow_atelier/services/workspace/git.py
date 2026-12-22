@@ -452,6 +452,11 @@ async def ignored(root: Path, paths: list[str]) -> list[str]:
                       data="\0".join(paths), ok=(0, 1))).split("\0")[:-1]
 
 
+async def ignores_workflows(root: Path) -> bool:
+    """Whether a new worktree comes without the project's workflows."""
+    return bool(await ignored(root, [".atelier/conduits/new/conduit.yaml"]))
+
+
 async def _put_back(root: Path, target: str, files: dict[str, str]) -> list[str]:
     """Remove the added files among ``files``, then write the others as in ``target``."""
     changed, failed = [], []

@@ -501,6 +501,14 @@ describe("subflows", () => {
     expect(called("resumeQueue")).toEqual([]);
   });
 
+  it("run a workflow as the person read it", async () => {
+    show([flow("a", { state: "blocked", held: true, paused: true, harness: "workflow:deploy", queue: [{ id: "m", text: "go" }] })], { a: [user] });
+    const run = screen.getByRole("button", { name: "Run it" }) as HTMLButtonElement;
+    expect(run.disabled).toBe(true);
+    await screen.findByText("note.write · Shell");
+    await waitFor(() => { fireEvent.click(run); expect(called("resumeQueue")).toEqual([["resumeQueue", "a", "d1"]]); });
+  });
+
   it("report back without looking like the person", () => {
     show([flow("a")], { a: [user, { ...user, id: "r", text: "Subflow b is done.\n<answer>\nAll 12 pass.\n</answer>", flows: [{ id: "b", title: "Tests" }] }] });
     expect(screen.getAllByRole("button", { name: "Write this message again" })).toHaveLength(1);

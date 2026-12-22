@@ -42,7 +42,8 @@ async def start_flow(body: NewFlow, work: Work) -> dict[str, Any]:
     if not body.text.strip():
         raise WorkspaceError("Write a message first")
     space = await _space(work, body.folder)
-    before = max((s for s in work.agents.values() if not s.workflow),
+    # Not a subflow, whose agent was chosen by another one.
+    before = max((s for s in work.agents.values() if not s.workflow and not s.parent),
                  key=lambda s: (s.space == space, s.updated_at), default=None)
     if body.agent:
         harness = work.subflows.agent(body.agent)
@@ -78,10 +79,14 @@ async def read_flow(flow_id: str, work: Work) -> dict[str, Any]:
 
 def _told(work: Workspace, flow: AgentSession) -> dict[str, Any]:
     answer, wrong = work.subflows.answer(flow)
-    return {**flow.view(), "answer": answer, "wrong": wrong,
-            "ended": work.subflows.end(flow).get("reason"),
-            "asks": [item.get("title") or item["text"] for item in flow.items
-                     if item["id"] in flow.asked]}
+    asks = [item.get("title") or item["text"] for item in flow.items if item["id"] in flow.asked]
+    state = flow.state
+    # An agent that ended its turn to wait for its subflows has not given its answer yet.
+    if state in ("idle", "done") and (going := [s for s in work.subflows.under(flow) if s.owes]):
+        needing = [s.title for s in going if s.state == "blocked"]
+        state, asks = "blocked" if needing else "working", needing
+    return {**flow.view(), "state": state, "answer": answer, "wrong": wrong,
+            "ended": work.subflows.end(flow).get("reason"), "asks": asks}
 
 
 async def _space(work: Workspace, folder: str) -> str:

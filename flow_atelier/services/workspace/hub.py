@@ -171,8 +171,7 @@ class Workspace:
                 )
             self._lock = lock.pop_all()
         self.open = True
-        if self.address:  # For `atelier flow`.
-            replace_private(self.folder / "address", self.address.encode())
+        self._announce()
         self.later.load()
         self.offers.load()
         self._load()
@@ -180,6 +179,18 @@ class Workspace:
         for work in (self._keep(), self.runs.keep_list(), self.runs.follow(),
                      self.requests.follow()):
             self._spawn(work)
+
+    def serves(self, address: str) -> None:
+        """Say where this server answers, unless another one has the workspace."""
+        self.address = address
+        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with file_lock(self.folder / "open.lock", wait=False) as free:
+            if free or self.open:
+                self._announce()
+
+    def _announce(self) -> None:
+        if self.address:  # For `atelier flow`.
+            replace_private(self.folder / "address", self.address.encode())
 
     def _spawn(self, work: Any) -> asyncio.Task[Any]:
         task = asyncio.create_task(work)
@@ -251,6 +262,9 @@ class Workspace:
 
     async def stop(self) -> None:
         """Stop every agent and terminal, keeping the chats for the next start."""
+        with suppress(OSError):
+            if self.address and (self.folder / "address").read_text() == self.address:
+                (self.folder / "address").unlink()
         if not self.open:
             return
         self.closing = True
@@ -596,14 +610,13 @@ class Workspace:
                     session.space, task=session.title or "", here=True))["path"]
             await self._move(session, await self.spaces.resolve(space), files)
         except BaseException:
-            if made and session.space != made:
+            if made and (session.closed or session.space != made):
                 with suppress(WorkspaceError):
                     await self.remove_worktree(session.space, made, True)
             raise
         finally:
             session.moving = False
-            if session.queue and not session.paused:  # Written meanwhile.
-                session.resume_queue()
+            session.go_on()  # With what was written meanwhile.
 
     async def _move(self, session: AgentSession, there: Path, files: bool) -> None:
         old = Path(session.space)
@@ -616,6 +629,8 @@ class Workspace:
                     self.check_quiet(str(there))
                     await git.bring(there, old)
         trees = [tree for project in await self.spaces.view() for tree in project["worktrees"]]
+        if session.closed:
+            raise WorkspaceError("This flow was deleted")
         await session.move(str(there), next(
             (t["branch"] or t["name"] for t in trees if t["path"] == str(there)), there.name))
 
@@ -881,7 +896,11 @@ class Workspace:
         return [name for name in text.split("\0") if _AGENT_FILES.search(name)]
 
     async def _ready(self, main: Path, path: Path) -> None:
-        """Run the commands that get a new worktree ready."""
+        """Get a new worktree ready: with the project's workflows, and the person's commands."""
+        flows = ".atelier/conduits"
+        if (main / flows).is_dir() and await git.ignores_workflows(path):
+            await asyncio.to_thread(shutil.copytree, main / flows, path / flows, symlinks=True,
+                                    dirs_exist_ok=True)
         folders = await self.spaces.view()
         actions = next((f["actions"] for f in folders if f["path"] == str(main.resolve())), [])
         for action in actions:

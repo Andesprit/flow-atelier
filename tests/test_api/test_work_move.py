@@ -222,9 +222,9 @@ def test_flows_go_on_where_their_renamed_folder_is(serve, project, tmp_path, hea
     # Git knows the worktree again, in which a flow never left its place.
     assert [t["path"] for t in shop["worktrees"]] == [tree]
     git(Path(tree), "status")  # Raises when it does not.
-    assert write(client, chat, "Go on")["state"] != "failed"
+    assert write(client, chat, "Go on")["detail"]["state"] != "failed"
     assert found in json.dumps(heard()[-1])
-    assert write(client, apart, "Go on")["state"] != "failed"
+    assert write(client, apart, "Go on")["detail"]["state"] != "failed"
     # One that is still there does not give its flows away.
     refused = client.post("/work/spaces/found", json={"path": found, "now": str(project)})
     assert refused.status_code == 422

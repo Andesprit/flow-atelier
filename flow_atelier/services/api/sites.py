@@ -1,8 +1,13 @@
-"""Show a site that runs on this computer on a paired phone.
+"""Show a site that runs on this computer on a paired phone, or with ways to point at it.
 
 ``localhost`` on a phone is the phone. So each site gets a port of its own, open to the
 network, that lets paired devices alone through and asks the site as this computer would.
 The port is what keeps a site's scripts apart from Atelier's page.
+
+Each page also gets a script of ours, ``point.js``. It tells the pane around the page where
+the page is and what went wrong in it, and lets the person point at something in it. The
+computer itself opens a site this way only to point at it, through ports of its own that
+answer nobody else.
 """
 from __future__ import annotations
 
@@ -14,7 +19,7 @@ import secrets
 import shutil
 import socket
 import subprocess
-from collections.abc import Iterable, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -23,7 +28,13 @@ from urllib.parse import parse_qsl, urlencode
 import uvicorn
 from starlette.datastructures import Headers
 from starlette.requests import HTTPConnection, Request
-from starlette.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
+from starlette.responses import (
+    FileResponse,
+    HTMLResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from starlette.types import Receive, Scope, Send
 
 from flow_atelier.services.api.phone import Phone, own_page, serve_beside
@@ -31,6 +42,12 @@ from flow_atelier.services.api.phone import Phone, own_page, serve_beside
 COOKIE = "atelier-site"
 FIRST_PORT = 8500
 PORTS = 20
+# Whose key a page on this computer has.
+_HERE = "here"
+_POINT = "/atelier-point.js"
+_SCRIPT = Path(__file__).with_name("point.js")
+_HEAD = re.compile(rb"<head(?:\s[^>]*)?>", re.IGNORECASE)
+_TOP = re.compile(rb"\s*(?:<!doctype[^>]*>\s*)?(?:<html[^>]*>)?", re.IGNORECASE)
 # Between two servers, not between the browser and the site.
 _HOP = {"connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding",
         "upgrade"}
@@ -44,56 +61,73 @@ class Sites:
 
     def __init__(self, phone: Phone) -> None:
         self.phone = phone
-        phone.shutting.append(self.stop)
+        phone.shutting.append(self._stop_away)
         self._keys: dict[str, str] = {}
-        self._doors: dict[int, tuple[int, uvicorn.Server, asyncio.Task[Any]]] = {}
+        # By the site's port, and whether the door is for this computer alone.
+        self._doors: dict[tuple[int, bool], tuple[int, uvicorn.Server, asyncio.Task[Any]]] = {}
         self._client: Any = None
 
-    async def open(self, site: int, device: str) -> dict[str, Any]:
+    async def open(self, site: int, device: str | None) -> dict[str, Any]:
         """Return where a device finds a local site, and the key that lets it in there.
 
         :param site: the port the site has on this computer.
-        :param device: the paired device that asks.
+        :param device: the paired device that asks, or ``None`` for this computer.
         """
+        inside, device = device is None, device or _HERE
         if site in {self.phone.port, *(door for door, _, _ in self._doors.values())}:
             raise ValueError("Atelier itself uses this port")
-        if site not in self._doors or self._doors[site][2].done():
-            door = self._bind()
-            server, task = serve_beside(partial(self._serve, site), door)
-            self._doors[site] = (door.getsockname()[1], server, task)
+        if (site, inside) not in self._doors or self._doors[site, inside][2].done():
+            door = self._bind(inside)
+            server, task = serve_beside(partial(self._serve, site, inside), door)
+            self._doors[site, inside] = (door.getsockname()[1], server, task)
         key = next((k for k, owner in self._keys.items() if owner == device), None)
         if key is None:
             self._keys[key := secrets.token_urlsafe(32)] = device
-        return {"port": self._doors[site][0], "key": key}
+        return {"port": self._doors[site, inside][0], "key": key}
 
-    def _bind(self) -> socket.socket:
-        for port in range(FIRST_PORT, FIRST_PORT + PORTS):
+    def _bind(self, inside: bool) -> socket.socket:
+        first = FIRST_PORT + PORTS * inside
+        for port in range(first, first + PORTS):
             with contextlib.suppress(OSError):
-                return socket.create_server(("", port))
-        raise OSError(f"Ports {FIRST_PORT} to {FIRST_PORT + PORTS - 1} are all in use")
+                return socket.create_server(("127.0.0.1" if inside else "", port))
+        raise OSError(f"Ports {first} to {first + PORTS - 1} are all in use")
+
+    def _known(self, key: str | None, inside: bool) -> str | None:
+        """Return the device that a key belongs to, if it may come in at this door."""
+        device = self._keys.get(key or "")
+        return device if device == _HERE and inside or device in self.phone.devices else None
+
+    async def _stop_away(self) -> None:
+        """Close the ports that are open to the network."""
+        self._keys = {key: owner for key, owner in self._keys.items() if owner == _HERE}
+        await self._close([which for which in self._doors if not which[1]])
 
     async def stop(self) -> None:
         """Close every site's port."""
-        doors, self._doors = [*self._doors.values()], {}
         self._keys.clear()
+        await self._close([*self._doors])
+
+    async def _close(self, which: list[tuple[int, bool]]) -> None:
+        doors = [self._doors.pop(one) for one in which]
         for _, server, _ in doors:
             server.should_exit = True
         if doors:
             await asyncio.wait([task for _, _, task in doors], timeout=5)
         for _, _, task in doors:
             task.cancel()
-        if self._client:
+        if self._client and not self._doors:
             await self._client.aclose()
             self._client = None
 
     # --- Requests -------------------------------------------------------------------
 
-    async def _serve(self, site: int, scope: Scope, receive: Receive, send: Send) -> None:
+    async def _serve(self, site: int, inside: bool, scope: Scope, receive: Receive,
+                     send: Send) -> None:
         """Let a device with a key through to the site."""
         web = scope["type"] == "http"
         query = parse_qsl(scope["query_string"].decode("latin-1"), keep_blank_values=True)
         given = dict(query).get(COOKIE)
-        if web and self._keys.get(given or "") in self.phone.devices:
+        if web and self._known(given, inside):
             rest = urlencode([(name, value) for name, value in query if name != COOKIE])
             # Not //host, which a browser takes for another address.
             path = "/" + scope["raw_path"].decode("latin-1").lstrip("/")
@@ -101,12 +135,15 @@ class Sites:
             answer.set_cookie(COOKIE, str(given), httponly=True, samesite="lax")
             answer.headers["Cache-Control"] = "no-store"
             return await answer(scope, receive, send)
-        device = self._keys.get(HTTPConnection(scope).cookies.get(COOKIE, ""))
-        if device not in self.phone.devices or not (web or own_page(Headers(scope=scope))):
+        device = self._known(HTTPConnection(scope).cookies.get(COOKIE), inside)
+        if device is None or not (web or own_page(Headers(scope=scope))):
             if web:
                 return await _says("Open this site from Atelier on this device.", 401)(
                     scope, receive, send)
             return await send({"type": "websocket.close", "code": 1008})
+        if web and scope["path"] == _POINT:
+            return await FileResponse(_SCRIPT, headers={"Cache-Control": "no-cache"})(
+                scope, receive, send)
         work = self._ask if web else self._relay
         await self.phone.while_paired(device, work(site, scope, receive, send), send)
 
@@ -119,10 +156,16 @@ class Sites:
         request = Request(scope, receive)
         path = scope["raw_path"] + (b"?" + scope["query_string"] if scope["query_string"] else b"")
         has_body = {"content-length", "transfer-encoding"} & set(request.headers)
+        # A page, which gets our script, and not something a page asks for.
+        page = request.method == "GET" and "text/html" in request.headers.get("accept", "")
+        headers = [*_sent(scope, site)]
+        if page:
+            headers = [one for one in headers if one[0] != b"accept-encoding"]
+            headers.append((b"accept-encoding", b"identity"))
         try:
             answer = await self._client.send(httpx.Request(
                 scope["method"], httpx.URL(f"http://localhost:{site}", raw_path=path),
-                headers=[*_sent(scope, site)], content=request.stream() if has_body else None,
+                headers=headers, content=request.stream() if has_body else None,
             ), stream=True)
         except httpx.TransportError:
             # A server often starts a moment after its page is opened.
@@ -130,9 +173,14 @@ class Sites:
                                "opens when the site starts.", 502, again=True)(
                 scope, receive, send)
         try:
-            passed = StreamingResponse(answer.aiter_raw(), answer.status_code)
             here = request.headers.get("host", "")
-            passed.raw_headers = [*_received(answer.headers.multi_items(), site, here)]
+            received = [*_received(answer.headers.multi_items(), site, here)]
+            body = answer.aiter_raw()
+            if (page and answer.headers.get("content-type", "").startswith("text/html")
+                    and "content-encoding" not in answer.headers and answer.status_code != 304):
+                body, received = _with_script(body, received)
+            passed = StreamingResponse(body, answer.status_code)
+            passed.raw_headers = received
             await passed(scope, receive, send)
         finally:
             await answer.aclose()
@@ -211,6 +259,43 @@ def _received(headers: list[tuple[str, str]], site: int,
                 continue
             value = re.sub(r";\s*domain=[^;]*", "", value, flags=re.IGNORECASE)
         yield name.encode("latin-1"), value.encode("latin-1")
+
+
+def _with_script(body: AsyncIterator[bytes], headers: list[tuple[bytes, bytes]],
+                 ) -> tuple[AsyncIterator[bytes], list[tuple[bytes, bytes]]]:
+    """Put our script first in a page, and let the page's own rules allow it."""
+    nonce, kept = b"", []
+    for name, value in headers:
+        if name == b"content-security-policy":
+            if known := re.search(rb"'nonce-([^']+)'", value):
+                nonce = b' nonce="' + known[1] + b'"'
+            # The pane is no page that the site knows, and the script is from its address.
+            value = re.sub(rb"frame-ancestors[^;]*;?", b"", value)
+            value = re.sub(rb"(script-src(?:-elem)?)(?= )", rb"\1 'self'", value).replace(
+                b"'self' 'none'", b"'self'")
+        # The length is another one now.
+        if name != b"content-length":
+            kept.append((name, value))
+    script = b'<script src="' + _POINT.encode() + b'"' + nonce + b"></script>"
+
+    async def whole() -> AsyncIterator[bytes]:
+        start, done = b"", False
+        async for part in body:
+            if done:
+                yield part
+                continue
+            start += part
+            found = _HEAD.search(start)
+            if found or len(start) > 65536:
+                at = found.end() if found else 0
+                yield start[:at] + script + start[at:]
+                done = True
+        if not done:
+            found = _TOP.match(start)
+            at = found.end() if found else 0
+            yield start[:at] + script + start[at:]
+
+    return whole(), kept
 
 
 def _says(text: str, status: int, again: bool = False) -> HTMLResponse:

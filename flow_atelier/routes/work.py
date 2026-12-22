@@ -394,14 +394,11 @@ class Site(Body):
 
 @router.post("/sites")
 async def open_site(body: Site, request: Request, work: Work) -> dict[str, Any]:
-    """Tell a paired phone where it finds a site that runs on this computer."""
-    device = request.scope.get(DEVICE)
-    if device is None:
-        raise WorkspaceError("A local site opens on the computer itself or on a paired phone")
+    """Tell a page where it finds a site that runs on this computer, with ways to point at it."""
     if work.address and body.port == urlsplit(work.address).port:
         raise WorkspaceError("Atelier itself uses this port")
     try:
-        return await request.app.state.sites.open(body.port, device)
+        return await request.app.state.sites.open(body.port, request.scope.get(DEVICE))
     except ValueError as exc:
         raise WorkspaceError(str(exc)) from exc
 

@@ -13,7 +13,7 @@ import uvicorn
 import websockets
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse, RedirectResponse
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.routing import Route, WebSocketRoute
 
 from flow_atelier.services.api import sites
@@ -41,11 +41,23 @@ async def talk(socket):
         await socket.send_text(f"{said} from {socket.headers['origin']}")
 
 
+async def page(request: Request):
+    return HTMLResponse(
+        "<!doctype html><html><head lang=x><title>Shop</title></head><header>Hi</header></html>",
+        headers={"Content-Security-Policy":
+                 "script-src 'nonce-abc'; frame-ancestors 'none'; img-src *"})
+
+
+async def part(request: Request):
+    return HTMLResponse("<p>More</p>")
+
+
 @pytest.fixture
 def site():
     """A site that runs on this computer, on its own port."""
     server = uvicorn.Server(uvicorn.Config(Starlette(routes=[
-        Route("/move", move), WebSocketRoute("/live", talk),
+        Route("/move", move), Route("/page", page), Route("/part", part),
+        WebSocketRoute("/live", talk),
         Route("/{path:path}", tell, methods=["GET", "POST"])]), port=0, log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -168,3 +180,34 @@ def test_lists_the_servers_started_in_a_folder(tmp_path):
     finally:
         server.kill()
         server.wait()
+
+
+def test_a_page_can_be_pointed_at_from_this_computer(door, site, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(sites, "FIRST_PORT", 18500)
+    found = door.post("/work/sites", json={"port": site}).json()
+    assert found["port"] >= 18520, "not at a door that phones use"
+    client = httpx.Client(base_url=f"http://127.0.0.1:{found['port']}", headers={
+        "Accept": "text/html,*/*", "Accept-Encoding": "gzip"})
+    assert client.get("/page").status_code == 401
+    client.cookies.set("atelier-site", found["key"])
+    answer = client.get("/page")
+    assert answer.text.startswith('<!doctype html><html><head lang=x><script src="/atelier-point.js"'
+                                  ' nonce="abc"></script><title>Shop</title>')
+    policy = answer.headers["content-security-policy"]
+    assert "script-src 'self' 'nonce-abc'" in policy and "img-src *" in policy
+    assert "frame-ancestors" not in policy
+    assert "postMessage" in client.get("/atelier-point.js").text
+    # What a page fetches for itself stays as it is.
+    assert "atelier-point" not in client.get("/part", headers={"Accept": "*/*"}).text
+    # Phones come and go, and this door is not theirs.
+    phone = enter(door)
+    theirs = phone.post("/work/sites", json={"port": site}).json()
+    assert theirs["port"] != found["port"]
+    assert httpx.get(f"http://127.0.0.1:{found['port']}/page",
+                     cookies={"atelier-site": theirs["key"]}).status_code == 200
+    assert httpx.get(f"http://127.0.0.1:{theirs['port']}/page",
+                     cookies={"atelier-site": found["key"]}).status_code == 401
+    door.put("/phone", json={"on": False})
+    assert client.get("/page").status_code == 200
+    with pytest.raises(httpx.TransportError):
+        httpx.get(f"http://127.0.0.1:{theirs['port']}/page")

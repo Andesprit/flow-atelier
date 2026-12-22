@@ -267,6 +267,7 @@ class FastApiServer(ApiServerBase):
                         background.cancel_scope.cancel()
             finally:
                 await app.state.phone.stop()
+                await app.state.sites.stop()
                 await app.state.workspace.stop()
                 for chat in list(app.state.chats.values()):
                     await chat.close()

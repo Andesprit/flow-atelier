@@ -349,7 +349,7 @@ function forget(session: Session) {
 }
 
 /** The chat that a comment or an error should go to. */
-function chatFor(space: string): Session | undefined {
+export function chatFor(space: string): Session | undefined {
   const { sessions } = useWork.getState();
   const desk = useLayout.getState().desks[space] ?? EMPTY;
   const tab = desk.tabs.find((t) => t.id === desk.active);
@@ -366,11 +366,11 @@ export async function tellAgent(space: string, text: string, to: "latest" | "new
   if (chat) addTo(chat, text, to === "new" ? "row" : "tab");
 }
 
-/** Add text to the message being written in a flow, and show it. */
-export function addTo(session: Session, text: string, where: Where = "tab") {
+/** Add text to the message being written in a flow, and show it, unless there is no `where`. */
+export function addTo(session: Session, text: string, where: Where | null = "tab") {
   const was = useDrafts.getState().drafts[session.id]?.text ?? "";
   setDraft(session.id, { text: was.trim() ? `${was.trimEnd()}\n\n${text}` : text });
-  open(session.space, viewOf(session), where);
+  if (where) open(session.space, viewOf(session), where);
 }
 
 export async function addSpace(path: string) {

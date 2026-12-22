@@ -11,6 +11,9 @@ import type { SessionState } from "./types";
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
+/** True on a phone or tablet, where a finger does the work and the keyboard covers half of the screen. */
+export const isTouch = () => window.matchMedia("(pointer: coarse)").matches;
+
 /** Write a shortcut the way this computer's keyboard names it. */
 export function keys(shortcut: string): string {
   if (!isMac) return shortcut.replace("Mod", "Ctrl");
@@ -81,7 +84,7 @@ export function Menu({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
-  const long = items.length > 10;
+  const long = items.length > (isTouch() ? 20 : 10);
   const shown = items.filter(
     (item) => !query || `${item?.label} ${item?.hint ?? ""}`.toLowerCase().includes(query.toLowerCase()),
   );
@@ -107,11 +110,11 @@ export function Menu({
           // What the choice opened may have taken the focus already.
           if (document.activeElement && document.activeElement !== document.body) event.preventDefault();
         }}
-        className={cn("flex max-h-[min(24rem,var(--radix-popover-content-available-height))] w-64 flex-col p-1", className)}
+        className={cn("flex max-h-[min(24rem,var(--radix-popover-content-available-height))] pointer-coarse:max-h-[min(40rem,var(--radix-popover-content-available-height))] w-64 flex-col p-1", className)}
       >
         {long && (
           <input
-            autoFocus
+            autoFocus={!isTouch()}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -149,7 +152,7 @@ export function Menu({
                   )}
                 </span>
                 {item.shortcut && (
-                  <kbd className="text-micro text-muted-foreground">{keys(item.shortcut)}</kbd>
+                  <kbd className="text-micro text-muted-foreground pointer-coarse:hidden">{keys(item.shortcut)}</kbd>
                 )}
                 {item.checked && <Check className="text-primary" />}
               </button>

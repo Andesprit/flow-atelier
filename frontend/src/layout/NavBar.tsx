@@ -19,8 +19,8 @@ export function TopBar() {
       data-testid="top-bar"
       className={cn(
         "sticky top-0 z-sticky flex h-14 items-center gap-1 border-b border-border bg-background/90 px-2 backdrop-blur sm:gap-6 sm:px-6",
-        // The workspace needs the height for its panes.
-        pathname === "/work" && "sm:h-11 sm:gap-2 sm:px-3 [&>button]:border-transparent",
+        // The workspace needs the height for its panes, and on a phone it has a menu instead.
+        pathname.startsWith("/work") && "max-lg:hidden sm:h-11 sm:gap-2 sm:px-3 [&>button]:border-transparent",
       )}
     >
       {/* A phone has no room for the wordmark beside four 44px nav targets and

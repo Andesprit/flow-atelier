@@ -45,10 +45,17 @@ export function place(node: Node, box: Box = { left: 0, top: 0, width: 1, height
   };
 }
 
+const sessionOf = (view: View, sessions: Session[]) =>
+  view.kind === "chat" || view.kind === "terminal" || view.kind === "run"
+    ? sessions.find((x) => x.id === (view.kind === "run" ? RUN + view.ref : view.ref)) : undefined;
+
 export function useViewName(space: string, view: View): { name: string; icon: ReactNode } {
-  const session = useWork((s) =>
-    view.kind === "chat" || view.kind === "terminal" || view.kind === "run"
-      ? s.sessions.find((x) => x.id === (view.kind === "run" ? RUN + view.ref : view.ref)) : undefined);
+  const session = useWork((s) => sessionOf(view, s.sessions));
+  return viewName(space, view, session ? [session] : []);
+}
+
+export function viewName(space: string, view: View, sessions: Session[]): { name: string; icon: ReactNode } {
+  const session = sessionOf(view, sessions);
   switch (view.kind) {
     case "chat":
       return { name: session?.title ?? "Flow", icon: session ? <StateIcon state={session.state} /> : <MessageSquare /> };

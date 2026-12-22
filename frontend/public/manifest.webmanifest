@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Flow Atelier",
   "short_name": "Atelier",
-  "start_url": "/launch",
+  "start_url": "/work",
   "scope": "/",
   "display": "standalone",
   "background_color": "#1a1611",

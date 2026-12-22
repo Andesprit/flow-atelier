@@ -22,6 +22,7 @@ from flow_atelier.services.store.events import file_lock
 from flow_atelier.services.workspace import git
 from flow_atelier.services.workspace.agents import WORKFLOW, AgentSession, Errand
 from flow_atelier.services.workspace.git import WorkspaceError
+from flow_atelier.services.workspace.notices import Notices
 from flow_atelier.services.workspace.spaces import Spaces
 from flow_atelier.services.workspace.subflows import Subflows, head
 from flow_atelier.services.workspace.terminals import Terminal
@@ -113,6 +114,7 @@ class Workspace:
         self.workflows = Workflows(runs)
         self.runs = RunSessions(self, self.workflows)
         self.subflows = Subflows(self)
+        self.notices = Notices(self)
         # Where this server answers on this computer, once it does. Agents get tools from it.
         self.address: str | None = None
         # The models and other choices each agent offered the last time it started.
@@ -248,7 +250,9 @@ class Workspace:
             self._dirty.add(session.id)
             if session.options:
                 self.offers[session.harness] = session.options
-        self.say({"type": "session", "session": session.view()})
+        view = session.view()
+        self.notices.changed(view)
+        self.say({"type": "session", "session": view})
 
     def _gone(self, session_id: str) -> None:
         for page in self.pages:

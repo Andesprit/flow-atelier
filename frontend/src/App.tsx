@@ -62,7 +62,7 @@ export default function App() {
                 <Suspense fallback={<ScreenFallback />}>
                   <Routes>
                     <Route path="/" element={<Navigate to="/work" replace />} />
-                    <Route path="/work" element={<Workspace />} />
+                    <Route path="/work/*" element={<Workspace />} />
                     <Route path="/dashboard" element={<Dashboard />} />
                     <Route path="/launch" element={<Launch />} />
                     <Route path="/notice/:token" element={<PushNotice />} />

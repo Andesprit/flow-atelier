@@ -8,6 +8,7 @@ import { api } from "./api";
 import { Markdown } from "./Markdown";
 import { Output, StepBody } from "./Steps";
 import type { AskItem, ChatDetail, FormField, FormItem, FormValue, Item, ToolItem } from "./types";
+import { isTouch } from "./ui";
 
 /** What an agent waits for, the first asked first. */
 export const waiting = (items: Item[]) =>
@@ -147,7 +148,8 @@ function Form({ form, more, session, focused, from }: {
   const quick = questions.length === 1 && only.type === "choice" && !only.options.some((option) => option.preview);
   useEffect(() => {
     if (!focused) return;
-    (quick ? box.current : box.current?.querySelector<HTMLElement>("input, textarea") ?? box.current)?.focus({ preventScroll: true });
+    // On a phone a field in focus would open the keyboard over the question.
+    (quick || isTouch() ? box.current : box.current?.querySelector<HTMLElement>("input, textarea") ?? box.current)?.focus({ preventScroll: true });
   }, [focused, quick]);
 
   const send = async (answer: Record<string, FormValue>) => {

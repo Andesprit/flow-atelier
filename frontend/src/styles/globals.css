@@ -51,6 +51,26 @@ html[data-theme="light"] {
   --color-tool-harness-other: oklch(0.47 0.04 60);
 }
 
+/* A phone's own bar at the bottom. Nothing is needed for it while the keyboard is open. */
+:root {
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Safari zooms the page in when a field with smaller text gets the focus. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 1rem !important;
+  }
+  /* A press held a little too long would select the words on the button. */
+  button {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
 /* -----------------------------------------------------------------------
    Base
 ----------------------------------------------------------------------- */

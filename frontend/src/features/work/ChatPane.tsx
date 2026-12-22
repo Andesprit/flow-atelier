@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bot, ChevronRight, ListTodo, RotateCcw } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, Folder, FolderGit2, ListTodo, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { act, agentToUse, newChat, open, setDraft, useDraft, workflowOf } from "./actions";
+import { act, agentToUse, newChat, open, setDraft, startIn, useDraft, workflowOf } from "./actions";
 import { api } from "./api";
 import { Asks, waiting } from "./Asks";
 import { Composer, Queue } from "./Composer";
@@ -15,7 +15,7 @@ import { useWork, watch, type Transcript as Conversation } from "./store";
 import { AtWork, Parent } from "./Subflows";
 import { Transcript } from "./Transcript";
 import type { ChatDetail, Item, PlanItem, RunItem } from "./types";
-import { Clock } from "./ui";
+import { Clock, Menu } from "./ui";
 import { About } from "./WorkflowForm";
 
 export function ChatPane({ id, space, pane, focused, visible }: {
@@ -94,7 +94,7 @@ function Chat({ items, detail, space, focused }: {
         <div className="mx-auto my-auto w-full max-w-2xl p-4 pb-[8vh]">
           {workflow ? <About name={workflow} space={space} /> : (
             <h2 className="mb-4 text-center font-display text-head">
-              What should change in {place?.space.name ?? "this folder"}?
+              What should change in <span className="whitespace-nowrap"><FolderMenu chat={detail} name={place?.name ?? "this folder"} />?</span>
             </h2>
           )}
           {composer}
@@ -113,6 +113,22 @@ function Chat({ items, detail, space, focused }: {
         </p>
       )}
     </Follow>
+  );
+}
+
+/** The folder a new flow works in, while that can still change. */
+function FolderMenu({ chat, name }: { chat: ChatDetail; name: string }) {
+  const spaces = useData((s) => s.spaces) ?? [];
+  if (chat.parent) return name;
+  return (
+    <Menu label="Folder" heading="Which folder is it about?" items={spaces.flatMap((space) => [
+      { path: space.path, label: space.name, icon: <Folder /> },
+      ...space.worktrees.map((tree) => ({ path: tree.path, label: tree.branch ?? tree.name, hint: `A worktree of ${space.name}`, icon: <FolderGit2 /> })),
+    ]).map(({ path, ...item }) => ({ ...item, checked: path === chat.space, onSelect: () => { if (path !== chat.space) void startIn(path, chat); } }))}>
+      <button type="button" title="Choose another folder" className="inline-flex max-w-full items-baseline gap-1 rounded-sm underline decoration-border-strong decoration-1 underline-offset-4 hover:decoration-primary">
+        {name}<ChevronDown className="size-4 self-center text-muted-foreground" />
+      </button>
+    </Menu>
   );
 }
 

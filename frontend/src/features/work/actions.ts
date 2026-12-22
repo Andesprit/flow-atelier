@@ -127,8 +127,16 @@ function know(session: Session) {
 
 type Where = "tab" | Split["dir"] | { pane: string };
 
+/** Grows each time something is opened, so that a phone goes from the list to it. */
+export const useOpened = create<{ times: number }>(() => ({ times: 0 }));
+
 /** Show a view in its folder: in a tab, beside the pane in focus, or in one pane. */
 export function open(space: string, view: View, where: Where = "tab") {
+  place(space, view, where);
+  useOpened.setState(({ times }) => ({ times: times + 1 }));
+}
+
+function place(space: string, view: View, where: Where) {
   const layout = useLayout.getState();
   // A phone shows one pane at a time, and a view that is open already needs no second pane.
   const shown = () => (layout.desks[space] ?? EMPTY).tabs.some((tab) => panes(tab.root).some((pane) => sameView(pane.view, view)));
@@ -143,9 +151,22 @@ export function open(space: string, view: View, where: Where = "tab") {
 }
 
 export async function openChat(space: string, where?: Where) {
-  const session = await newChat(space);
+  // One that nothing was said in yet is as good as a new one, and its agent is ready.
+  const unused = where ? undefined : useWork.getState().sessions.find((s) =>
+    s.kind === "agent" && s.space === space && s.title === "New flow" && !s.line && !s.parent && !s.archived && s.state === "idle" && !workflowOf(s.harness));
+  const session = unused ?? (await newChat(space));
   if (session) open(space, { kind: "chat", ref: session.id }, where);
   return session;
+}
+
+/** Take a flow that has not begun, with what is written for it, to another folder. */
+export async function startIn(space: string, chat: Session) {
+  const moved = await newChat(space, undefined, chat.harness);
+  if (!moved) return;
+  const draft = useDrafts.getState().drafts[chat.id];
+  if (draft) setDraft(moved.id, draft);
+  await closeSession(chat);
+  open(space, { kind: "chat", ref: moved.id });
 }
 
 export async function openTerminal(space: string, where?: Where) {

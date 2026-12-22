@@ -1,0 +1,245 @@
+import { useEffect, useMemo } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  ArrowLeft, Bell, BellOff, ChevronDown, EllipsisVertical, Files, FolderPlus, GitCompare, History, Kanban, List,
+  MessageSquarePlus, Moon, PencilRuler, Search, SquareTerminal, Sun, X,
+} from "lucide-react";
+import { useTheme } from "@/context/ThemeContext";
+import { usePush } from "@/hooks/usePush";
+import { openChat, openTerminal, showSession, useOpened } from "./actions";
+import { placeOf, useData } from "./data";
+import { focusPane, panes, useLayout, type Desk, type SidePanel } from "./layout";
+import { focusedPane, shut, viewName } from "./Panes";
+import { useSessionItems } from "./SessionMenu";
+import { RUN, useWork } from "./store";
+import type { Session, SessionState } from "./types";
+import { ago, IconButton, Menu, StateIcon, type MenuItem } from "./ui";
+
+/** A phone shows the list of flows or one open thing. Each thing opened is a step in the browser's history. */
+export const LIST = "/work";
+export const OPEN = "/work/open";
+
+/** Move between the list and what is open. Says whether the list is on show. */
+export function usePhoneRoute(phone: boolean): boolean {
+  const { pathname, state } = useLocation();
+  const navigate = useNavigate();
+  const times = useOpened((s) => s.times);
+  const listed = phone && pathname !== OPEN;
+
+  useEffect(() => useOpened.subscribe(() => {
+    if (!phone) return;
+    const { space, desks } = useLayout.getState();
+    const tab = space && desks[space]?.tabs.find((t) => t.id === desks[space].active);
+    navigate(OPEN, { state: tab && { space, tab: tab.id, pane: tab.focus } });
+  }), [phone, navigate]);
+
+  // Back goes to what was open before, if it still is.
+  useEffect(() => {
+    if (!phone || pathname !== OPEN || !state) return;
+    const { space, tab, pane } = state as { space: string; tab: string; pane: string };
+    const layout = useLayout.getState();
+    const found = layout.desks[space]?.tabs.find((t) => t.id === tab);
+    if (!found || !panes(found.root).some((p) => p.id === pane)) return;
+    if (layout.space === space && layout.desks[space].active === tab && found.focus === pane) return;
+    layout.setSpace(space);
+    layout.edit(space, (desk) => focusPane(desk, tab, pane));
+  }, [phone, pathname, state, times]);
+
+  // Nothing is left to show after the last tab of a folder closes.
+  const empty = useLayout((s) => !s.space || !s.desks[s.space]?.active);
+  useEffect(() => {
+    if (phone && pathname === OPEN && empty) navigate(LIST, { replace: true });
+  }, [phone, pathname, empty, navigate]);
+  return listed;
+}
+
+/** Keep the page as tall as what the phone shows, also while its keyboard is open. */
+export function useVisibleHeight(phone: boolean) {
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!phone || !view) return;
+    const { style } = document.documentElement;
+    const measure = () => {
+      // Pinching makes it smaller too, and must not move the page about.
+      if (view.scale > 1.05) return;
+      style.setProperty("--visible-height", `${view.height}px`);
+      const keyboard = window.innerHeight - view.height > 120;
+      if (keyboard) style.setProperty("--safe-bottom", "0px");
+      else style.removeProperty("--safe-bottom");
+      // Safari moves the whole page up to show the field. The page fits by itself now.
+      if (window.scrollY) window.scrollTo(0, 0);
+    };
+    measure();
+    view.addEventListener("resize", measure);
+    view.addEventListener("scroll", measure);
+    return () => {
+      view.removeEventListener("resize", measure);
+      view.removeEventListener("scroll", measure);
+      style.removeProperty("--visible-height");
+      style.removeProperty("--safe-bottom");
+    };
+  }, [phone]);
+}
+
+/** `/work/flow/<id>` opens that flow, as a notice asks for. */
+export function useFlowLink() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const wanted = /^\/work\/flow\/(.+)$/.exec(pathname)?.[1];
+  const known = useWork((s) => s.link === "open" && s.sessions.length > 0);
+  useEffect(() => {
+    if (!wanted || !known) return;
+    const session = useWork.getState().sessions.find((s) => s.id === decodeURIComponent(wanted));
+    navigate(LIST, { replace: true });
+    if (session) showSession(session);
+  }, [wanted, known, navigate]);
+  // A tap on a notice, while this page is open already.
+  useEffect(() => {
+    const notices = navigator.serviceWorker;
+    if (!notices) return;
+    const onMessage = ({ data }: MessageEvent<{ open?: string }>) => { if (data?.open?.startsWith("/work/flow/")) navigate(data.open); };
+    notices.addEventListener("message", onMessage);
+    return () => notices.removeEventListener("message", onMessage);
+  }, [navigate]);
+}
+
+/** The switch for notices on this device, or what stands in the way of them. */
+function useNoticeItem(): MenuItem {
+  const { supported, on, missing, busy, message, toggle } = usePush();
+  const why = !window.isSecureContext ? "They need the https address. The computer shows how, under Phone."
+    : !supported ? "On an iPhone, add this page to the Home Screen first and open it from there."
+    : missing ? "Install flow-atelier[push] on the computer first." : undefined;
+  return {
+    label: on ? "Notifications are on" : "Turn on notifications", hint: why ?? (message || "When a flow needs you or ends"),
+    icon: on ? <Bell /> : <BellOff />, disabled: !!why || busy, checked: on, onSelect: () => void toggle(),
+  };
+}
+
+/** The head of the list: where the rest of the app is, now that there is no bar for it. */
+export function ListHeader({ archived, onAdd }: { archived: boolean; onAdd: () => void }) {
+  const navigate = useNavigate();
+  const { theme, toggle } = useTheme();
+  const notices = useNoticeItem();
+  return (
+    <div className="flex h-14 shrink-0 items-center gap-1 pl-4 pr-1">
+      <h1 className="flex-1 font-display text-head">{archived ? "Archived" : "Flows"}</h1>
+      <Menu label="More" align="end" items={[
+        notices,
+        { label: "Add a folder", icon: <FolderPlus />, onSelect: onAdd },
+        null,
+        { label: "Run history", icon: <History />, onSelect: () => navigate("/dashboard") },
+        { label: "Workflow designer", icon: <PencilRuler />, onSelect: () => navigate("/designer") },
+        { label: "Task board", icon: <Kanban />, onSelect: () => navigate("/kanban") },
+        null,
+        { label: theme === "dark" ? "Light colours" : "Dark colours", icon: theme === "dark" ? <Sun /> : <Moon />, onSelect: toggle },
+      ]}>
+        <IconButton label="More"><EllipsisVertical /></IconButton>
+      </Menu>
+    </div>
+  );
+}
+
+const ORDER: SessionState[] = ["blocked", "failed", "done", "working"];
+
+/** What needs the person or goes on now, whichever folder it is in. */
+export function current(sessions: Session[]): Session[] {
+  const known = new Map(sessions.map((s) => [s.id, s]));
+  // A flow whose subflows are at work is at work too.
+  const busy = new Set<string>();
+  for (const session of sessions) {
+    if (session.state !== "working" && session.state !== "blocked") continue;
+    for (let at = session.parent; at && !busy.has(at); at = known.get(at)?.parent) busy.add(at);
+  }
+  return sessions
+    .map((s) => (ORDER.includes(s.state) && s.state !== "done" || !busy.has(s.id) ? s : { ...s, state: "working" as const }))
+    .filter((s) => !s.archived && ORDER.includes(s.state)
+      // A subflow answers to its flow, so it is here only when it waits for the person.
+      && (s.state === "blocked" || !s.parent || !known.has(s.parent)))
+    .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+}
+
+export function Now() {
+  const sessions = useWork((s) => s.sessions);
+  const spaces = useData((s) => s.spaces);
+  const now = useMemo(() => current(sessions), [sessions]);
+  if (!now.length) return null;
+  return (
+    <section aria-label="Now" className="mb-4">
+      <h2 className="px-2.5 pb-1 font-sans text-label text-muted-foreground">Now</h2>
+      <ul>
+        {now.map((session) => (
+          <li key={session.id}>
+            <button type="button" onClick={() => showSession(session)} className="flex min-h-15 w-full items-start gap-3 rounded-sm px-2.5 py-2 text-left active:bg-muted">
+              <span className="pt-1"><StateIcon state={session.state} terminal={session.kind === "terminal"} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-2">
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{session.title}</span>
+                  {session.updatedAt && <span className="shrink-0 text-label text-muted-foreground">{ago(session.updatedAt)}</span>}
+                </span>
+                <span className="block truncate text-body text-muted-foreground">
+                  {[placeOf(spaces, session.space)?.name, session.line].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The bar above one open thing: back, its name, and what can be done with it. */
+export function OpenHeader({ space, desk, onPanel, commands }: {
+  space: string; desk: Desk; onPanel: (panel: SidePanel) => void; commands: (MenuItem | null)[];
+}) {
+  const navigate = useNavigate();
+  const sessions = useWork((s) => s.sessions);
+  const place = placeOf(useData((s) => s.spaces), space);
+  const view = focusedPane(space)?.view ?? { kind: "start" };
+  const { name, icon } = viewName(space, view, sessions);
+  const session = "ref" in view ? sessions.find((s) => s.id === view.ref || s.id === RUN + view.ref) : undefined;
+  const { items, box } = useSessionItems(session, sessions.filter((s) => session && s.parent === session.id).length);
+  const back = () => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(LIST, { replace: true }));
+  return (
+    <header className="flex h-13 shrink-0 items-center gap-0.5 border-b border-border bg-card/50 px-1">
+      <IconButton label="Back" onClick={back}><ArrowLeft /></IconButton>
+      {box || (
+        <Menu label="Open in this folder" heading={place?.name} className="w-72" items={[
+          ...desk.tabs.flatMap((tab) => panes(tab.root).map((pane): MenuItem => {
+            const { name: label, icon } = viewName(space, pane.view, sessions);
+            return {
+              label, icon, checked: tab.id === desk.active && pane.id === tab.focus,
+              onSelect: () => useLayout.getState().edit(space, (d) => focusPane(d, tab.id, pane.id)),
+            };
+          })),
+          null,
+          { label: "All flows", icon: <List />, onSelect: () => navigate(LIST) },
+        ]}>
+          <button type="button" className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-sm px-1.5 text-left active:bg-muted [&>svg]:size-3.5 [&>svg]:shrink-0">
+            {icon}
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1 text-sm font-medium"><span className="truncate">{name}</span><ChevronDown className="size-3 shrink-0 text-muted-foreground" /></span>
+              <span className="block truncate text-label text-muted-foreground">{[place?.space.name, place?.branch].filter(Boolean).join(" · ")}</span>
+            </span>
+          </button>
+        </Menu>
+      )}
+      <IconButton label="Changes" onClick={() => onPanel("changes")}><GitCompare /></IconButton>
+      <Menu label="More" align="end" items={[
+        { label: "Files", icon: <Files />, onSelect: () => onPanel("files") },
+        { label: "Search in files", icon: <Search />, onSelect: () => onPanel("search") },
+        { label: "New flow here", icon: <MessageSquarePlus />, onSelect: () => void openChat(space) },
+        { label: "New terminal", icon: <SquareTerminal />, onSelect: () => void openTerminal(space) },
+        ...commands,
+        ...(items.length ? [null, ...items] : []),
+        null,
+        { label: "Close this", hint: "It stays in the list", icon: <X />, onSelect: () => {
+          const pane = focusedPane(space);
+          if (pane) void shut(space, pane).then(back);
+        } },
+      ]}>
+        <IconButton label="More"><EllipsisVertical /></IconButton>
+      </Menu>
+    </header>
+  );
+}

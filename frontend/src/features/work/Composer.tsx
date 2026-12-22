@@ -12,7 +12,7 @@ import { loadFiles, loadSpaces, placeOf, useData, useFiles, useWorkflows } from 
 import { best } from "./fuzzy";
 import { useWork } from "./store";
 import type { ChatDetail, Harness, Level, UserItem, WorkflowInfo } from "./types";
-import { fileName, folderOf, IconButton, isMac, Menu, type MenuItem } from "./ui";
+import { fileName, folderOf, IconButton, isMac, isTouch, Menu, type MenuItem } from "./ui";
 import { Effects, EffectsMenu, Fields, missing, useReview } from "./WorkflowForm";
 
 export const LEVEL_NAMES: Record<Level, { name: string; hint: string }> = {
@@ -65,6 +65,8 @@ export function Composer({ chat, fresh, focused }: {
   const [apart, setApart] = useState(false);
   const [options, setOptions] = useState(false);
   const [attaching, setAttaching] = useState(0);
+  // On a phone the box is one line until it is used, so the answer has the room.
+  const [used, setUsed] = useState(() => fresh || !isTouch());
   const place = placeOf(useData((s) => s.spaces), chat.space);
   const files = useFiles(chat.space)?.files;
   const working = chat.state === "working" || chat.state === "blocked";
@@ -78,23 +80,24 @@ export function Composer({ chat, fresh, focused }: {
   const writes = !workflow || !info || !!info.main;
 
   useEffect(() => {
-    // A workflow may start with a field, or only have a button.
-    if (focused) card.current?.querySelector<HTMLElement>("textarea, [data-send]")?.focus({ preventScroll: true });
-  }, [focused, chat.id, chat.harness, writes]);
+    // A workflow may start with a field, or only have a button. A phone would open its keyboard over the answer.
+    if (focused && (fresh || !isTouch())) card.current?.querySelector<HTMLElement>("textarea, [data-send]")?.focus({ preventScroll: true });
+  }, [focused, chat.id, chat.harness, writes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Grow with the text, up to a third of the screen.
   useLayoutEffect(() => {
     const area = box.current;
     if (!area) return;
     area.style.height = "auto";
-    area.style.height = `${Math.min(area.scrollHeight, window.innerHeight / 3)}px`;
+    // Out of sight it has no height to measure.
+    if (area.scrollHeight) area.style.height = `${Math.min(area.scrollHeight, window.innerHeight / 3)}px`;
     if (nextCaret.current !== null) {
       area.focus();
       area.setSelectionRange(nextCaret.current, nextCaret.current);
       setCaret(nextCaret.current);
       nextCaret.current = null;
     }
-  }, [draft.text]);
+  }, [draft.text, used, focused]);
 
   const mention = mentionAt(draft.text, caret);
   const choices = useMemo(() => {
@@ -160,6 +163,10 @@ export function Composer({ chat, fresh, focused }: {
     } else {
       const sent = await act(api.sendMessage(chat.id, message, now).then(() => true));
       if (sent) clearSent(chat.id, draft);
+      if (sent && isTouch()) {
+        box.current?.blur();
+        setUsed(false);
+      }
     }
     setBusy(false);
   }
@@ -199,7 +206,8 @@ export function Composer({ chat, fresh, focused }: {
     const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
     if (event.key === "ArrowUp" && plain && !draft.text.slice(0, caret).includes("\n") && recall(1)) event.preventDefault();
     if (event.key === "ArrowDown" && plain && recalled.current && !draft.text.slice(caret).includes("\n") && recall(-1)) event.preventDefault();
-    if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
+    // On a phone Enter starts a new line, since it has no other way to. Its button sends.
+    if (event.key === "Enter" && !event.shiftKey && !event.altKey && (!isTouch() || event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       void submit();
     }
@@ -236,7 +244,9 @@ export function Composer({ chat, fresh, focused }: {
   const ready = !attaching && (workflow ? !!info && !wrong && !wants.length : !empty);
   // While a workflow runs, an untouched box offers to stop it.
   const stops = working && (workflow ? !draft.text.trim() : empty);
-  const placeholder = working ? "Write the next message. It waits for this turn to end."
+  const small = !used && writes && empty && !workflow;
+  const placeholder = small ? (working ? "Write the next message" : "Ask for a change")
+    : working ? "Write the next message. It waits for this turn to end."
     : workflow ? info?.inputs?.find((input) => input.name === info.main)?.about || `What should ${workflow} work on?`
     : "Ask for a change. @ adds a file, / runs a command or a workflow.";
   return (
@@ -258,7 +268,15 @@ export function Composer({ chat, fresh, focused }: {
       {wrong && <p role="alert" className="mb-2 whitespace-pre-wrap break-words text-body text-destructive">{wrong}</p>}
       <div
         ref={card}
-        className="rounded-md border border-border-strong bg-card transition-colors focus-within:border-primary"
+        className={cn("rounded-md border border-border-strong bg-card transition-colors focus-within:border-primary", small && "flex items-center")}
+        onFocus={() => setUsed(true)}
+        onBlur={() => {
+          if (fresh || !isTouch()) return;
+          // Not while one of its menus has the focus.
+          setTimeout(() => {
+            if (!card.current?.contains(document.activeElement) && !document.querySelector("[data-radix-popper-content-wrapper]")) setUsed(false);
+          }, 200);
+        }}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => { e.preventDefault(); if (writes) void attach([...e.dataTransfer.files]); }}
       >
@@ -286,7 +304,7 @@ export function Composer({ chat, fresh, focused }: {
         {info && !info.error && <Fields key={info.name} info={info} draft={draft} chat={chat.id} all={options} onSubmit={() => void submit()} />}
         {writes && <textarea
           ref={box}
-          rows={2}
+          rows={small ? 1 : 2}
           value={draft.text}
           aria-label={workflow ? `Message to ${workflow}` : "Message to the agent"}
           placeholder={placeholder}
@@ -295,13 +313,13 @@ export function Composer({ chat, fresh, focused }: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           onFocus={() => void loadFiles(chat.space).catch(() => {})}
-          className="block w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-sm leading-relaxed outline-none"
+          className={cn("block w-full resize-none bg-transparent px-3.5 text-sm leading-relaxed outline-none", small ? "min-w-0 flex-1 py-2.5" : "pb-1 pt-3")}
         />}
-        <div className={cn("flex flex-wrap items-center gap-x-0.5 gap-y-1 px-2 pb-2", !writes && "pt-2")}
+        <div className={cn("flex flex-wrap items-center gap-x-0.5 gap-y-1", small ? "p-1" : "px-2 pb-2", !writes && "pt-2")}
           onClick={(e) => {
             // After a choice in a menu, go on writing. A phone would open its keyboard.
             const chose = (e.target as HTMLElement).closest("[role=dialog] button");
-            if (chose && !window.matchMedia("(pointer: coarse)").matches) box.current?.focus();
+            if (chose && !isTouch()) box.current?.focus();
           }}>
           {fresh && !workflow && place?.space.git && (
             <Menu label="Where to work" heading="Where should the agent work?" items={[
@@ -314,7 +332,7 @@ export function Composer({ chat, fresh, focused }: {
               </button>
             </Menu>
           )}
-          <Pickers chat={chat} working={working} workflows={workflows ?? []} />
+          {!small && <Pickers chat={chat} working={working} workflows={workflows ?? []} />}
           {info?.inputs?.some((input) => input.name !== info.main && input.default !== null) && (
             <button type="button" aria-pressed={options} onClick={() => setOptions(!options)} className={cn(picker, "aria-pressed:bg-muted aria-pressed:text-foreground")}>
               <SlidersHorizontal /> Options

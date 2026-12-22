@@ -11,7 +11,7 @@ import { open, openFile, openTerminal } from "./actions";
 import { api } from "./api";
 import { useData } from "./data";
 import { socketUrl, useWork } from "./store";
-import { IconButton, isMac } from "./ui";
+import { IconButton, isMac, isTouch } from "./ui";
 
 const ANSI = {
   dark: ["#3b3530", "#e5705a", "#8fbf7f", "#e0a850", "#7fa8d8", "#c493cf", "#74bdb5", "#d8d0c6",
@@ -48,13 +48,17 @@ export default function TerminalPane({ id, space, pane, focused }: {
   const [state, setState] = useState<"open" | "lost" | "missing" | "ended">("open");
   const [code, setCode] = useState<number | null>(null);
   const [query, setQuery] = useState<string | null>(null);
+  // On a phone: the next letter goes with Control.
+  const control = useRef(false);
+  const [held, setHeld] = useState(false);
+  const hold = (on: boolean) => { control.current = on; setHeld(on); };
   const { theme } = useTheme();
   const title = useWork((s) => s.sessions.find((x) => x.id === id)?.title);
 
   useEffect(() => {
     const element = host.current!;
     const term = new Terminal({
-      allowProposedApi: true, cursorBlink: true, scrollback: 20_000, fontSize: 13, lineHeight: 1.25,
+      allowProposedApi: true, cursorBlink: true, scrollback: 20_000, fontSize: isTouch() ? 12 : 13, lineHeight: 1.25,
       fontFamily: '"JetBrains Mono", ui-monospace, Menlo, monospace',
       minimumContrastRatio: 4.5, macOptionClickForcesSelection: true, theme: themeOf(theme),
     });
@@ -141,7 +145,11 @@ export default function TerminalPane({ id, space, pane, focused }: {
       if (!live && data[0] !== 0x1b) typed.push(data);
       if (live && socket?.readyState === WebSocket.OPEN) socket.send(data);
     };
-    term.onData((data) => send(encoder.encode(data)));
+    term.onData((data) => {
+      const letter = control.current && /^[a-z@[\\\]^_ ]$/i.test(data);
+      if (control.current) hold(false);
+      send(letter ? Uint8Array.of(data.toUpperCase().charCodeAt(0) & 0x1f) : encoder.encode(data));
+    });
     term.onBinary((data) => send(Uint8Array.from(data, (letter) => letter.charCodeAt(0))));
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;
@@ -207,6 +215,12 @@ export default function TerminalPane({ id, space, pane, focused }: {
         </div>
       )}
       <div ref={host} data-focused={focused} aria-label={title ? `Terminal ${title}` : "Terminal"} className="min-h-0 flex-1 overflow-hidden py-1.5 pl-3" />
+      {state === "open" && isTouch() && (
+        <Keys held={held} onControl={() => hold(!held)} onKey={(key) => {
+          const term = terminal.current;
+          if (term) term.input(key.length === 1 && "ABCD".includes(key) ? `\x1b${term.modes.applicationCursorKeysMode ? "O" : "["}${key}` : key);
+        }} />
+      )}
       {state !== "open" && (
         <div role="status" className="flex shrink-0 items-center gap-3 border-t border-border bg-card px-3 py-2 text-body text-muted-foreground">
           <span className="flex-1">
@@ -222,6 +236,24 @@ export default function TerminalPane({ id, space, pane, focused }: {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The keys a phone's keyboard does not have. A press keeps that keyboard open. */
+function Keys({ held, onControl, onKey }: { held: boolean; onControl: () => void; onKey: (key: string) => void }) {
+  const keys: [name: string, label: string, sends: string][] = [
+    ["Esc", "Escape", "\x1b"], ["Tab", "Tab", "\t"], ["Ctrl", "Control, with the next letter", ""],
+    ["↑", "Up", "A"], ["↓", "Down", "B"], ["←", "Left", "D"], ["→", "Right", "C"], ["^C", "Stop the program", "\x03"],
+  ];
+  return (
+    <div role="toolbar" aria-label="Keys" className="flex shrink-0 overflow-x-auto border-t border-border bg-card pb-[var(--safe-bottom)] [scrollbar-width:none]">
+      {keys.map(([name, label, sends]) => (
+        <button key={name} type="button" aria-label={label} aria-pressed={sends ? undefined : held}
+          onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}
+          onClick={() => (sends ? onKey(sends) : onControl())}
+          className="h-11 min-w-11 flex-1 px-2 font-mono text-body text-muted-foreground active:bg-muted aria-pressed:bg-muted aria-pressed:text-primary">{name}</button>
+      ))}
     </div>
   );
 }

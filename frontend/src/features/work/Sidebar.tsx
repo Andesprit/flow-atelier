@@ -1,19 +1,21 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import {
-  Archive, ArchiveRestore, ChevronRight, CopyPlus, EllipsisVertical, FolderGit2, FolderMinus, FolderPlus,
-  MessageSquarePlus, PencilLine, Plus, Split, SquareTerminal, Trash2, Workflow,
+  Archive, ChevronRight, EllipsisVertical, FolderGit2, FolderMinus, FolderPlus, MessageSquarePlus, Plus, Smartphone,
+  SquareTerminal, Trash2, Workflow,
 } from "lucide-react";
+import { HERE } from "@/config/env";
+import { PHONE } from "@/hooks/useIsMobile";
 import { cn } from "@/lib/cn";
-import {
-  act, archive, closeSession, copyChat, open, openChat, openTerminal, removeWorktree, rename, showSession, sideFlow, viewOf, workflowOf,
-} from "./actions";
+import { act, open, openChat, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
 import { api } from "./api";
 import { AddFolder, NewWorktree } from "./dialogs";
 import { loadSpaces, useData } from "./data";
 import { panes, sameView, useLayout } from "./layout";
+import { ListHeader, Now } from "./Phone";
+import { useSessionItems } from "./SessionMenu";
 import { useWork } from "./store";
 import type { Session, SessionState, Space } from "./types";
-import { ago, IconButton, Menu, RenameBox, StateIcon, type MenuItem } from "./ui";
+import { ago, IconButton, Menu, StateIcon, type MenuItem } from "./ui";
 
 const URGENT: SessionState[] = ["blocked", "failed", "working", "done"];
 /** The state a folded folder should show: the one that most needs a look. */
@@ -46,7 +48,12 @@ export function family(sessions: Session[]): { tops: Session[]; under: Map<strin
 const statesOf = (session: Session, under: Map<string, Session[]>): SessionState[] =>
   [session.state, ...(under.get(session.id) ?? []).flatMap((child) => statesOf(child, under))];
 
-export function Sidebar({ onPick }: { onPick?: () => void }) {
+export function Sidebar({ phone, onPhone }: {
+  /** It fills the screen of a phone, where it is the way to everything. */
+  phone?: boolean;
+  /** Show how to use the workspace on a phone. */
+  onPhone?: () => void;
+}) {
   const spaces = useData((s) => s.spaces);
   const sessions = useWork((s) => s.sessions);
   const [adding, setAdding] = useState(false);
@@ -66,14 +73,16 @@ export function Sidebar({ onPick }: { onPick?: () => void }) {
   const states = (path: string) => (bySpace.get(path) ?? []).flatMap((session) => statesOf(session, under));
 
   return (
-    <nav aria-label="Folders and flows" className="flex h-full flex-col bg-card/50" onClick={(e) => {
-      if ((e.target as HTMLElement).closest("[data-pick]")) onPick?.();
-    }}>
-      <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border pl-3 pr-1 text-body pointer-coarse:h-12">
-        <span className="flex-1 text-muted-foreground">{archived ? "Archived" : "Folders"}</span>
-        <IconButton label="Add a folder" onClick={() => setAdding(true)}><FolderPlus /></IconButton>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+    <nav aria-label="Folders and flows" className={cn("flex h-full flex-col", !phone && "bg-card/50")}>
+      {phone ? <ListHeader archived={archived} onAdd={() => setAdding(true)} /> : (
+        <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border pl-3 pr-1 text-body pointer-coarse:h-12">
+          <span className="flex-1 text-muted-foreground">{archived ? "Archived" : "Folders"}</span>
+          {HERE && onPhone && <IconButton label="Use on your phone" onClick={onPhone}><Smartphone /></IconButton>}
+          <IconButton label="Add a folder" onClick={() => setAdding(true)}><FolderPlus /></IconButton>
+        </div>
+      )}
+      <div className={cn("min-h-0 flex-1 overflow-y-auto p-1.5", phone && "pb-24")}>
+        {phone && !archived && <Now />}
         {spaces?.map((space) => (
           <div key={space.path} className="mb-1.5">
             <Group path={space.path} space={space} title={space.name} branch={space.branch} group={bySpace.get(space.path)} under={under}
@@ -147,7 +156,9 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
           className={cn("size-6 hover:bg-transparent", !count && !space.worktrees.length && "opacity-40")}>
           <ChevronRight className={cn("size-3! transition-transform", !folded && "rotate-90")} />
         </IconButton>
-        <button type="button" data-pick title={path} onClick={() => setSpace(path)} aria-current={current || undefined}
+        <button type="button" title={path} aria-current={current || undefined}
+          // On a phone the folder itself shows nothing, so its name folds it.
+          onClick={() => (window.matchMedia(PHONE).matches ? toggleFold(path) : setSpace(path))}
           className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left text-body pointer-coarse:min-h-11">
           {worktree && <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />}
           <span className={cn("truncate", !worktree && "font-medium")}>{title}</span>
@@ -155,7 +166,7 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
           {state && <span className="ml-auto pr-1"><StateIcon state={state} /></span>}
         </button>
         <span className="flex opacity-0 focus-within:opacity-100 group-hover/space:opacity-100 has-[[aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100">
-          <IconButton label={`New flow in ${title}`} data-pick className="size-6" onClick={() => void openChat(path)}><Plus /></IconButton>
+          <IconButton label={`New flow in ${title}`} className="size-6" onClick={() => void openChat(path)}><Plus /></IconButton>
           <Menu label={`Actions for ${title}`} align="start" items={actions}>
             <IconButton label={`More for ${title}`} className="size-6"><EllipsisVertical /></IconButton>
           </Menu>
@@ -214,28 +225,22 @@ const SessionRow = memo(function SessionRow({ session, flows = 0, opened, onFold
   /** How many subflows it has, and whether they show. */
   flows?: number; opened?: boolean; onFold?: () => void;
 }) {
-  const [renaming, setRenaming] = useState(false);
+  const { items, rename, box } = useSessionItems(session, flows);
   const shown = useLayout(shows(session));
   const lasts = session.kind !== "terminal";
   const run = session.kind === "run";
   const strong = session.state === "blocked" || session.state === "done" || session.state === "failed";
-  if (renaming) {
-    return (
-      <li className="flex min-h-7 items-center px-1.5">
-        <RenameBox label="New name" value={session.title} onDone={(name) => {
-          setRenaming(false);
-          if (name) void rename(session, name);
-        }} />
-      </li>
-    );
-  }
+  if (box) return <li className="flex min-h-7 items-center px-1.5 pointer-coarse:min-h-11">{box}</li>;
   return (
     <li className={line} aria-current={shown || undefined}>
-      <button type="button" data-pick className={inner} title={session.title} onClick={() => showSession(session)} onDoubleClick={() => setRenaming(true)}>
+      <button type="button" className={inner} title={session.title} onClick={() => showSession(session)} onDoubleClick={rename}>
         <StateIcon state={session.state} terminal={!lasts} />
-        <span className={cn("min-w-0 flex-1 truncate", strong ? "text-foreground" : "text-foreground/85")}>{session.title}</span>
+        <span className={cn("min-w-0 flex-1", strong ? "text-foreground" : "text-foreground/85")}>
+          <span className="block truncate max-lg:text-sm">{session.title}</span>
+          {session.line && <span className="block truncate text-label text-muted-foreground lg:hidden">{session.line}</span>}
+        </span>
         {(run || workflowOf(session.harness)) && <Workflow role="img" aria-label="Workflow" className="size-3 shrink-0 text-muted-foreground" />}
-        <span className="shrink-0 pr-1 text-micro text-muted-foreground group-hover/row:hidden pointer-coarse:hidden">
+        <span className="shrink-0 pr-1 text-micro text-muted-foreground group-hover/row:hidden">
           {lasts ? session.updatedAt && <Ago at={session.updatedAt} /> : session.agent ?? ""}
         </span>
       </button>
@@ -246,30 +251,7 @@ const SessionRow = memo(function SessionRow({ session, flows = 0, opened, onFold
         </button>
       )}
       <span className="hidden group-focus-within/row:flex group-hover/row:flex has-[[aria-expanded=true]]:flex pointer-coarse:flex">
-        <Menu label={`Actions for ${session.title}`} className="w-52" items={[
-          { label: "Rename", icon: <PencilLine />, onSelect: () => setRenaming(true) },
-          ...(session.kind === "agent" && !session.archived && !workflowOf(session.harness) ? [{
-            label: "Ask on the side", hint: "In a subflow that knows this one", icon: <Split />,
-            onSelect: () => void sideFlow(session.space, session.id),
-          }] : []),
-          ...(session.kind === "agent" ? [{
-            label: "Make a copy", icon: <CopyPlus />, onSelect: () => void copyChat(session.space, session.id),
-          }] : []),
-          ...(lasts ? [{
-            label: session.archived ? "Move back" : "Archive",
-            icon: session.archived ? <ArchiveRestore /> : <Archive />,
-            onSelect: () => void archive(session, !session.archived),
-          }] : []),
-          null,
-          {
-            label: lasts ? "Delete" : "Close", icon: <Trash2 />, danger: true,
-            onSelect: () => {
-              const ask = lasts ? `Delete “${session.title}”${flows ? ` and its ${flows === 1 ? "subflow" : `${flows} subflows`}` : ""}? This cannot be undone.` : `Close ${session.title}? The program in it stops.`;
-              const quiet = !lasts && (session.state === "idle" || session.state === "ended");
-              if (quiet || window.confirm(ask)) void closeSession(session);
-            },
-          },
-        ]}>
+        <Menu label={`Actions for ${session.title}`} className="w-52" items={items}>
           <IconButton label={`More for ${session.title}`} className="size-6"><EllipsisVertical /></IconButton>
         </Menu>
       </span>

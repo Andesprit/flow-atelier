@@ -105,6 +105,7 @@ let socket: WebSocket | null = null;
 let pages = 0;
 let retry = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
+let pulse: ReturnType<typeof setTimeout> | undefined;
 const watched = new Map<string, number>();
 
 function open() {
@@ -117,7 +118,9 @@ function open() {
     for (const id of watched.keys()) next.send(JSON.stringify({ type: "watch", session: id }));
   };
   next.onmessage = (event) => {
-    const message = toCamelCase<WorkMessage>(JSON.parse(event.data as string));
+    clearTimeout(pulse);
+    const message = toCamelCase<WorkMessage | { type: "pong" }>(JSON.parse(event.data as string));
+    if (message.type === "pong") return;
     useWork.setState((state) => apply(state, message));
   };
   next.onclose = () => {
@@ -131,6 +134,21 @@ function open() {
   };
 }
 
+/** A phone that slept or changed networks may hold a connection that is dead and still looks open. */
+function wake() {
+  if (document.hidden || !pages || socket?.readyState === WebSocket.CONNECTING) return;
+  const asked = socket;
+  if (asked?.readyState !== WebSocket.OPEN) return open();
+  asked.send(JSON.stringify({ type: "ping" }));
+  clearTimeout(pulse);
+  pulse = setTimeout(() => {
+    if (socket !== asked) return;
+    useWork.setState({ link: "lost" });
+    open();
+    asked.close();
+  }, 3000);
+}
+
 function tell(type: "watch" | "unwatch" | "seen", session: string) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, session }));
 }
@@ -139,9 +157,14 @@ function tell(type: "watch" | "unwatch" | "seen", session: string) {
 export function connect(): () => void {
   pages += 1;
   if (!socket) open();
+  document.addEventListener("visibilitychange", wake);
+  window.addEventListener("online", wake);
   return () => {
     pages -= 1;
     if (pages) return;
+    document.removeEventListener("visibilitychange", wake);
+    window.removeEventListener("online", wake);
+    clearTimeout(pulse);
     clearTimeout(timer);
     const last = socket;
     socket = null;

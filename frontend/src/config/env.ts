@@ -9,6 +9,8 @@ export const USE_MOCK = import.meta.env.VITE_USE_MOCK_API === "true";
 // VITE_BACKEND_URL overrides this (e.g. a dev server on a separate port).
 export const BASE_URL = import.meta.env.VITE_BACKEND_URL ?? window.location.origin;
 // The bundled SPA gets its token through runtime sign-in.
+/** This page is open on the computer Atelier runs on, not on a phone. */
+export const HERE = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
 let bearer = import.meta.env.DEV ? (import.meta.env.VITE_API_TOKEN ?? "") : "";
 
 export function getApiToken(): string {

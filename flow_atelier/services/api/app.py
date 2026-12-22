@@ -7,6 +7,7 @@ facade; routes do at most: validate → call facade → serialize.
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 from collections.abc import Iterable
 from contextlib import asynccontextmanager, nullcontext
@@ -31,6 +32,7 @@ from flow_atelier.services.api.base import (
     origin_permitted,
     require_token,
 )
+from flow_atelier.services.api.phone import DEVICE, Phone
 from flow_atelier.services.api.run_inputs import RunInputs
 from flow_atelier.services.api.server_runs import ServerRuns
 from flow_atelier.services.api.ws_manager import WebSocketBroker
@@ -101,7 +103,8 @@ class HostHeaderMiddleware:
         :param receive: ASGI receive channel.
         :param send: ASGI send channel.
         """
-        if scope["type"] not in ("http", "websocket"):
+        # A paired phone was checked at the door, and uses names this server cannot list.
+        if scope["type"] not in ("http", "websocket") or scope.get(DEVICE):
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
@@ -161,7 +164,7 @@ class OriginGuardMiddleware:
         :param receive: ASGI receive channel.
         :param send: ASGI send channel.
         """
-        if scope["type"] != "http":
+        if scope["type"] != "http" or scope.get(DEVICE):
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
@@ -208,15 +211,16 @@ class FastApiServer(ApiServerBase):
                     app.state.launch_lock = Lock()
                     app.state.launches = {}
                     if find_spec("pywebpush") is not None:
-                        background.start_soon(
-                            WebPush(atelier.settings.global_atelier_dir).watch, atelier
-                        )
+                        push = WebPush(atelier.settings.global_atelier_dir)
+                        push.told_elsewhere = app.state.workspace.runs.claimed
+                        background.start_soon(push.watch, atelier)
                     try:
                         yield
                     finally:
                         await app.state.server_runs.stop()
                         background.cancel_scope.cancel()
             finally:
+                await app.state.phone.stop()
                 await app.state.workspace.stop()
                 for chat in list(app.state.chats.values()):
                     await chat.close()
@@ -245,6 +249,9 @@ class FastApiServer(ApiServerBase):
         app.state.api_token = api_token or ""
         app.state.stopping = lambda: False
         app.state.session_key = secrets.token_hex(32).encode()
+        app.state.phone = phone = Phone(atelier.settings.global_atelier_dir / "phone.json")
+        phone.app = app
+        phone.busy = lambda: app.state.workspace.busy
 
         @app.post("/session", dependencies=[Depends(require_token)])
         def start_session() -> Response:
@@ -309,7 +316,7 @@ class FastApiServer(ApiServerBase):
                 return FileResponse(_STATIC_DIR / "favicon.svg")
 
             @app.get("/{full_path:path}")
-            async def _spa_fallback(full_path: str):
+            async def _spa_fallback(full_path: str, request: Request):
                 if full_path in {"sw.js", "manifest.webmanifest", "pwa/icon-192.png",
                                  "pwa/icon-512.png"}:
                     return FileResponse(_STATIC_DIR / full_path,
@@ -320,6 +327,9 @@ class FastApiServer(ApiServerBase):
                 html = (_STATIC_DIR / "index.html").read_text(encoding="utf-8")
                 meta = f'<meta name="atelier-workspace" content="{workspace}">'
                 html = html.replace("<head>", f"<head>{meta}", 1)
+                # Not every browser counts its own server's sockets as 'self'.
+                host = request.headers.get("host", "")
+                own = f"ws://{host} wss://{host}; " if re.fullmatch(r"[\w.:\[\]-]+", host) else "; "
                 return HTMLResponse(html, headers={
                     "Cache-Control": "no-store",
                     # The only inline script applies the saved theme before first paint.
@@ -327,7 +337,7 @@ class FastApiServer(ApiServerBase):
                         "default-src 'self'; "
                         "script-src 'self' 'sha256-1G9wfX3SAFuNp6c2D3ARazNfC3dmtFF+vHXOqfWilLc='; "
                         "style-src 'self' 'unsafe-inline'; "
-                        "connect-src 'self' ws://127.0.0.1:* ws://localhost:*; "
+                        f"connect-src 'self' ws://127.0.0.1:* ws://localhost:* {own}"
                         # Pictures added to a chat, and the person's own local site in a pane.
                         "img-src 'self' data:; "
                         "frame-src http://localhost:* http://127.0.0.1:*; "

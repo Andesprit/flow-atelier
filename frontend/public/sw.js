@@ -18,13 +18,22 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || request.mode !== "navigate" ||
       url.origin !== self.location.origin || url.search || request.headers.has("Authorization")) return;
-  if (!/^\/(?:dashboard|launch|designer|kanban|runs\/[\w.-]+|notice\/[a-f0-9]{32})?$/.test(url.pathname)) return;
+  if (!/^\/(?:dashboard|work(?:\/open|\/flow\/[\w:.-]+)?|launch|designer|kanban|runs\/[\w.-]+|notice\/[a-f0-9]{32})?$/.test(url.pathname)) return;
   event.respondWith(fetch(request).catch(async () => (await caches.open(cacheName)).match(offlinePage)));
 });
 
+const says = { blocked: "Needs you", done: "Done", failed: "Failed" };
+
 self.addEventListener("push", (event) => {
   if (!event.data) return;
-  const { run_id, status } = event.data.json();
+  const { run_id, status, flow, title, state, line } = event.data.json();
+  if (/^[\w:.-]{1,200}$/.test(flow ?? "") && says[state]) {
+    event.waitUntil(self.registration.showNotification(String(title), {
+      body: [says[state], line].filter(Boolean).join(": "),
+      icon: "/pwa/icon-192.png", tag: flow, renotify: true, data: { flow },
+    }));
+    return;
+  }
   if (!/^[a-f0-9]{32}$/.test(run_id) || !["completed", "failed", "stopped"].includes(status)) return;
   event.waitUntil(self.registration.showNotification("Run " + status, {
     icon: "/pwa/icon-192.png", tag: run_id, data: { run_id },
@@ -33,14 +42,19 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const token = event.notification.data?.run_id;
-  if (!/^[a-f0-9]{32}$/.test(token)) return;
-  const path = "/notice/" + token;
+  const { run_id: token, flow } = event.notification.data ?? {};
+  if (!flow && !/^[a-f0-9]{32}$/.test(token)) return;
+  const path = flow ? "/work/flow/" + encodeURIComponent(flow) : "/notice/" + token;
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const client of windows) {
       const url = new URL(client.url);
       if (url.origin !== self.location.origin) continue;
+      if (flow && url.pathname.startsWith("/work")) {
+        // The page is there already, so it only has to change what it shows.
+        client.postMessage({ open: path });
+        return client.focus();
+      }
       try {
         const target = url.pathname === path ? client : await client.navigate(path);
         if (target) return await target.focus();

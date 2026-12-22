@@ -155,9 +155,23 @@ export const api = {
   stopRun: (flow: string) => send<void>("POST", `/mobile/runs/${encodeURIComponent(flow)}/stop`),
   resumeRun: (flow: string) =>
     send<{ flowId: string }>("POST", `/mobile/runs/${encodeURIComponent(flow)}/resume`),
+  phone: () => get<PhoneAccess>("/phone"),
+  setPhone: (on: boolean) => send<PhoneAccess>("PUT", "/phone", { on }),
+  phoneCode: () => send<{ code: string; until: number }>("POST", "/phone/code"),
+  forgetDevice: (id: string) => send<void>("DELETE", `/phone/devices/${id}`),
+
   answerRun: (flowId: string, request: string, body: { answers?: Record<string, string>; answer?: string }) =>
     send<void>("POST", `/mobile/runs/${encodeURIComponent(flowId)}/inputs/${request}`, body),
 };
+
+export interface PhoneAccess {
+  on: boolean;
+  port: number | null;
+  /** Tailscale is installed on the computer. */
+  tailscale: boolean;
+  addresses: { url: string; where: "tailscale" | "name" | "network"; secure: boolean }[];
+  devices: { id: string; name: string; created: number; seen: number; connected: boolean }[];
+}
 
 /** A program on the computer that can open a folder. */
 export interface Editor {

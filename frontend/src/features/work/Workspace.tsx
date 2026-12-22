@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AppWindow, BellRing, Columns2, Files, GitCompare, MessageSquarePlus, PanelLeft, Play, Plus, Rows2, Search,
-  SquareArrowOutUpRight, SquareTerminal, Workflow, X,
+  Smartphone, SquareArrowOutUpRight, SquareTerminal, Workflow, X,
 } from "lucide-react";
+import { HERE } from "@/config/env";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { cn } from "@/lib/cn";
@@ -20,9 +21,12 @@ import {
 } from "./layout";
 import { Palette, type Command } from "./Palette";
 import { focusedPane, shut, splitHere, Start, TabPanes, useViewName } from "./Panes";
+import { OpenHeader, useFlowLink, usePhoneRoute, useVisibleHeight } from "./Phone";
 import { Sidebar } from "./Sidebar";
 import { connect, useWork } from "./store";
-import { IconButton, isMac, Menu } from "./ui";
+import { IconButton, isMac, Menu, type MenuItem } from "./ui";
+
+const PhoneDialog = lazy(() => import("./PhoneDialog"));
 
 // Tabs already looked at stay alive behind the current one, so going back is instant.
 const KEPT_TABS = 12;
@@ -70,10 +74,15 @@ export default function Workspace() {
 function Shell({ space, phone, lost, refused }: { space: string | null; phone: boolean; lost: boolean; refused: string }) {
   const { sidebar, panel, sideWidth, panelWidth, setPanel, toggleSidebar, edit } = useLayout();
   const desk = useLayout((s) => (space ? s.desks[space] : undefined)) ?? EMPTY;
-  const [drawer, setDrawer] = useState<"sidebar" | SidePanel | null>(null);
+  const [drawer, setDrawer] = useState<SidePanel | null>(null);
   const [palette, setPalette] = useState<"all" | "files" | null>(null);
   const [adding, setAdding] = useState(false);
+  const [pairing, setPairing] = useState(false);
   const navigate = useNavigate();
+  // On a phone the list of flows and what is open are two screens.
+  const listed = usePhoneRoute(phone);
+  useFlowLink();
+  useVisibleHeight(phone);
   const tab = desk.tabs.find((t) => t.id === desk.active);
   const view = tab && panes(tab.root).find((p) => p.id === tab.focus)?.view;
 
@@ -81,8 +90,6 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
     if (phone) setDrawer(name);
     else setPanel(useLayout.getState().panel === name ? null : name);
   }, [phone, setPanel]);
-  const showSidebar = useCallback(() => (phone ? setDrawer("sidebar") : toggleSidebar()), [phone, toggleSidebar]);
-
   const editors = useEditors();
   const actions = useFolder(space)?.actions;
   const commands = useMemo((): Command[] => {
@@ -91,28 +98,28 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       { id: "chat", name: "New flow", shortcut: "Alt+N", icon: <MessageSquarePlus />, run: here((s) => void openChat(s)) },
       { id: "terminal", name: "New terminal", shortcut: "Mod+J", icon: <SquareTerminal />, run: here((s) => void openTerminal(s)) },
       { id: "workflow", name: "Run a workflow", icon: <Workflow />, run: here((s) => open(s, { kind: "workflow", ref: "" })) },
-      { id: "browser", name: "View a local site", icon: <AppWindow />, run: here((s) => open(s, { kind: "browser", ref: "" }, "row")) },
+      ...(HERE ? [{ id: "browser", name: "View a local site", icon: <AppWindow />, run: here((s) => open(s, { kind: "browser", ref: "" }, "row")) }] : []),
       { id: "next", name: "Go to the next that needs you", shortcut: "Alt+U", icon: <BellRing />, run: nextWaiting },
       { id: "right", name: "Split to the right", shortcut: "Mod+\\", icon: <Columns2 />, run: here((s) => splitHere(s, "row")) },
       { id: "down", name: "Split down", shortcut: "Mod+Shift+\\", icon: <Rows2 />, run: here((s) => splitHere(s, "column")) },
       { id: "zoom", name: "Fill the tab with this pane", shortcut: "Alt+Z", run: here((s) => edit(s, toggleZoom)) },
       { id: "close", name: "Close this pane", shortcut: "Alt+W", run: here((s) => { const pane = focusedPane(s); if (pane) void shut(s, pane); }) },
-      { id: "sidebar", name: "Show or hide the sidebar", shortcut: "Mod+B", icon: <PanelLeft />, run: showSidebar },
+      { id: "sidebar", name: "Show or hide the sidebar", shortcut: "Mod+B", icon: <PanelLeft />, run: toggleSidebar },
       ...PANELS.map((p): Command => ({ id: p.id, name: p.name, shortcut: p.shortcut, icon: <p.icon />, run: () => showPanel(p.id) })),
       ...(actions ?? []).map((action): Command => ({
         id: `action ${action.name}`, name: action.name, hint: action.command, icon: <Play />, run: here((s) => void runAction(s, action)),
       })),
-      ...editors.map((editor): Command => ({
+      ...(HERE ? editors : []).map((editor): Command => ({
         id: `editor ${editor.id}`, name: `Open in ${editor.name}`, icon: <SquareArrowOutUpRight />, run: here((s) => void act(api.openIn(editor.id, s))),
       })),
       { id: "folder", name: "Add a folder", run: () => setAdding(true) },
+      ...(HERE ? [{ id: "phone", name: "Use on your phone", icon: <Smartphone />, run: () => setPairing(true) }] : []),
       { id: "designer", name: "Open the workflow designer", run: () => navigate("/designer") },
       { id: "dashboard", name: "Open the run history", run: () => navigate("/dashboard") },
     ];
-  }, [space, edit, showPanel, showSidebar, navigate, editors, actions]);
+  }, [space, edit, showPanel, toggleSidebar, navigate, editors, actions]);
   useShortcuts(space, commands, setPalette);
 
-  const side = <Sidebar onPick={() => setDrawer(null)} />;
   const panelBody = (name: SidePanel | null) =>
     !space || !name ? null
       : name === "files" ? <FilesPanel space={space} active={view?.kind === "file" ? view.ref : undefined} />
@@ -123,61 +130,97 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
   const stamp = view && "stamp" in view ? view.stamp : undefined;
   useEffect(() => setDrawer(null), [focus, stamp]);
 
+  const trouble = (lost || refused) && (
+    <p role="status" className="shrink-0 border-b border-warning bg-card px-3 py-1.5 text-body">
+      {refused || "The connection to Atelier was lost. Trying again…"}
+    </p>
+  );
+
+  if (phone) {
+    const saved = (actions ?? []).map((action): MenuItem => ({
+      label: action.name, hint: action.command, icon: <Play />, onSelect: () => { if (space) void runAction(space, action); },
+    }));
+    return (
+      <div className="flex h-full flex-col overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]" data-testid="workspace">
+        {!listed && space && <OpenHeader space={space} desk={desk} onPanel={showPanel} commands={saved} />}
+        {trouble}
+        <div hidden={!listed} className="relative min-h-0 flex-1">
+          <Sidebar phone />
+          {space && <NewFlow space={space} />}
+        </div>
+        <div hidden={listed} className="flex min-h-0 flex-1 flex-col">
+          <Stage space={space} active={desk.active} phone shown={!listed} />
+        </div>
+        <Sheet open={drawer !== null} onOpenChange={(next) => !next && setDrawer(null)}>
+          <SheetContent side="right" aria-describedby={undefined} className="w-[92%] pt-11 sm:max-w-sm">
+            <SheetTitle className="sr-only">{PANELS.find((p) => p.id === drawer)?.name ?? ""}</SheetTitle>
+            {panelBody(drawer)}
+          </SheetContent>
+        </Sheet>
+        <AddFolder opened={adding} onClose={() => setAdding(false)} />
+      </div>
+    );
+  }
   return (
     <div className="flex h-full overflow-hidden" data-testid="workspace">
-      {sidebar && !phone && (
+      {sidebar && (
         <aside className="relative shrink-0 border-r border-border" style={{ width: sideWidth }}>
-          {side}
+          <Sidebar onPhone={() => setPairing(true)} />
           <Edge at="right" label="Resize the sidebar" width={sideWidth} onResize={(width) => useLayout.setState({ sideWidth: width })} />
         </aside>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-9 shrink-0 items-stretch border-b border-border bg-card/50 pointer-coarse:h-12">
           <span className="flex items-center px-1">
-            <IconButton label="Sidebar" shortcut="Mod+B" aria-pressed={!phone && sidebar} onClick={showSidebar}><PanelLeft /></IconButton>
+            <IconButton label="Sidebar" shortcut="Mod+B" aria-pressed={sidebar} onClick={toggleSidebar}><PanelLeft /></IconButton>
           </span>
           {space && <Tabs space={space} tabs={desk.tabs} active={desk.active} />}
           <span className="flex-1" />
           {space && (
             <span className="flex items-center gap-0.5 px-1">
               <CommandMenu space={space} />
-              {!phone && <OpenIn space={space} file={view?.kind === "file" ? view.ref : undefined} line={view?.kind === "file" ? view.line : undefined} />}
-              {!phone && tab && (
+              {HERE && <OpenIn space={space} file={view?.kind === "file" ? view.ref : undefined} line={view?.kind === "file" ? view.line : undefined} />}
+              {tab && (
                 <IconButton label="Split to the right" shortcut="Mod+\" onClick={() => splitHere(space, "row")}><Columns2 /></IconButton>
               )}
               {PANELS.map(({ id, name, icon: Icon, shortcut }) => (
-                <IconButton key={id} label={name} shortcut={shortcut} aria-pressed={!phone && panel === id} onClick={() => showPanel(id)}><Icon /></IconButton>
+                <IconButton key={id} label={name} shortcut={shortcut} aria-pressed={panel === id} onClick={() => showPanel(id)}><Icon /></IconButton>
               ))}
             </span>
           )}
         </div>
-        {(lost || refused) && (
-          <p role="status" className="shrink-0 border-b border-warning bg-card px-3 py-1.5 text-body">
-            {refused || "The connection to Atelier was lost. Trying again…"}
-          </p>
-        )}
-        <Stage space={space} active={desk.active} phone={phone} />
+        {trouble}
+        <Stage space={space} active={desk.active} phone={false} shown />
       </div>
-      {panel && !phone && space && (
+      {panel && space && (
         <aside className="relative shrink-0 border-l border-border bg-card/50" style={{ width: panelWidth }} aria-label={PANELS.find((p) => p.id === panel)?.name}>
           <Edge at="left" label="Resize the panel" width={panelWidth} onResize={(width) => useLayout.setState({ panelWidth: width })} />
           {panelBody(panel)}
         </aside>
       )}
-      <Sheet open={phone && drawer !== null} onOpenChange={(next) => !next && setDrawer(null)}>
-        <SheetContent side={drawer === "sidebar" ? "left" : "right"} aria-describedby={undefined} className="w-[88%] pt-11 sm:max-w-sm">
-          <SheetTitle className="sr-only">{drawer === "sidebar" ? "Folders" : PANELS.find((p) => p.id === drawer)?.name ?? ""}</SheetTitle>
-          {drawer === "sidebar" ? side : panelBody(drawer)}
-        </SheetContent>
-      </Sheet>
       <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} />
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
+      {pairing && <Suspense fallback={null}><PhoneDialog onClose={() => setPairing(false)} /></Suspense>}
     </div>
   );
 }
 
+/** The button a thumb reaches: a new flow, in the folder used last. */
+function NewFlow({ space }: { space: string }) {
+  return (
+    <button type="button" onClick={() => void openChat(space)}
+      className="absolute bottom-[calc(1rem+var(--safe-bottom))] right-4 inline-flex h-13 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground shadow-xl active:brightness-90">
+      <MessageSquarePlus className="size-4.5" /> New flow
+    </button>
+  );
+}
+
 /** Every tab looked at lately, with only the current one on show. */
-function Stage({ space, active, phone }: { space: string | null; active: string | null; phone: boolean }) {
+function Stage({ space, active, phone, shown: onShow }: {
+  space: string | null; active: string | null; phone: boolean;
+  /** False while a phone shows the list instead. */
+  shown: boolean;
+}) {
   const desks = useLayout((s) => s.desks);
   const [kept, setKept] = useState<{ space: string; tab: string }[]>([]);
   const now = space && active ? { space, tab: active } : null;
@@ -197,7 +240,7 @@ function Stage({ space, active, phone }: { space: string | null; active: string 
       {!space && <p className="p-8 text-body text-muted-foreground">Add a folder to start.</p>}
       {live.map((item) => (
         <TabPanes key={item.tab.id} tab={item.tab} space={item.space} single={phone}
-          visible={item.space === space && item.tab.id === active} />
+          visible={onShow && item.space === space && item.tab.id === active} />
       ))}
     </div>
   );
@@ -213,7 +256,7 @@ function Tabs({ space, tabs, active }: { space: string; tabs: Tab[]; active: str
           { label: "Flow", icon: <MessageSquarePlus />, shortcut: "Alt+N", onSelect: () => void openChat(space) },
           { label: "Terminal", icon: <SquareTerminal />, shortcut: "Mod+J", onSelect: () => void openTerminal(space) },
           { label: "Workflow", icon: <Workflow />, onSelect: () => edit(space, (desk) => openTab(desk, { kind: "workflow", ref: "" })) },
-          { label: "Local site", icon: <AppWindow />, onSelect: () => edit(space, (desk) => openTab(desk, { kind: "browser", ref: "" })) },
+          ...(HERE ? [{ label: "Local site", icon: <AppWindow />, onSelect: () => edit(space, (desk) => openTab(desk, { kind: "browser", ref: "" })) }] : []),
         ]}>
           <IconButton label="Open in a new tab"><Plus /></IconButton>
         </Menu>

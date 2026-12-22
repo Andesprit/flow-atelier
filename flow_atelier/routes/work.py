@@ -761,7 +761,8 @@ async def _both(websocket: WebSocket, send: Any, receive: Any) -> None:
 async def work_socket(websocket: WebSocket) -> None:
     """Push the sidebar's entries, and the transcripts the page watches.
 
-    The page sends ``{"type": "watch" | "unwatch" | "seen", "session": <id>}``.
+    The page sends ``{"type": "watch" | "unwatch" | "seen", "session": <id>}``, or a
+    ``ping`` to learn whether the connection still works.
     """
     work = await _accept(websocket)
     if work is None:
@@ -780,7 +781,9 @@ async def work_socket(websocket: WebSocket) -> None:
         while True:
             message = await websocket.receive_json()
             kind, session = message.get("type"), str(message.get("session"))
-            if kind == "watch":
+            if kind == "ping":
+                page.push({"type": "pong"})
+            elif kind == "watch":
                 work.watch(page, session)
             elif kind == "unwatch":
                 page.watching.discard(session)

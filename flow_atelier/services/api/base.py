@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket
 from starlette.requests import HTTPConnection
 
 from flow_atelier.core.atelier import Atelier
+from flow_atelier.services.api.phone import DEVICE
 
 SESSION_COOKIE = "__Host-atelier-session"
 
@@ -53,7 +54,7 @@ def require_token(request: Request) -> None:
     :raises HTTPException: 401 when a token is set and the header is wrong
     """
     token = getattr(request.app.state, "api_token", None)
-    if not token:
+    if not token or request.scope.get(DEVICE):
         return
     auth = request.headers.get("authorization", "")
     if auth:
@@ -75,7 +76,7 @@ def valid_session(connection: HTTPConnection) -> bool:
 def websocket_authenticated(websocket: WebSocket) -> bool:
     expected = websocket.app.state.api_token
     supplied = websocket.query_params.get("token")
-    if not expected:
+    if not expected or websocket.scope.get(DEVICE):
         return True
     if supplied is not None:
         return secrets.compare_digest(supplied.encode(), expected.encode())

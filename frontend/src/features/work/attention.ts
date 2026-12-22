@@ -4,6 +4,7 @@ import { showSession } from "./actions";
 import { useLayout } from "./layout";
 import { useWork } from "./store";
 import type { SessionState } from "./types";
+import { isTouch } from "./ui";
 
 const SAY: Partial<Record<SessionState, string>> = {
   blocked: "needs you", done: "is done", failed: "failed",
@@ -36,7 +37,8 @@ export function useAttention() {
   useEffect(() => {
     const known = before.current;
     before.current = new Map(sessions.map((s) => [s.id, s.state]));
-    if (!known || !document.hidden || !notificationsOn()) return;
+    // On a phone the page is not alive in the background: the server sends the notice instead.
+    if (!known || !document.hidden || !notificationsOn() || isTouch()) return;
     for (const session of sessions) {
       const said = SAY[session.state];
       const old = known.get(session.id);

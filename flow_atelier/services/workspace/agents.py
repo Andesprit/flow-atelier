@@ -239,12 +239,15 @@ class AgentSession(_ProbeClient):
     def line(self) -> str:
         """What a list says about this flow: what it does now, or what it said last."""
         for item in reversed(self.items):
+            if item["kind"] == "form" and item["answer"] is None:
+                asked = [item["text"], *(field["text"] for field in item["fields"])]
+                return next((text[:LINE_TEXT] for text in asked if text), "")
             if item["kind"] == "tool" and self.turn is not None:
                 return str(item["title"])[:LINE_TEXT]
             if item["kind"] in ("assistant", "notice", "run") and not item.get("within"):
-                text = item["text"] or item.get("name", "")
-                return next((line.strip("#*`> ")[:LINE_TEXT] for line in text.splitlines()
-                             if line.strip("#*`> ")), "")
+                text = re.sub(r"\*\*|`", "", item["text"] or item.get("name", ""))
+                return next((line.strip("#*> ")[:LINE_TEXT] for line in text.splitlines()
+                             if line.strip("#*> ")), "")
             if item["kind"] == "user":
                 break
         return ""

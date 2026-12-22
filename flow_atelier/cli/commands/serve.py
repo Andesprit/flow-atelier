@@ -291,7 +291,7 @@ def serve_cmd(
 
         api_app.router.lifespan_context = _lifespan
 
-    clock = _IdleClock(api_app)
+    clock = api_app.state.phone.app = _IdleClock(api_app)
     config = uvicorn.Config(
         clock,
         host=host,
@@ -364,6 +364,7 @@ def serve_cmd(
         page_host = "127.0.0.1" if wildcard_bind else f"[{host}]" if ":" in host else host
         if server.started:
             api_app.state.workspace.address = f"http://{page_host}:{actual}"
+            await api_app.state.phone.resume()
         stops = f", stops after {idle_exit:g} idle minutes" if idle_exit else ""
         console.print(
             f"[green]atelier serve[/green] running at "

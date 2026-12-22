@@ -11,9 +11,14 @@ import time
 from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from flow_atelier.core.atelier import Atelier
+
+if TYPE_CHECKING:
+    import requests
+    from py_vapid import Vapid
 
 logger = logging.getLogger(__name__)
 TTL = 86400
@@ -23,6 +28,8 @@ class WebPush:
     def __init__(self, global_dir: Path) -> None:
         self.finished_watermark = 0.0
         self.path = global_dir / "web-push" / "devices.sqlite3"
+        # Runs that a flow of the workspace answers with. The flow gives its own notice.
+        self.told_elsewhere: set[str] = set()
 
     @contextmanager
     def connect(self):
@@ -95,6 +102,33 @@ class WebPush:
             row = db.execute("SELECT flow FROM notices WHERE token=?", (token,)).fetchone()
         return row[0] if row else None
 
+    def send(self, notice: dict[str, Any], subject: str | None) -> None:
+        """Send a notice about a flow to every device, once.
+
+        :param subject: who to name to the push provider; the page's own address by default.
+        """
+        with self.connect() as db:
+            devices = db.execute(
+                "SELECT endpoint, keys, origin FROM devices LEFT JOIN device_status "
+                "USING(endpoint)"
+            ).fetchall()
+            row = db.execute("SELECT pem FROM vapid WHERE id=1").fetchone()
+        if not devices or not row:
+            return
+        import requests
+        from py_vapid import Vapid
+
+        key = Vapid.from_pem(row[0])
+        with requests.Session() as session:
+            session.max_redirects = 0
+            for endpoint, keys, origin in devices:
+                error, status = _post(session, key, subject or origin,
+                                      endpoint, keys, notice, urgent=True)
+                if status in {404, 410}:
+                    self.unsubscribe(endpoint)
+                elif error:
+                    logger.warning("%s", error)
+
     def deliver(self, atelier: Atelier) -> None:
         if not self.path.exists():
             return
@@ -119,7 +153,6 @@ class WebPush:
             return
         import requests
         from py_vapid import Vapid
-        from pywebpush import WebPushException, webpush
 
         # A run can start before the watermark and finish while we scan.
         scan_started = time.time()
@@ -136,7 +169,7 @@ class WebPush:
                     finished = datetime.fromisoformat(run.finished_at).timestamp()
                 except ValueError:
                     continue
-                if finished < cutoff:
+                if finished < cutoff or run.flow_id in self.told_elsewhere:
                     continue
                 for endpoint, keys, since, origin in devices:
                     if finished < since:
@@ -157,39 +190,20 @@ class WebPush:
                     (token,) = db.execute(
                         "SELECT token FROM notices WHERE flow=?", (run.flow_id,)
                     ).fetchone()
-                    error = None
-                    subject = atelier.settings.vapid_subject or origin
-                    try:
-                        if not subject:
-                            raise ValueError("Missing VAPID subject")
-                        webpush(
-                            subscription_info={"endpoint": endpoint, "keys": json.loads(keys)},
-                            data=json.dumps({"run_id": token, "status": run.status}),
-                            vapid_private_key=key,
-                            vapid_claims={"sub": subject},
-                            requests_session=session,
-                            ttl=TTL,
-                            timeout=5,
+                    error, status = _post(
+                        session, key, atelier.settings.vapid_subject or origin, endpoint, keys,
+                        {"run_id": token, "status": run.status},
+                    )
+                    if status in {404, 410}:
+                        db.execute("DELETE FROM devices WHERE endpoint=? AND since=?",
+                                   (endpoint, since))
+                        db.commit()
+                        continue
+                    if status == 429 or (status and status >= 500):
+                        db.execute(
+                            "DELETE FROM deliveries WHERE endpoint=? AND flow=?",
+                            (endpoint, run.flow_id),
                         )
-                    except WebPushException as exc:
-                        status = exc.response.status_code if exc.response is not None else None
-                        if status in {404, 410}:
-                            db.execute("DELETE FROM devices WHERE endpoint=? AND since=?",
-                                       (endpoint, since))
-                            db.commit()
-                            continue
-                        error = f"Completion push rejected (HTTP {status})."
-                        if status == 429 or (status and status >= 500):
-                            db.execute(
-                                "DELETE FROM deliveries WHERE endpoint=? AND flow=?",
-                                (endpoint, run.flow_id),
-                            )
-                    except requests.RequestException:
-                        # Delivery is uncertain. Keep the claim to avoid duplicate notices.
-                        error = "Completion push transport failed."
-                    except ValueError:
-                        error = ("Re-enable notifications over HTTPS or set vapidSubject."
-                                 if not subject else "Invalid Web Push configuration.")
                     if error:
                         logger.warning("%s", error)
                     db.execute(
@@ -210,3 +224,37 @@ class WebPush:
                 # Provider exceptions can contain device URLs and keys.
                 logger.warning("Completion push unavailable (%s)", type(exc).__name__)
             await asyncio.sleep(15)
+
+
+def _post(http: requests.Session, key: Vapid, subject: str | None, endpoint: str, keys: str,
+          payload: dict[str, Any], urgent: bool = False) -> tuple[str | None, int | None]:
+    """Send one notice to one device.
+
+    :param urgent: a sleeping phone shows it at once.
+    :returns: what went wrong, and the status a provider refused it with.
+    """
+    import requests
+    from pywebpush import WebPushException, webpush
+
+    if not subject:
+        return "Re-enable notifications over HTTPS or set vapidSubject.", None
+    try:
+        webpush(
+            subscription_info={"endpoint": endpoint, "keys": json.loads(keys)},
+            data=json.dumps(payload),
+            headers={"Urgency": "high"} if urgent else None,
+            vapid_private_key=key,
+            vapid_claims={"sub": subject},
+            requests_session=http,
+            ttl=TTL,
+            timeout=5,
+        )
+    except WebPushException as exc:
+        status = exc.response.status_code if exc.response is not None else None
+        return f"Completion push rejected (HTTP {status}).", status
+    except requests.RequestException:
+        # Delivery is uncertain, so it is not tried again: two notices are worse.
+        return "Completion push transport failed.", None
+    except ValueError:
+        return "Invalid Web Push configuration.", None
+    return None, None

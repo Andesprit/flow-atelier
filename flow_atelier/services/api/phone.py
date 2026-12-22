@@ -1,0 +1,404 @@
+"""Use this server from a phone, or from any other device the person pairs.
+
+The normal address answers only on this computer and trusts whoever asks. Phones
+come in through a second door: another port, open to the network, that lets
+nobody past without the cookie a device gets when it is paired. A one-time code,
+shown on this computer, pairs a device once.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import json
+import logging
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import uvicorn
+from starlette.datastructures import Headers
+from starlette.requests import HTTPConnection, Request
+from starlette.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from flow_atelier.services.executor.login_files import replace_private
+
+logger = logging.getLogger(__name__)
+
+COOKIE = "atelier-phone"
+# Set by the door on every request it lets through: the id of the paired device.
+DEVICE = "atelier.device"
+FIRST_PORT = 8470
+PORTS = 20
+UNUSED_SECONDS = 30 * 86_400
+COOKIE_SECONDS = 400 * 86_400
+CODE_SECONDS = 10 * 60
+CODE_TRIES = 5
+# Without letters and digits that look alike.
+CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+SEEN_SECONDS = 60
+AWAKE_SECONDS = 15
+BODY_BYTES = 4096
+_STATIC = Path(__file__).resolve().parents[2] / "dist"
+# What a browser fetches for the icon and the installed app, often without cookies.
+_PUBLIC = {"/favicon.svg", "/manifest.webmanifest", "/pwa/icon-192.png", "/pwa/icon-512.png"}
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class _Server(uvicorn.Server):
+    """A server beside the main one, which alone answers Ctrl+C."""
+
+    @contextlib.contextmanager
+    def capture_signals(self) -> Iterator[None]:
+        yield
+
+
+class Phone:
+    """The paired devices, and the door they come in through.
+
+    :param path: where the devices are saved. Only hashes of their keys are.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.app: ASGIApp | None = None
+        # Whether something works now, so the computer must not fall asleep.
+        self.busy: Callable[[], bool] = lambda: False
+        self.on = False
+        self.port: int | None = None
+        self.devices: dict[str, dict[str, Any]] = {}
+        self._code: dict[str, Any] | None = None
+        self._live: dict[str, set[asyncio.Task[Any]]] = {}
+        self._server: uvicorn.Server | None = None
+        self._serving: asyncio.Task[Any] | None = None
+        self._waking: asyncio.Task[Any] | None = None
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.on, self.port = bool(saved["on"]), saved["port"]
+            self.devices = {d["id"]: d for d in saved["devices"]}
+        except FileNotFoundError:
+            pass  # No phone was ever paired.
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            logger.warning("could not read the paired devices in %s: %s", path, exc)
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        replace_private(self.path, json.dumps(
+            {"on": self.on, "port": self.port, "devices": [*self.devices.values()]}).encode())
+
+    # --- The door -----------------------------------------------------------------
+
+    @property
+    def listening(self) -> bool:
+        """Whether devices can reach this server now."""
+        return self._serving is not None and not self._serving.done()
+
+    async def resume(self) -> None:
+        """Open the door again when it was open the last time."""
+        if self.on and not self.listening:
+            with contextlib.suppress(OSError):  # Another Atelier server has the port.
+                await self._listen()
+
+    async def open(self) -> None:
+        """Let paired devices in, now and after each restart."""
+        if not self.listening:
+            await self._listen()
+        self.on = True
+        self._save()
+
+    async def shut(self) -> None:
+        """Let nobody in. The devices stay paired for the next time."""
+        self.on, self._code = False, None
+        self._save()
+        await self.stop()
+
+    async def _listen(self) -> None:
+        door = self._bind()
+        self.port = door.getsockname()[1]
+        config = uvicorn.Config(self._door, interface="asgi3", lifespan="off",
+                                log_level="warning", access_log=False,
+                                proxy_headers=False, server_header=False,
+                                timeout_graceful_shutdown=1)
+        self._server = _Server(config)
+        self._serving = asyncio.create_task(self._server.serve(sockets=[door]))
+        if sys.platform == "darwin" and shutil.which("caffeinate"):
+            self._waking = asyncio.create_task(self._stay_awake())
+
+    def _bind(self) -> socket.socket:
+        # A device remembers the address it was paired at, so the port stays the same.
+        ports = ([self.port] if self.port and self.devices
+                 else range(FIRST_PORT, FIRST_PORT + PORTS))
+        for port in ports:
+            try:
+                return socket.create_server(("", port))
+            except OSError as exc:
+                last = exc
+        raise last
+
+    async def stop(self) -> None:
+        """Close the door for as long as this server runs."""
+        if self._waking:
+            self._waking.cancel()
+            self._waking = None
+        for id in list(self._live):
+            self._drop(id)
+        if self._server and self._serving:
+            self._server.should_exit = True
+            await asyncio.wait([self._serving], timeout=5)
+            self._serving.cancel()
+        self._server = self._serving = None
+
+    async def _stay_awake(self) -> None:
+        """Keep a Mac awake while phones may come in: on mains power always, on battery only
+        while something works."""
+        have, holder = "", None
+        try:
+            while True:
+                if have != (want := "-i" if self.busy() else "-s"):
+                    now = await asyncio.create_subprocess_exec(
+                        "caffeinate", want, "-w", str(os.getpid()))
+                    if holder:
+                        holder.terminate()
+                    have, holder = want, now
+                await asyncio.sleep(AWAKE_SECONDS)
+        finally:
+            if holder:
+                holder.terminate()
+
+    # --- Pairing ---------------------------------------------------------------------
+
+    def new_code(self) -> dict[str, Any]:
+        """Return a code that pairs one device in the next minutes."""
+        self._code = {
+            "code": "".join(secrets.choice(CODE_LETTERS) for _ in range(8)),
+            "until": time.time() + CODE_SECONDS, "tries": CODE_TRIES,
+        }
+        return {"code": self._code["code"], "until": self._code["until"]}
+
+    @property
+    def code(self) -> dict[str, Any] | None:
+        """The code that still pairs a device, if any."""
+        if self._code and (self._code["until"] < time.time() or self._code["tries"] <= 0):
+            self._code = None
+        return self._code
+
+    def _pair(self, given: str, name: str) -> str | None:
+        """Return a new device's key when the code is right. A code works once."""
+        code = self.code
+        if code is None:
+            return None
+        plain = re.sub(r"[^A-Z0-9]", "", given.upper())
+        if not secrets.compare_digest(plain.encode(), code["code"].encode()):
+            code["tries"] -= 1
+            return None
+        self._code = None
+        key, now = secrets.token_urlsafe(32), time.time()
+        id = secrets.token_hex(8)
+        self.devices[id] = {"id": id, "name": name.strip()[:80] or "Phone", "key": _hash(key),
+                            "created": now, "seen": now}
+        self._save()
+        return key
+
+    def forget(self, id: str) -> None:
+        """Unpair a device and end what it has open."""
+        if self.devices.pop(id, None):
+            self._save()
+        self._drop(id)
+
+    def _drop(self, id: str) -> None:
+        for task in self._live.pop(id, set()):
+            task.cancel()
+
+    def _device(self, scope: Scope) -> dict[str, Any] | None:
+        """Return the paired device a request comes from."""
+        if not (given := HTTPConnection(scope).cookies.get(COOKIE)):
+            return None
+        key, now = _hash(given), time.time()
+        device = next((d for d in self.devices.values()
+                       if secrets.compare_digest(d["key"], key)), None)
+        if device is None:
+            return None
+        if now - device["seen"] > UNUSED_SECONDS:
+            self.forget(device["id"])
+            return None
+        if now - device["seen"] > SEEN_SECONDS:
+            device["seen"] = now
+            self._save()
+        return device
+
+    def view(self) -> dict[str, Any]:
+        """Describe the devices for the page on this computer."""
+        return {
+            "on": self.listening, "port": self.port,
+            "devices": [{**{n: d[n] for n in ("id", "name", "created", "seen")},
+                         "connected": bool(self._live.get(d["id"]))}
+                        for d in sorted(self.devices.values(), key=lambda d: -d["seen"])],
+        }
+
+    # --- Requests ----------------------------------------------------------------------
+
+    async def _door(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Let a paired device through to the server, and show anyone else the pairing page."""
+        assert self.app is not None
+        headers = Headers(scope=scope)
+        if not self._own_page(headers):
+            return await self._refuse(scope, receive, send, 403, "Origin not allowed")
+        device = self._device(scope)
+        if device is None:
+            return await self._stranger(scope, receive, send, headers)
+        if scope["path"] == "/pair":  # Paired before.
+            return await RedirectResponse("/")(scope, receive, send)
+        scope[DEVICE] = device["id"]
+        if scope["type"] == "http":
+            return await self.app(scope, receive, send)
+        # An open connection ends when its device is unpaired.
+        task = asyncio.ensure_future(self.app(scope, receive, send))
+        live = self._live.setdefault(device["id"], set())
+        live.add(task)
+        try:
+            await task
+        except asyncio.CancelledError:
+            with contextlib.suppress(Exception):
+                await send({"type": "websocket.close", "code": 4401})
+        finally:
+            live.discard(task)
+
+    @staticmethod
+    def _own_page(headers: Headers) -> bool:
+        """Whether the request comes from a page of this server, or from no page."""
+        origin = headers.get("origin")
+        return not origin or urlsplit(origin).netloc in (
+            headers.get("host"), headers.get("x-forwarded-host"))
+
+    async def _refuse(self, scope: Scope, receive: Receive, send: Send, status: int,
+                      why: str) -> None:
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        await JSONResponse({"detail": why}, status, headers={"X-Atelier-Pair": "1"})(
+            scope, receive, send)
+
+    async def _stranger(self, scope: Scope, receive: Receive, send: Send,
+                        headers: Headers) -> None:
+        path, method = scope["path"], scope.get("method")
+        if scope["type"] == "http" and method == "GET" and path in _PUBLIC:
+            return await FileResponse(_STATIC / path.lstrip("/"))(scope, receive, send)
+        if scope["type"] == "http" and method == "GET" and "text/html" in headers.get("accept", ""):
+            return await _page()(scope, receive, send)
+        if (method, path) == ("POST", "/phone/pair"):
+            return await (await self._answer(scope, receive, headers))(scope, receive, send)
+        await self._refuse(scope, receive, send, 401, "This device is not paired")
+
+    async def _answer(self, scope: Scope, receive: Receive, headers: Headers) -> Response:
+        """Pair the device that sends the right code."""
+        body = b""
+        async for part in Request(scope, receive).stream():
+            body += part
+            if len(body) > BODY_BYTES:
+                return JSONResponse({"detail": "This is no code"}, 413)
+        try:
+            given = json.loads(body)
+            code, name = str(given["code"])[:40], str(given.get("name") or "")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return JSONResponse({"detail": "Send the code"}, 422)
+        if self.code is None:
+            return JSONResponse(
+                {"detail": "This code is over. Make a new one on your computer."}, 403)
+        key = self._pair(code, name)
+        if key is None:
+            return JSONResponse({"detail": "This code is not right." if self.code else
+                                 "Too many wrong tries. Make a new code on your computer."}, 403)
+        answer = JSONResponse({"paired": True})
+        answer.set_cookie(
+            COOKIE, key, max_age=COOKIE_SECONDS, httponly=True, samesite="lax",
+            secure=headers.get("x-forwarded-proto") == "https" or scope["scheme"] == "https")
+        return answer
+
+
+# --- Where a phone finds this computer ------------------------------------------------------
+
+
+def _run(*command: str) -> str:
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _numbers() -> list[str]:
+    """Return this computer's IPv4 addresses on networks, the main one first."""
+    listed = _run("ip", "-4", "addr") if shutil.which("ip") else _run("ifconfig")
+    found = re.findall(r"inet (\d+\.\d+\.\d+\.\d+)", listed)
+    with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.connect(("10.255.255.255", 1))  # Sends nothing: it only picks the network.
+        found.insert(0, probe.getsockname()[0])
+    return [n for n in dict.fromkeys(found) if not n.startswith(("127.", "169.254.", "0."))]
+
+
+def _in_tailnet(number: str) -> bool:
+    first, second = map(int, number.split(".")[:2])
+    return first == 100 and 64 <= second < 128
+
+
+def _tailscale() -> str | None:
+    places = ("/Applications/Tailscale.app/Contents/MacOS/Tailscale",)
+    return shutil.which("tailscale") or next((p for p in places if Path(p).exists()), None)
+
+
+def addresses(port: int) -> dict[str, Any]:
+    """Return the addresses a phone can use, the best one for most people first.
+
+    ``secure`` marks those where a browser allows notifications.
+    """
+    found: list[dict[str, Any]] = []
+    command = _tailscale()
+    if command:
+        name = ""
+        with contextlib.suppress(ValueError, KeyError, AttributeError):
+            name = json.loads(_run(command, "status", "--json"))["Self"]["DNSName"].rstrip(".")
+        served = _run(command, "serve", "status", "--json")
+        if name and re.search(rf"(?:127\.0\.0\.1|localhost):{port}\b", served):
+            found.append({"url": f"https://{name}", "where": "tailscale", "secure": True})
+        elif name:
+            found.append({"url": f"http://{name}:{port}", "where": "tailscale", "secure": False})
+    numbers = _numbers()
+    if sys.platform == "darwin" and (host := _run("scutil", "--get", "LocalHostName").strip()):
+        # Stays the same when the router gives this computer another number.
+        found.append({"url": f"http://{host}.local:{port}", "where": "name", "secure": False})
+    found += [{"url": f"http://{n}:{port}", "secure": False,
+               "where": "tailscale" if _in_tailnet(n) else "network"} for n in numbers]
+    return {"addresses": found, "tailscale": bool(command)}
+
+
+# --- The page a device sees before it is paired ------------------------------------------------
+
+
+def _page() -> HTMLResponse:
+    nonce = secrets.token_urlsafe(16)
+    html = (_STATIC / "pair.html").read_text(encoding="utf-8")
+    return HTMLResponse(html.replace("NONCE", nonce), headers={
+        "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": (
+            f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
+            "connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; "
+            "form-action 'none'; frame-ancestors 'none'"),
+    })

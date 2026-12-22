@@ -13,7 +13,7 @@ import type { InputRequest } from "./runs";
 import { blocks, Fold, Output, plural, StepBody, Steps } from "./Steps";
 import { RUN, useWork, watch, type Transcript } from "./store";
 import type { Item, RequestItem, RunDetail, RunEndItem, RunItem, RunStatus, StepItem } from "./types";
-import { Clock, IconButton, took } from "./ui";
+import { Clock, IconButton, isTouch, took } from "./ui";
 
 type OnFile = (path: string, line?: number) => void;
 
@@ -240,7 +240,7 @@ function Request({ request, focused }: { request: InputRequest; focused: boolean
   const yesNo = approval && fields.length > 0;
   useEffect(() => {
     if (!focused) return;
-    (card.current?.querySelector<HTMLElement>("textarea, input") ?? card.current)?.focus({ preventScroll: true });
+    ((isTouch() ? null : card.current?.querySelector<HTMLElement>("textarea, input")) ?? card.current)?.focus({ preventScroll: true });
   }, [focused]);
   const send = async (body: Parameters<typeof api.answerRun>[2]) => {
     setBusy(true);

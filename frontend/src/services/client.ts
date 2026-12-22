@@ -130,9 +130,12 @@ export async function fetchJson<TResponse>(
     // "Failed to fetch", which tells the user nothing actionable.
     throw new Error(`Can't reach the flow-atelier API at ${BASE_URL}`);
   }
+  // This phone is no longer paired. The server shows how to pair it again.
+  const unpaired = res.status === 401 && res.headers.has("x-atelier-pair");
+  if (unpaired) window.location.assign("/");
   // Retried once, never in a loop: a second 401 means the entered token is
   // wrong, and re-prompting on every rejection traps the user in a dialog.
-  if (res.status === 401) {
+  if (res.status === 401 && !unpaired) {
     // A sibling request may have prompted while this one was in flight — the
     // dashboard fires several fetches on mount and they all 401 together. Reuse
     // whatever it stored instead of asking the same question once per request.

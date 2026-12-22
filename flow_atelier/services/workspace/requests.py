@@ -134,6 +134,18 @@ class Requests:
             raise both[1]
         return sorted(found, key=lambda one: one["at"], reverse=True)
 
+    async def branch(self, root: Path, number: int) -> str:
+        """Return the name of the branch a pull request comes from.
+
+        One in somebody else's copy gets their name before it, as it may be called like one here.
+        """
+        text = await git.run(root, "pr", "view", str(number), "--json",
+                             "headRefName,isCrossRepository,headRepositoryOwner", program="gh")
+        found = json.loads(text)
+        owner = (found.get("headRepositoryOwner") or {}).get("login")
+        name = str(found["headRefName"])
+        return f"{owner}/{name}" if found["isCrossRepository"] and owner else name
+
     async def view(self, root: Path) -> dict[str, Any] | None:
         """Describe the pull request of a folder's branch, or return ``None``."""
         found = await self._found(root)

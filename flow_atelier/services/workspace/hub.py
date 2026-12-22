@@ -648,6 +648,35 @@ class Workspace:
                 branch, number = f"{wanted}-{number}", number + 1
         path = await git.add_worktree(main, self.spaces.worktree_dir / main.name, branch,
                                       await head(root) if here else base)
+        await self._ready(main, path)
+        return {"path": str(path), "branch": branch}
+
+    async def open_request(self, space: str, number: int) -> dict[str, str]:
+        """Check out the branch of a pull request in its own folder, or find where it is."""
+        root = await self.spaces.repo(space)
+        trees = await git.worktrees(root)
+        main = Path(trees[0]["path"])
+        path = self.spaces.worktree_dir / main.name / f"pr-{number}"
+        name = await self.requests.branch(root, number)
+        for tree in trees:
+            if tree["branch"] == name or Path(tree["path"]) == path.resolve():
+                await self.spaces.view()
+                return {"path": str(Path(tree["path"]).resolve()), "branch": tree["branch"] or name}
+        if path.exists():
+            raise WorkspaceError(f"{path} already exists")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        await git.run(root, "worktree", "add", "--detach", str(path), timeout=300)
+        try:
+            # This also works for a branch in somebody else's copy, and knows where to push.
+            await git.run(path, "pr", "checkout", str(number), program="gh", timeout=300)
+        except BaseException:
+            await git.run(root, "worktree", "remove", "--force", str(path))
+            raise
+        await self._ready(main, path.resolve())
+        return {"path": str(path.resolve()), "branch": name}
+
+    async def _ready(self, main: Path, path: Path) -> None:
+        """Run the commands that get a new worktree ready."""
         folders = await self.spaces.view()
         actions = next((f["actions"] for f in folders if f["path"] == str(main.resolve())), [])
         for action in actions:
@@ -655,7 +684,6 @@ class Workspace:
                 terminal = await self.new_terminal(str(path), action["command"])
                 terminal.name = action["name"]
                 self._changed(terminal)
-        return {"path": str(path), "branch": branch}
 
     async def remove_worktree(self, project: str, path: str, force: bool) -> None:
         """Close what runs in a worktree and delete its folder."""

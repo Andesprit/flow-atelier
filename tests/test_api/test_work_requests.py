@@ -70,6 +70,38 @@ def watched(client, project, github, **change):
     return chat
 
 
+def test_a_pull_request_opens_in_its_own_worktree(serve, project, github, monkeypatch):
+    client = serve()
+    github.say(headRefName="feature", isCrossRepository=False, headRepositoryOwner={"login": "o"})
+    ask, real = {"space": str(project), "number": 12}, git_service.run
+
+    async def run(cwd, *args, program="git", **options):
+        if args[:2] == ("pr", "checkout"):
+            github.asked.append(args)
+            return await real(cwd, "checkout", "-b", github.found["headRefName"])
+        return await real(cwd, *args, program=program, **options)
+
+    monkeypatch.setattr(git_service, "run", run)
+    first = client.post("/work/pull-request/open", json=ask)
+    assert first.status_code == 200, first.text
+    assert first.json()["path"].endswith("pr-12") and first.json()["branch"] == "feature"
+    [tree] = client.get("/work/spaces").json()["spaces"][0]["worktrees"]
+    assert (tree["branch"], tree["managed"]) == ("feature", True)
+    # The second time it is there already.
+    assert client.post("/work/pull-request/open", json=ask).json() == first.json()
+    assert len([a for a in github.asked if a[:2] == ("pr", "checkout")]) == 1
+
+    async def fails(cwd, *args, program="git", **options):
+        if args[:2] == ("pr", "checkout"):
+            raise git_service.WorkspaceError("no network")
+        return await real(cwd, *args, program=program, **options)
+
+    monkeypatch.setattr(git_service, "run", fails)
+    github.say(headRefName="feature", isCrossRepository=True, headRepositoryOwner={"login": "ann"})
+    assert client.post("/work/pull-request/open", json={**ask, "number": 13}).json()["detail"] == "no network"
+    assert len(client.get("/work/spaces").json()["spaces"][0]["worktrees"]) == 1
+
+
 def test_a_pull_request_is_described_with_its_checks(serve, project, github):
     client = serve()
     space = {"space": str(project)}

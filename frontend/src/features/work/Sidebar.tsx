@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import {
-  AlarmClock, Archive, ArrowLeft, CalendarClock, ChevronDown, ChevronRight, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, History, MessageSquarePlus, Pin, Plus, Settings, Smartphone,
+  AlarmClock, Archive, ArrowLeft, CalendarClock, ChevronDown, ChevronRight, EllipsisVertical, FolderDown, FolderGit2, FolderMinus, FolderPlus, GitPullRequest, History, MessageSquarePlus, Pin, Plus, Settings, Smartphone,
   SquareTerminal, Trash2, Workflow,
 } from "lucide-react";
 import { HERE } from "@/config/env";
@@ -10,6 +10,7 @@ import { act, bring, open, openChat, openTerminal, removeWorktree, showSession, 
 import { api } from "./api";
 import { snoozedOnes } from "./attention";
 import { AddFolder, NewWorktree, showSettings } from "./dialogs";
+import { showIssues } from "./Issues";
 import { showPlans } from "./Later";
 import { loadSpaces, placeOf, useData } from "./data";
 import { panes, sameView, useLayout } from "./layout";
@@ -194,6 +195,7 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
     { label: "New flow", icon: <MessageSquarePlus />, shortcut: "Alt+N", onSelect: () => void openChat(path) },
     { label: "New terminal", icon: <SquareTerminal />, onSelect: () => void openTerminal(path) },
     { label: "Earlier conversations", hint: "From Claude Code, Codex and others", icon: <History />, onSelect: () => showPast(path) },
+    ...(space.git ? [{ label: "Issues and pull requests", icon: <GitPullRequest />, onSelect: () => showIssues(path) }] : []),
     { label: "Run a workflow", icon: <Workflow />, onSelect: () => open(path, { kind: "workflow", ref: "" }) },
   ];
   if (space.git && onWorktree) actions.push({ label: "New worktree", icon: <FolderGit2 />, onSelect: onWorktree });

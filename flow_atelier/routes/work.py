@@ -521,6 +521,17 @@ async def list_issues(space: str, work: Work) -> list[dict[str, Any]]:
     return await work.requests.listed(await work.spaces.resolve(space))
 
 
+class RequestNumber(Body):
+    space: str
+    number: int = Field(ge=1)
+
+
+@router.post("/pull-request/open")
+async def open_pull_request(body: RequestNumber, work: Work) -> dict[str, str]:
+    """Check out the branch of a pull request in a worktree of its own."""
+    return await work.open_request(body.space, body.number)
+
+
 @router.post("/pull-request")
 async def create_pull_request(body: PullRequest, work: Work) -> dict[str, str]:
     root = await work.spaces.repo(body.space, body.repo)

@@ -95,10 +95,10 @@ describe("a chat", () => {
     open(Array.from({ length: 80 }, (_, n): Item => ({ id: `u${n}`, at: n, kind: "user", text: `message ${n}`, files: [], images: [] })));
     const said = () => screen.getAllByText(/^message \d+$/).map((p) => p.textContent);
     expect([said().length, said()[0]]).toEqual([30, "message 50"]);
-    fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
-    fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+    fireEvent.click(screen.getByText("Show earlier messages"));
+    fireEvent.click(screen.getByText("Show earlier messages"));
     expect(said()[0]).toBe("message 0");
-    expect(screen.queryByRole("button", { name: "Show earlier messages" })).toBeNull();
+    expect(screen.queryByText("Show earlier messages")).toBeNull();
     // What is drawn stays drawn when more is said.
     act(() => useWork.setState((s) => ({ chats: { c: { ...s.chats.c, items: [...s.chats.c.items, { id: "a", at: 99, kind: "assistant", text: "Done" }] } } })));
     expect(said()).toHaveLength(80);

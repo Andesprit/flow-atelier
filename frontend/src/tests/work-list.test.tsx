@@ -9,6 +9,7 @@ import { useData } from "@/features/work/data";
 import { useLayout } from "@/features/work/layout";
 import { Sidebar } from "@/features/work/Sidebar";
 import { SettingsDialog } from "@/features/work/dialogs";
+import { IssuesDialog } from "@/features/work/Issues";
 import { SnoozeDialog } from "@/features/work/Snooze";
 import { nextWaiting } from "@/features/work/attention";
 import { useWork } from "@/features/work/store";
@@ -27,6 +28,11 @@ vi.mock("@/features/work/api", () => ({
       : name === "tryTools" ? { tools: ["greet", "wave"] }
       : name === "settings" ? { archiveAfter: 14, keepAwake: true, canStayAwake: true }
       : name === "changeSettings" ? { archiveAfter: null, keepAwake: true, canStayAwake: true, ...args[0] as object }
+      : name === "issues" ? [{ number: 7, title: "It rounds up", kind: "issue" }, { number: 9, title: "Round half up", kind: "pr" }]
+      : name === "checkOut" ? { path: "/trees/pr-9", branch: "round" }
+      : name === "newChat" ? { id: "new", kind: "agent", state: "idle", title: "New flow", ...args[0] as object }
+      : name === "spaces" ? { spaces: [{ path: "/demo", name: "demo", branch: "main", git: true, home: false, worktrees: [] }], suggested: [] }
+      : name === "agents" ? [{ id: "codex", available: true, favourite: true }]
       : name === "files" ? { files: [] } : name === "agents" || name === "workflows" ? [] : {});
   } }),
 }));
@@ -36,7 +42,7 @@ const flow = (id: string, over: Partial<Session> = {}): Session =>
   ({ id, kind: "agent", space: "/demo", state: "idle", title: `Flow ${id}`, harness: "codex", createdAt: 1, updatedAt: 1, ...over });
 const show = (sessions: Session[]) => {
   useWork.setState({ link: "open", listed: true, sessions, chats: {}, gone: [] });
-  render(<ThemeProvider><MemoryRouter><Sidebar /><SnoozeDialog /><SettingsDialog /><Toaster /></MemoryRouter></ThemeProvider>);
+  render(<ThemeProvider><MemoryRouter><Sidebar /><SnoozeDialog /><SettingsDialog /><IssuesDialog /><Toaster /></MemoryRouter></ThemeProvider>);
 };
 const choose = (title: string, item: string | RegExp) => {
   fireEvent.click(screen.getByRole("button", { name: `More for ${title}` }));
@@ -98,6 +104,24 @@ describe("the list of flows", () => {
     // The last one is back, so the list is too.
     act(() => useWork.setState({ sessions: [flow("a"), flow("b")] }));
     screen.getByText("Flow a");
+  });
+
+  it("starts a flow about an issue, and opens a pull request in its worktree", async () => {
+    show([]);
+    const pick = async (title: string | RegExp) => {
+      choose("demo", "Issues and pull requests");
+      fireEvent.click(await screen.findByRole("button", { name: title }));
+    };
+    await pick(/It rounds up/);
+    await waitFor(() => expect(useDrafts.getState().drafts.new?.text).toBe("Work on issue #7: It rounds up"));
+    expect(useLayout.getState().desks["/demo"].tabs).toHaveLength(1);
+    act(() => useWork.setState({ sessions: [] }));
+    await pick(/Round half up/);
+    await waitFor(() => expect(useLayout.getState().desks["/trees/pr-9"]?.tabs).toHaveLength(1));
+    expect(called("checkOut")).toEqual([["checkOut", "/demo", 9]]);
+    await pick("Review");
+    await waitFor(() => expect(useDrafts.getState().drafts.new?.text).toMatch(/^Review pull request #9/));
+    expect(called("checkOut")).toHaveLength(1);
   });
 
   it("changes the settings of the workspace", async () => {

@@ -83,7 +83,9 @@ export function Composer({ chat, fresh, focused }: {
   const [used, setUsed] = useState(() => fresh || !isTouch());
   const place = placeOf(useData((s) => s.spaces), chat.space);
   const files = useFiles(chat.space)?.files;
-  const apart = isolated && !!place?.space.git;
+  // One that starts in a worktree was put there on purpose.
+  const canMove = !!place?.space.git && !place.worktree;
+  const apart = isolated && canMove;
   const working = chat.state === "working" || chat.state === "blocked";
   // Agents that write need a copy of the files each.
   const canAskMore = fresh && !workflowOf(chat.harness) && !chat.parent && (!!place?.space.git || chat.level === "plan");
@@ -395,7 +397,7 @@ export function Composer({ chat, fresh, focused }: {
             const chose = (e.target as HTMLElement).closest("[role=dialog] button:not([data-stay])");
             if (chose && !isTouch()) box.current?.focus();
           }}>
-          {fresh && !workflow && !several && place?.space.git && (
+          {fresh && !workflow && !several && place && canMove && (
             <Menu label="Where to work" heading="Where should the agent work?" items={[
               { label: `This folder${place.branch ? ` (${place.branch})` : ""}`, hint: "Next to your own changes", icon: <Folder />, checked: !apart, onSelect: () => usePrefs.setState({ apart: false }) },
               { label: "A new worktree", hint: "Its own branch and copy of the files", icon: <FolderGit2 />, checked: apart, onSelect: () => usePrefs.setState({ apart: true }) },

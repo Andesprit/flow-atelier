@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AppWindow, BellRing, CalendarClock, Columns2, Files, GitCompare, History, MessageSquarePlus, PanelLeft, Play, Plus, Power, Rows2, Search,
+  AppWindow, BellRing, CalendarClock, Columns2, Files, GitCompare, GitPullRequest, History, MessageSquarePlus, PanelLeft, Play, Plus, Power, Rows2, Search,
   Settings, Smartphone, SquareArrowOutUpRight, SquareTerminal, Workflow, X,
 } from "lucide-react";
 import { HERE } from "@/config/env";
@@ -16,6 +16,7 @@ import { CommandMenu, OpenIn, useEditors, useFolder } from "./Commands";
 import { filesChanged, loadSpaces, placeOf, useData, usePoll } from "./data";
 import { AddFolder, SettingsDialog, showSettings } from "./dialogs";
 import { FilesPanel, SearchPanel } from "./FilesPanel";
+import { IssuesDialog, showIssues } from "./Issues";
 import {
   EMPTY, focusedPane, focusPane, moveTab, openTab, panes, stepPane, toggleZoom, useLayout, type SidePanel, type Tab,
 } from "./layout";
@@ -126,6 +127,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       ...(HERE ? editors : []).map((editor): Command => ({
         id: `editor ${editor.id}`, name: `Open in ${editor.name}`, icon: <SquareArrowOutUpRight />, run: here((s) => void act(api.openIn(editor.id, s))),
       })),
+      { id: "issues", name: "Issues and pull requests", icon: <GitPullRequest />, run: here(showIssues) },
       { id: "past", name: "Earlier conversations with agents", icon: <History />, run: here(showPast) },
       { id: "plans", name: "Planned messages", icon: <CalendarClock />, run: showPlans },
       { id: "folder", name: "Add a folder", run: () => setAdding(true) },
@@ -158,7 +160,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
     <>
       <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} />
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
-      <LaterDialogs /><DeleteDialog /><PastDialog /><SnoozeDialog /><SettingsDialog />
+      <LaterDialogs /><DeleteDialog /><PastDialog /><IssuesDialog /><SnoozeDialog /><SettingsDialog />
     </>
   );
 

@@ -80,7 +80,7 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
   const waits = asks.length > 0 || detail.state === "blocked";
   const talk = useRef<HTMLDivElement>(null);
   // The branch that others go into has no pull request of its own.
-  const { request, read } = useRequest(space, "", visible && !fresh && !workflow && !!place?.space.git && !["main", "master"].includes(place.branch ?? "main"));
+  const { request, read } = useRequest(space, "", visible && !workflow && !!place?.space.git && !["main", "master"].includes(place.branch ?? "main"));
 
   const composer = (
     <>

@@ -10,7 +10,8 @@ export function AppFrame({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-[var(--visible-height,100dvh)] flex-col overflow-hidden bg-frame text-foreground">
       <TopBar />
-      <main className={cn("min-h-0 flex-1 overflow-y-auto", !own && "bg-background lg:mx-2.5 lg:mb-2.5 lg:rounded-lg lg:shadow-md")}>{children}</main>
+      {/* What scrolls is inside of what has the round corners: a browser draws them square on a page that scrolls and moves. */}
+      <main className={cn("min-h-0 flex-1", !own && "overflow-hidden bg-background lg:mx-2.5 lg:mb-2.5 lg:rounded-lg lg:shadow-md")}><div className="h-full overflow-y-auto">{children}</div></main>
       <Themes />
     </div>
   );

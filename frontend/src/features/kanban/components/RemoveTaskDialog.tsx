@@ -24,7 +24,7 @@ export function RemoveTaskDialog({ open, onOpenChange, taskName, onConfirm }: Pr
             Remove {taskName}?
           </DialogTitle>
           <DialogDescription>
-            Are you sure you want to remove this task? This cannot be undone.
+            It goes off the board. This cannot be undone.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

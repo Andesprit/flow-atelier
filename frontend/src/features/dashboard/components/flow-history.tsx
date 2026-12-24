@@ -1,12 +1,11 @@
 import { useLaunchPreview } from "./launch-preview";
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
 import { useConduits, getConduitSync } from "@/services/ConduitProvider";
 import { fetchFlows, fetchFlowLogs } from "@/services/conduits";
 import { openPath } from "@/services/api/conduits";
-import { HIST_COLS, HistRow, type Row } from "./hist-row";
+import { HistRow, type Row } from "./hist-row";
 import { ScheduledJobs } from "./scheduled-jobs";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { FlowDrawer, type FlowDrawerTask, computeTaskDurations, buildChildRunsFromLogs, statusFromMarkers } from "@/components/FlowDrawer";
 import {
   Dialog,
@@ -18,14 +17,18 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { FLOW_HISTORY_SCROLL_THRESHOLD } from "@/constants/dashboard";
-import { cn } from "@/lib/cn";
 import type { ScheduledJob } from "@/types/schedule";
 import type { LogEntry } from "@/types/task";
 import type { PriorFlow } from "@/types/flow";
 import { waitingFlowIds, type LiveRun } from "@/hooks/useConduit";
 
-type SortCol = "flow" | "duration" | "started" | "state";
+const SORTS = {
+  new: { label: "Newest first", by: (a: Row, b: Row) => b.startedAt - a.startedAt },
+  old: { label: "Oldest first", by: (a: Row, b: Row) => a.startedAt - b.startedAt },
+  long: { label: "Longest first", by: (a: Row, b: Row) => (b.duration ?? 0) - (a.duration ?? 0) },
+  name: { label: "By name", by: (a: Row, b: Row) => a.conduit.localeCompare(b.conduit) },
+  state: { label: "By state", by: (a: Row, b: Row) => a.state.localeCompare(b.state) },
+};
 
 type Tab = "flows" | "scheduled";
 
@@ -68,12 +71,8 @@ export function FlowHistory({
   const [pendingCancelFlowId, setPendingCancelFlowId] = useState<string | undefined>();
   const [project, setProject] = useState("all");
   const [priorFlows, setPriorFlows] = useState<PriorFlow[]>([]);
-  const [sort, setSort] = useState<{ col: SortCol; asc: boolean }>({ col: "started", asc: false });
+  const [sort, setSort] = useState<keyof typeof SORTS>("new");
   const { conduits } = useConduits();
-  const rowRef = useCallback((node: HTMLLIElement | null) => {
-    if (node) setRowHeight(node.offsetHeight);
-  }, []);
-  const [rowHeight, setRowHeight] = useState(0);
 
   // Reveal a freshly started run without stealing focus from a drawer the user
   // already opened. Keyed on the id and request key, so re-renders never
@@ -115,12 +114,7 @@ export function FlowHistory({
             r.status === "running"
               ? Date.now() - r.startedAt
               : (r.logLines[r.logLines.length - 1]?.t ?? Date.now()) - r.startedAt,
-          state: r.status,
-          tag:
-            r.status === "running"
-              ? waiting.has(r.flowId) ? "waiting" : "live"
-              : r.status === "cancelled" ? "cancelled" : r.status,
-          isConduit: true,
+          state: r.status === "running" && waiting.has(r.flowId) ? "waiting" : r.status,
         })),
     [liveRuns, waiting],
   );
@@ -142,9 +136,7 @@ export function FlowHistory({
             conduit: isTask ? p.conduitName.slice(6) : p.conduitName,
             startedAt: p.startedAt,
             duration: p.duration ?? 0,
-            state: p.status === "cancelled" ? "cancelled" : p.status,
-            tag: p.status,
-            isConduit: !isTask,
+            state: p.status,
           };
         }),
     [priorFlows, liveFlowIds],
@@ -159,32 +151,12 @@ export function FlowHistory({
   }, [liveRuns, priorFlows]);
   const projects = [...new Set(projectByFlow.values())].filter(Boolean).sort();
 
-  const rows = useMemo(() => {
-    const sorted = [...liveRows, ...priorRows]
+  const rows = useMemo(
+    () => [...liveRows, ...priorRows]
       .filter(row => project === "all" || projectByFlow.get(row.flowId) === project)
-      .sort((a, b) => {
-        const dir = sort.asc ? 1 : -1;
-        switch (sort.col) {
-          case "flow":
-            return dir * a.conduit.localeCompare(b.conduit);
-          case "duration":
-            return dir * ((a.duration ?? 0) - (b.duration ?? 0));
-          case "started":
-            return dir * (a.startedAt - b.startedAt);
-          case "state":
-            return dir * a.tag.localeCompare(b.tag);
-        }
-      });
-    return sorted;
-  }, [liveRows, priorRows, sort, project, projectByFlow]);
-
-  const toggleSort = (col: SortCol) =>
-    setSort((s) => (s.col === col ? { col, asc: !s.asc } : { col, asc: true }));
-
-  const constrainedHeight =
-    rows.length > FLOW_HISTORY_SCROLL_THRESHOLD && rowHeight > 0
-      ? rowHeight * FLOW_HISTORY_SCROLL_THRESHOLD
-      : undefined;
+      .sort(SORTS[sort].by),
+    [liveRows, priorRows, sort, project, projectByFlow],
+  );
 
   const selectedRow = rows.find((r) => r.flowId === selectedFlowId);
 
@@ -275,7 +247,8 @@ export function FlowHistory({
         }
         return conduit.tasks.map((st) => ({
           name: st.name,
-          status: statusFromMarkers(flowLogs, st.name, true),
+          // Only a run that is over has steps it never came to.
+          status: statusFromMarkers(flowLogs, st.name, priorFlow.status !== "waiting" && priorFlow.status !== "running"),
           tool: st.tool,
           childFlowId: childByParentTask.get(st.name),
           durationMs: durations.get(st.name),
@@ -316,115 +289,56 @@ export function FlowHistory({
     [selectedLiveRun, childRuns],
   );
 
-  // ── Handlers ──────────────────────────────────────────────────────────────
-
-  const handleRowClick = (row: Row) => {
-    setSelectedFlowId(row.flowId);
-  };
-
   const handleDrawerClose = () => {
     setSelectedFlowId(undefined);
   };
 
   return (
-    <aside data-testid="flow-history">
-      <div className="mb-5 flex items-baseline gap-0 border-b border-border">
-        {(
-          [
-            { id: "flows" as Tab, label: `recent runs · ${rows.length}` },
-            { id: "scheduled" as Tab, label: `scheduled · ${scheduledJobs.length}` },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={cn(
-              "mr-6 pb-2 text-label font-medium first-letter:uppercase transition-colors border-b-2 -mb-px",
-              activeTab === tab.id
-                ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {tab.label}
+    <aside data-testid="flow-history" aria-label="Runs">
+      <div role="tablist" aria-label="Runs and schedules" className="mb-3 flex gap-5 border-b border-border">
+        {([["flows", "Runs", rows.length], ["scheduled", "Scheduled", scheduledJobs.length]] as const).map(([id, label, count]) => (
+          <button key={id} type="button" role="tab" aria-selected={activeTab === id} onClick={() => setActiveTab(id)}
+            className="-mb-px flex min-h-9 items-baseline gap-1.5 border-b-2 border-transparent pb-2 text-item font-semibold text-muted-foreground transition-colors hover:text-foreground aria-selected:border-flow aria-selected:text-foreground pointer-coarse:min-h-11">
+            {label}<span className="text-label font-normal tabular-nums text-muted-foreground">{count}</span>
           </button>
         ))}
       </div>
 
-      {activeTab === "flows" && projects.length > 0 && (
-        <Select value={project} onValueChange={setProject}>
-          <SelectTrigger aria-label="Filter by project" className="mb-3 max-w-full sm:w-auto [&>span]:truncate">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All projects</SelectItem>
-            {projects.map(path => <SelectItem key={path} value={path}>{path}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      )}
-
-      {activeTab === "flows" ? (
-        rows.length === 0 ? (
-          <div className="py-12 text-center">
-            <div className="text-label font-medium text-muted-foreground">
-              No runs yet
-            </div>
-            <div className="mt-2 font-mono text-label text-muted-foreground">
-              Run a conduit to see it here
-            </div>
-          </div>
-        ) : (
+      {activeTab === "scheduled" ? <ScheduledJobs jobs={scheduledJobs} onDelete={onDeleteJob} onAdd={onAddSchedule} /> : (
         <>
-          <div className={cn(HIST_COLS, "items-center border-b border-border text-mini font-medium text-muted-foreground")}>
-            <span />
-            {([
-              { col: "flow" as SortCol, label: "Run", align: "" },
-              { col: "duration" as SortCol, label: "Duration", align: "hidden sm:flex" },
-              { col: "started" as SortCol, label: "Started", align: "" },
-              { col: "state" as SortCol, label: "State", align: "flex-row-reverse" },
-            ]).map(({ col, label, align }) => (
-              <button
-                key={col}
-                type="button"
-                onClick={() => toggleSort(col)}
-                aria-label={`Sort by ${label.toLowerCase()}`}
-                // h-9: the sort targets were 15px tall, under the 24px floor.
-                className={cn(
-                  "flex h-9 items-center gap-1 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary",
-                  sort.col === col && "text-foreground",
-                  align,
-                )}
-              >
-                {label}
-                <span className="inline-block w-2 text-micro">
-                  {sort.col === col ? (sort.asc ? "▲" : "▼") : ""}
-                </span>
-              </button>
-            ))}
-          </div>
-          <ScrollArea style={constrainedHeight ? { height: constrainedHeight } : undefined}>
-            <ul className="divide-y divide-border/60">
-              {rows.map((row, i) => (
-                <HistRow
-                  key={row.flowId}
-                  row={project === "all" ? { ...row, project: projectByFlow.get(row.flowId) } : row}
-                  ref={i === 0 ? rowRef : undefined}
-                  onClick={() => handleRowClick(row)}
-                />
-              ))}
+          {projects.length > 0 && (
+            <div className="mb-2 flex gap-2">
+              <Select value={project} onValueChange={setProject}>
+                <SelectTrigger aria-label="Filter by project" className="h-8 min-w-0 flex-1 pointer-coarse:h-10 [&>span]:truncate">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All projects</SelectItem>
+                  {projects.map(path => <SelectItem key={path} value={path}>{path}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select value={sort} onValueChange={(by) => setSort(by as keyof typeof SORTS)}>
+                <SelectTrigger aria-label="Order" className="h-8 w-auto shrink-0 pointer-coarse:h-10"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {Object.entries(SORTS).map(([id, { label }]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {rows.length === 0 ? <p className="py-6 text-body text-muted-foreground">Nothing has run yet. A run comes here when you start it, and stays.</p> : (
+            <ul className="-mx-2">
+              {rows.map((row) => <HistRow key={row.flowId} row={{ ...row, project: projectByFlow.get(row.flowId) }} onClick={() => setSelectedFlowId(row.flowId)} />)}
             </ul>
-          </ScrollArea>
+          )}
         </>
-      )) : (
-        <ScheduledJobs jobs={scheduledJobs} onDelete={onDeleteJob} onAdd={onAddSchedule} />
       )}
 
       {reviewRun && (
         <Dialog open onOpenChange={open => { if (!open) setReviewRun(undefined); }}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Review before running again</DialogTitle>
-              <DialogDescription>This starts a new run with the previous inputs.</DialogDescription>
+              <DialogTitle>Run it again?</DialogTitle>
+              <DialogDescription>A new run starts with the same inputs.</DialogDescription>
             </DialogHeader>
             {rerun.panel}
             <DialogFooter>
@@ -433,7 +347,7 @@ export function FlowHistory({
                 if (!rerun.data) return;
                 onRunAgain?.(reviewRun.conduitName, reviewRun.inputs, rerun.data.runPath, rerun.data.launchDigest);
                 setReviewRun(undefined);
-              }}>Start another run</Button>
+              }}>Run again</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -443,27 +357,8 @@ export function FlowHistory({
         onClose={handleDrawerClose}
         flowId={selectedFlowId}
         title={selectedRow?.conduit ?? priorFlow?.conduitName ?? ""}
-        subtitle={
-          selectedLiveRun
-            ? (() => {
-                const c = getConduitSync(selectedLiveRun.conduitName, conduits);
-                return c
-                  ? `${selectedLiveRun.conduitName} · ${c.tasks.length} tasks`
-                  : selectedLiveRun.conduitName;
-              })()
-            : priorFlow
-              ? `${priorFlow.conduitName}${priorFlow.author ? ` · ${priorFlow.author}` : ""}`
-              : undefined
-        }
-        badge={
-          selectedLiveRun
-            ? selectedLiveRun.status === "running"
-              ? waiting.has(selectedLiveRun.flowId) ? "waiting" : "live"
-              : selectedLiveRun.status === "cancelled"
-                ? "cancelled"
-                : selectedLiveRun.status
-            : selectedRow?.tag ?? undefined
-        }
+        subtitle={getConduitSync(selectedLiveRun?.conduitName ?? priorFlow?.conduitName ?? "", conduits)?.description}
+        badge={selectedRow?.state}
         tasks={drawerTasks}
         logLines={drawerLogs}
         startedAt={drawerStartedAt}
@@ -489,7 +384,7 @@ export function FlowHistory({
           onRunAgain && selectedLiveRun && selectedLiveRun.status !== "running" && selectedLiveRun.runPath
             ? () => {
                 const rerunRecipe = getConduitSync(selectedLiveRun.conduitName, conduits);
-                if (!rerunRecipe) { toast.error("Reload the dashboard to review this recipe."); return; }
+                if (!rerunRecipe) { toast.error("Load this page again to see this workflow first."); return; }
                 if (rerunRecipe.recipeScope) setReviewRun(selectedLiveRun);
                 else onRunAgain(selectedLiveRun.conduitName, selectedLiveRun.inputs, selectedLiveRun.runPath);
               }
@@ -526,10 +421,8 @@ export function FlowHistory({
       <Dialog open={cancelConfirmOpen} onOpenChange={setCancelConfirmOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Cancel run?</DialogTitle>
-            <DialogDescription>
-              This will stop the running conduit. You can resume it later.
-            </DialogDescription>
+            <DialogTitle>Stop this run?</DialogTitle>
+            <DialogDescription>What works now is cut off. You can go on with the run later.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
@@ -540,9 +433,8 @@ export function FlowHistory({
               Keep running
             </Button>
             <Button
-              variant="outline"
+              variant="destructive"
               size="sm"
-              className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={() => {
                 if (pendingCancelFlowId && onCancelRun) {
                   onCancelRun(pendingCancelFlowId);
@@ -552,7 +444,7 @@ export function FlowHistory({
                 handleDrawerClose();
               }}
             >
-              Cancel run
+              Stop
             </Button>
           </DialogFooter>
         </DialogContent>

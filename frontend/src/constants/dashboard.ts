@@ -1,6 +1,4 @@
 import { workspaceKey } from "@/config/workspace";
-export const FLOW_HISTORY_SCROLL_THRESHOLD = 8;
-
 export const FLOW_LOGS_SCROLL_THRESHOLD = 2;
 
 export const CONDUIT_INPUTS_STORAGE_KEY = "atelier.conduitInputs";

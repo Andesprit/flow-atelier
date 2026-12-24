@@ -65,7 +65,8 @@ describe("run form", () => {
     expect(branch.value).toBe("");
     expect(screen.getByText("branch to start from · default: main")).toBeTruthy();
     const ticket = screen.getByLabelText("ticket") as HTMLInputElement;
-    expect(ticket.placeholder).toBe("the ticket to work on");
+    expect(ticket.placeholder).toBe("");
+    expect(screen.getByText("the ticket to work on")).toBeTruthy();
   });
 
   it("requires only the inputs without a default", () => {

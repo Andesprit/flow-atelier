@@ -4,7 +4,7 @@
 // what the browser draft holds, so reopening the designer continues from the
 // state the user chose rather than resurrecting an edit they undid.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { DRAFT_CONDUIT_STORAGE_KEY } from "@/constants/dashboard";
 import { loadDraftConduit, saveDraftConduit } from "@/services/storage/draft-conduit";
@@ -163,6 +163,11 @@ describe("Designer recovery", () => {
   it("recovers a legacy draft and expires it seven days after its first read", () => {
     vi.setSystemTime(0);
     localStorage.setItem(DRAFT_CONDUIT_STORAGE_KEY, JSON.stringify(saved));
+    // Its places are from when workflows were drawn from left to right.
+    const { position: _, ...task } = saved.tasks[0];
+    expect(loadDraftConduit()).toEqual({ ...saved, tasks: [task] });
+    // One written now keeps them.
+    saveDraftConduit(saved);
     expect(loadDraftConduit()).toEqual(saved);
 
     vi.setSystemTime(8 * 24 * 60 * 60 * 1000);
@@ -252,7 +257,7 @@ describe("Designer recovery", () => {
     expect(commandField().value).toBe(CHANGED);
 
     fireEvent.click(screen.getByTestId("new-conduit"));
-    pressUndo(screen.getByLabelText("Name"));
+    pressUndo(within(screen.getByRole("dialog")).getByLabelText("Name"));
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     expect(draftCommand()).toBe(CHANGED);
 
@@ -323,12 +328,12 @@ describe("Designer recovery", () => {
       await mountDesigner();
       openSaved();
       selectTask();
-      fireEvent.change(screen.getByRole("combobox", { name: "stop when" }), { target: { value: "until" } });
-      fireEvent.change(screen.getByRole("textbox", { name: "output condition" }), { target: { value: "not a predicate" } });
+      fireEvent.change(screen.getByRole("combobox", { name: "Stops early" }), { target: { value: "has" } });
+      fireEvent.change(screen.getByRole("textbox", { name: "What it says" }), { target: { value: "READY" } });
       await act(async () => {
         fireEvent.click(screen.getByTestId("designer-save"));
       });
-      expect(updateConduit.mock.calls[0]?.[0].tasks[0]?.until).toBe("not a predicate");
+      expect(updateConduit.mock.calls[0]?.[0].tasks[0]?.until).toBe("output.match(READY)");
       expect(error).toHaveBeenCalledWith(expect.stringContaining("predicate must start"));
       expect(localStorage.getItem(DRAFT_CONDUIT_STORAGE_KEY)).not.toBeNull();
     } finally {

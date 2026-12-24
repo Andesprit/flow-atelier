@@ -8,6 +8,7 @@ import { FlowDrawer, computeTaskDurations, buildChildRunsFromLogs, statusFromMar
 import type { FlowDrawerTask } from "@/components/FlowDrawer";
 import type { LogEntry } from "@/types/task";
 import type { LiveRun } from "@/hooks/useConduit";
+import { plural } from "@/features/work/Steps";
 
 interface Props {
   taskName: string | undefined;
@@ -137,7 +138,7 @@ export function TaskDrawer({ taskName, onClose, liveRuns = [], onCancelRun, onRe
   }, [liveRun, conduit, liveChildRuns, isLive, flow, flowLogs, priorChildRuns, priorTasks]);
 
   const subtitle = conduit
-    ? `${conduit.name} · ${conduit.tasks.length} tasks`
+    ? conduit.description || plural(conduit.tasks.length, "step")
     : task?.description;
 
   // Logs: store (WebSocket) for running tasks, API for completed tasks.

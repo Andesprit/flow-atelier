@@ -3,11 +3,12 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { PushToggle } from "@/features/dashboard/components/push-toggle";
+import { CHOICE, Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { BASE_URL, fetchJson, forgetToken } from "@/services/client";
 import { inputDefault, inputHint, submittedInputs, type Conduit } from "@/types/conduit";
 
-const selectStyle = "block h-11 w-full rounded-sm border border-border bg-background px-3 text-base";
+const BIG = `${CHOICE} h-11`;
 const get = { method: "GET" };
 
 export default function Launch() {
@@ -91,7 +92,7 @@ export default function Launch() {
       });
       navigate(`/runs/${encodeURIComponent(result.flowId)}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Launch failed");
+      setError(e instanceof Error ? e.message : "It could not start");
       submitting.current = false;
       setBusy(false);
     }
@@ -99,59 +100,61 @@ export default function Launch() {
 
   return (
     <div className="mx-auto grid max-w-xl gap-5 px-4 py-6">
-      <h1 className="font-display text-panel">Launch a conduit</h1>
-      <label>Project folder
-        <select className={selectStyle} disabled={busy || (!project && !projects.length)}
+      <h1 className="text-head font-semibold leading-tight">Run a workflow</h1>
+      <Field label="Project">
+        <select className={BIG} disabled={busy || (!project && !projects.length)}
           value={project} onChange={(e) => chooseProject(e.target.value)}>
           {projects.map((path) => <option key={path}>{path}</option>)}
           {project && !projects.includes(project) && <option>{project}</option>}
           <option value="">Another folder…</option>
         </select>
-      </label>
+      </Field>
       {!project && !loading && (
         <form className="flex items-end gap-2" onSubmit={(e) => {
           e.preventDefault();
           const path = folder.trim();
-          if (path && window.confirm(`Use ${path}? Launching will run this repository’s own recipes on the server.`)) {
+          if (path && window.confirm(`Use ${path}? Its own workflows will run on that computer.`)) {
             chooseProject(path);
           }
         }}>
-          <label className="min-w-0 flex-1">Folder on this server
-            <Input className="h-11" required value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="/path/to/project" />
-          </label>
-          <Button variant="outline">Use folder</Button>
+          <div className="min-w-0 flex-1">
+            <Field label="Folder on that computer">
+              <Input className="h-11" required value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="/path/to/project" />
+            </Field>
+          </div>
+          <Button variant="outline" className="h-11">Use folder</Button>
         </form>
       )}
-      {!online && <p role="status">Offline. Reconnect to launch a run.</p>}
+      {!online && <p role="status">You are offline. Connect again to start a run.</p>}
       {error && <p role="alert" className="break-words text-destructive">{error}</p>}
-      {loading && <p role="status">Loading projects and conduits…</p>}
+      {loading && <p role="status" className="text-muted-foreground">Reading the workflows…</p>}
       {project && !loading && !error && !conduits.length && (
         <p>
-          No conduits in this project. Run <code>atelier init</code> in that folder for the starters, or{" "}
-          <code>atelier create NAME</code> for a new one, then reload.
+          This project has no workflows. Run <code>atelier init</code> in its folder for some to begin with, or{" "}
+          <code>atelier create NAME</code> for a new one, then load this page again.
         </p>
       )}
       {conduits.length > 0 && (
-        <label>Conduit
-          <select className={selectStyle} value={selected} disabled={busy} onChange={(e) => setSelected(e.target.value)}>
+        <Field label="Workflow">
+          <select className={BIG} value={selected} disabled={busy} onChange={(e) => setSelected(e.target.value)}>
             {conduits.map((item) => <option key={item.name}>{item.name}</option>)}
           </select>
-        </label>
+        </Field>
       )}
       {conduit && (
-        <form autoComplete="off" key={conduit.recipeScope ?? (project + "/" + conduit.name)} onSubmit={launch} className="grid gap-4">
-          {conduit.description && <p className="text-muted-foreground">{conduit.description}</p>}
+        <form autoComplete="off" key={conduit.recipeScope ?? (project + "/" + conduit.name)} onSubmit={launch} className="grid gap-5">
+          {conduit.description && <p className="text-body text-muted-foreground">{conduit.description}</p>}
           {Object.entries(conduit.inputs).map(([name, hint]) => (
-            <label key={name}>{name}
-              <Input name={name} required={inputDefault(hint) == null} placeholder={inputHint(hint)} />
-            </label>
+            <Field key={name} label={name} hint={inputHint(hint)}>
+              <Input className="h-11" name={name} required={inputDefault(hint) == null} placeholder={inputDefault(hint)} />
+            </Field>
           ))}
           {preview.panel}
-          <Button type="submit" disabled={!online || busy || !preview.ready}>{busy ? "Launching…" : "Launch"}</Button>
+          <Button type="submit" className="h-11" disabled={!online || busy || !preview.ready}>{busy ? "Starting…" : "Run workflow"}</Button>
         </form>
       )}
       <PushToggle />
-      <Button variant="outline" onClick={() => forgetToken().catch((e) => setError(e.message))}>Forget token</Button>
+      <Button variant="ghost" className="text-muted-foreground" onClick={() => forgetToken().catch((e) => setError(e.message))}>Sign out of this computer</Button>
     </div>
   );
 }

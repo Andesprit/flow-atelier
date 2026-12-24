@@ -17,7 +17,7 @@ interface Props {
 }
 
 const BOX = "rounded-md border border-border bg-card p-4";
-const PRE = "max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-muted/60 p-3 font-mono text-data";
+const PRE = "max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-field p-3 font-mono text-label leading-relaxed";
 
 /**
  * A command shown as text with a copy button; the page never runs it. What is
@@ -26,7 +26,7 @@ const PRE = "max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-sm b
 function Command({ shown, copied, testId }: { shown: string; copied: string; testId: string }) {
   return (
     <div className="flex flex-wrap items-start gap-2">
-      <code className="min-w-0 flex-1 break-all rounded-sm bg-muted/60 px-2 py-1 font-mono text-data select-all">
+      <code className="min-w-0 flex-1 break-all rounded-sm bg-field px-2 py-1.5 font-mono text-label select-all">
         {shown}
       </code>
       <CopyButton label="Copy" getText={() => copied} testId={testId} />
@@ -38,10 +38,10 @@ function ResultBody({ result }: { result: RunResult }) {
   if (result.state === "text") return <pre className={PRE}>{result.text}</pre>;
   const said = {
     empty: "Saved an empty result.",
-    none: "No result recorded for this task.",
-    missing: "Nothing saved for this task.",
+    none: "This step recorded no result.",
+    missing: "This step saved nothing.",
   }[result.state];
-  return <p className="text-data text-muted-foreground">{said}</p>;
+  return <p className="text-body text-muted-foreground">{said}</p>;
 }
 
 /**
@@ -53,7 +53,7 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
   if (error) {
     return (
       <section className={BOX} data-testid="run-summary-error" aria-live="polite">
-        <p className="text-data text-destructive">
+        <p className="text-body text-destructive">
           Couldn't read this run's results and next step: {error}
         </p>
         <p className="mt-1 text-label text-muted-foreground">
@@ -115,7 +115,7 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
     : summary.storeNote;
   const step = (s: RunNextStep, i: number) => (
     <li key={i} className="flex flex-col gap-1">
-      <p className="text-data">{s.what}</p>
+      <p className="text-body">{s.what}</p>
       {s.command && s.copyText && (
         <Command shown={s.command} copied={s.copyText} testId={`copy-step-${i}`} />
       )}
@@ -135,10 +135,10 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
 
       {summary.failures.length > 0 && (
         <div className={`${BOX} border-destructive`} data-testid="run-failures">
-          <h2 className="font-display text-panel">What failed</h2>
+          <h2 className="text-item font-semibold">What failed</h2>
           {summary.failures.map((f) => (
             <div key={f.task} className="mt-3">
-              <p className="text-data">
+              <p className="text-body">
                 <button
                   type="button"
                   className="text-primary underline-offset-2 hover:underline"
@@ -152,11 +152,11 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
               {f.excerpt ? (
                 <pre className={`${PRE} mt-1`}>{f.excerpt}</pre>
               ) : (
-                f.reason && <p className="mt-1 text-data">{f.reason}</p>
+                f.reason && <p className="mt-1 text-body">{f.reason}</p>
               )}
               {f.truncated && (
                 <p className="text-label text-muted-foreground">
-                  Trimmed; the task's log below has all of it.
+                  Trimmed. The log of the step has all of it.
                 </p>
               )}
             </div>
@@ -165,12 +165,12 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
       )}
 
       <div className={cn(BOX, summary.failures.length > 0 && "order-1")} data-testid="run-results">
-        <h2 className="font-display text-panel">{heading}</h2>
+        <h2 className="text-item font-semibold">{heading}</h2>
         {summary.resultsUnavailable ? (
-          <p className="mt-2 text-data text-destructive">{summary.resultsUnavailable}</p>
+          <p className="mt-2 text-body text-destructive">{summary.resultsUnavailable}</p>
         ) : summary.results.length === 0 ? (
-          <p className="mt-2 text-data text-muted-foreground">
-            No task has saved a result yet.
+          <p className="mt-2 text-body text-muted-foreground">
+            No step has saved a result yet.
           </p>
         ) : (
           <>
@@ -201,21 +201,21 @@ export function RunSummary({ summary, tasks, commands = true, error, loading, on
 
       {commands && (upfront.length > 0 || summary.parentFlowId) && (
         <div className={BOX} data-testid="run-next-steps">
-          <h2 className="font-display text-panel">Next step</h2>
-          {summary.observedState === "running" && (
+          <h2 className="text-item font-semibold">Next step</h2>
+          {summary.observedState === "running" && summary.observedCertainty !== "proven" && (
             <p className="mt-1 text-label text-muted-foreground">{summary.observedNote}</p>
           )}
           <ol className="mt-2 flex flex-col gap-3">{upfront.map(step)}</ol>
           {summary.parentFlowId && (
             <Link
               to={`/runs/${encodeURIComponent(summary.parentFlowId)}`}
-              className="mt-3 inline-block text-data text-primary underline-offset-2 hover:underline"
+              className="mt-3 inline-block text-body text-primary underline-offset-2 hover:underline"
             >
               Open the run that started this one
             </Link>
           )}
           {upfront.some((s) => s.command) && (
-            <p className="mt-3 break-all font-mono text-label text-muted-foreground">{where}</p>
+            <p className="mt-3 break-all text-label text-muted-foreground">{where}</p>
           )}
         </div>
       )}

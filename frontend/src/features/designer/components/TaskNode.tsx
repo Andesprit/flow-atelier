@@ -1,70 +1,67 @@
+import { useContext, type KeyboardEvent, type MouseEvent } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import type { ToolType } from "@/types/conduit";
-import { toolColor } from "@/constants/tools";
-import { Repeat } from "lucide-react";
+import { Plus, Repeat } from "lucide-react";
 import { cn } from "@lib/cn";
+import type { ToolType } from "@/types/conduit";
+import { toolLabel } from "@/constants/tools";
+import { StepMark } from "@/features/flow/FlowMap";
+import { CanvasActions } from "../canvas-actions";
 
 export interface TaskNodeData extends Record<string, unknown> {
-  idx: number;
   name: string;
   tool: ToolType;
-  task: string;
   description: string;
   repeat?: number;
   until?: string | null;
   while?: string | null;
   onExhaust?: "complete" | "fail";
-  conditional?: "match" | "not_match";
+  /** Nothing comes before it, or after it. */
+  first?: boolean;
+  last?: boolean;
+  /** All of the flow goes through it. */
+  neck?: boolean;
 }
+
+/** The size of a step, and where the middle of its mark is in it. `flow.css` draws it so. */
+export const NODE = { width: 236, height: 48, x: 13, y: 24 };
 
 export function TaskNode({ data, selected }: NodeProps) {
   const d = data as TaskNodeData;
+  const { addAfter } = useContext(CanvasActions);
   const loopKind = d.until != null ? "until" : d.while != null ? "while" : null;
   const predicate = d.until ?? d.while;
   const match = predicate?.match(/^output\.(?:not_)?match\((.*)\)$/);
-  const label = loopKind ? `↻${d.repeat} ${loopKind} ${match?.[1] ?? predicate}` : `↻${d.repeat}`;
   const warns = loopKind != null && d.onExhaust !== "fail";
+  const loop = `Runs up to ${d.repeat} times${loopKind ? `, ${loopKind} it says ${match?.[1] ?? predicate}` : ""}.${warns ? " If that never comes, the next steps run on the last result. Turn on “Fail the run” to stop instead." : ""}`;
+  const add = (event: MouseEvent | KeyboardEvent) => {
+    event.stopPropagation();
+    const { right, top } = event.currentTarget.getBoundingClientRect();
+    addAfter(d.name, { x: right, y: top });
+  };
   return (
-    <div
-      data-testid="task-node"
-      data-node-name={d.name}
-      className={cn(
-        "relative w-[220px] min-h-[88px] rounded-md border border-border bg-card font-mono text-foreground shadow-sm isolate",
-        selected && "border-primary shadow-[0_0_0_1px_var(--color-primary)]",
-      )}
-    >
-      {d.repeat != null && d.repeat > 1 && (
-        <div
-          className={cn("absolute -top-4 left-1/2 -translate-x-1/2 flex max-w-[220px] items-center gap-1 rounded-full border bg-card px-2 py-0.5", warns ? "border-warning/60 text-warning" : "border-ok/60 text-ok")}
-          title={warns ? "Condition may remain unmet; dependent tasks will run on the last result. Set on_exhaust: fail to stop the run." : predicate ?? undefined}
-          aria-label={warns ? `${label}. Dependents will run on the last result if the condition is never met.` : label}
-        >
-          <Repeat className="size-3 shrink-0" aria-hidden />
-          <span className="truncate font-mono text-micro">{label}</span>
-          {warns && <span aria-hidden="true">!</span>}
+    <div data-testid="task-node" data-node-name={d.name} data-chosen={selected || undefined} data-neck={d.neck || undefined}
+      className="step-node group" style={{ width: NODE.width, height: NODE.height }}>
+      {d.first && <span aria-hidden className="step-in" />}
+      {d.last && <span aria-hidden className="step-out" />}
+      <StepMark tool={d.tool} className="absolute top-[11px] left-0" />
+      <div className="step-words">
+        <div className="truncate text-body font-semibold leading-tight">{d.description || d.name}</div>
+        <div className="flex items-center gap-2 text-label leading-tight text-muted-foreground">
+          <span className="truncate" data-testid="n-tool">{d.description ? `${d.name} · ${toolLabel(d.tool)}` : toolLabel(d.tool)}</span>
+          {d.repeat != null && d.repeat > 1 && (
+            <span role="img" aria-label={loop} title={loop} className={cn("flex shrink-0 items-center gap-0.5 font-medium", warns ? "text-warning" : "text-foreground")}>
+              <Repeat className="size-3" aria-hidden /> {d.repeat}
+            </span>
+          )}
         </div>
-      )}
-      <div className="px-3 py-2">
-        <span
-          className="text-micro font-medium"
-          style={{ color: toolColor(d.tool) }}
-          data-testid="n-tool"
-        >
-          {d.tool}
-        </span>
       </div>
-      <div className="min-h-[20px] px-3 pb-1 pt-0.5 text-data">
-        {d.name || " "}
-      </div>
-      <div className="min-h-[16px] px-3 pb-3 font-sans text-label leading-snug text-muted-foreground">
-        {d.description || " "}
-      </div>
-
-      {/* Handle appearance is owned by styles/globals.css: react-flow's own CSS
-          forces !important there, and restating the same properties here meant
-          two !important rules racing on source order. */}
-      <Handle type="target" position={Position.Left} className="!-translate-x-1/2" />
-      <Handle type="source" position={Position.Right} className="!translate-x-1/2" />
+      {/* How the handles look is in styles/flow.css, for react-flow's own styles need `!important` there. */}
+      <Handle type="target" position={Position.Top} isConnectableStart={false} className="step-port" />
+      <Handle type="source" position={Position.Bottom} role="button" tabIndex={0} aria-label={`Add a step after ${d.name}`}
+        title="Add a step after this one, or drag to join it to another" data-end={d.last || undefined} className="step-next"
+        onClick={add} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); add(event); } }}>
+        <Plus aria-hidden />
+      </Handle>
     </div>
   );
 }

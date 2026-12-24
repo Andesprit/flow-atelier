@@ -8,10 +8,14 @@ import {
 } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { TEXT } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Row, type Line, type Mark } from "@/features/work/Line";
+import { RunState, runLabel } from "@/features/run/states";
+import { took } from "@/features/work/ui";
 import { cn } from "@/lib/cn";
 import { CopyButton } from "@/components/CopyButton";
-import { fmtClock, fmtDuration, fmtMSS, logsToText } from "@/utils/format";
+import { fmtClock, fmtDuration, logsToText } from "@/utils/format";
 import { ChevronRight } from "lucide-react";
 import type { LogEntry, HitlRequest, FlowTaskStatus } from "@/types/task";
 import type { Conduit } from "@/types/conduit";
@@ -170,130 +174,75 @@ export function FlowDrawer({
   childRuns,
 }: FlowDrawerProps) {
   const hasLogs = (logLines?.length ?? 0) > 0;
+  // Its question is in here even when the page that opened it says only that it runs.
+  const asks = !!hitl || !!agentInputs?.length;
+  const going = badge === "running" || badge === "waiting" || badge === "in_progress";
+  const status = !badge ? undefined : going ? (asks ? "waiting" : badge === "in_progress" ? "running" : badge) : badge;
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent
         side="right"
-        className="flex w-full flex-col sm:max-w-[520px]"
+        className="flex w-full flex-col gap-0 sm:max-w-[520px]"
         data-testid="flow-drawer"
       >
-        <SheetHeader>
-          <SheetTitle className="font-mono">{title}</SheetTitle>
-          {subtitle && subtitle !== title && <SheetDescription>{subtitle}</SheetDescription>}
-          {(badge || hasLogs || onOpenPath) && (
-            <div className="flex items-center gap-2 pt-2">
-              {badge && (
-                <Badge variant="outline" data-testid="flow-drawer-badge">
-                  {badge}
-                </Badge>
-              )}
-              <div className="ml-auto flex items-center gap-2">
-                {hasLogs && (
-                  <CopyButton
-                    label="Copy logs"
-                    getText={() => logsToText(logLines ?? [])}
-                    testId="flow-drawer-copy-logs"
-                  />
-                )}
-                {onOpenPath && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-label"
-                    onClick={onOpenPath}
-                    data-testid="flow-drawer-open-path"
-                  >
-                    Open path
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-          {flowId && (
-            <div
-              className="flex items-center gap-2 pt-2 font-mono text-mini text-muted-foreground"
-              data-testid="flow-drawer-id"
-            >
-              <span className="min-w-0 truncate select-all" title={flowId}>
-                {flowId}
-              </span>
-              <CopyButton
-                label="Copy id"
-                getText={() => flowId}
-                testId="flow-drawer-copy-id"
-              />
-              {/* A new tab, so the controls of this run stay where they are. */}
+        <SheetHeader className="px-6 py-4 pr-12">
+          <SheetTitle className="truncate text-panel font-semibold leading-tight">{title}</SheetTitle>
+          {subtitle && subtitle !== title && <SheetDescription className="line-clamp-2 text-label">{subtitle}</SheetDescription>}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 empty:hidden">
+            {status && <RunState status={status} testId="flow-drawer-badge" className="text-body font-medium" after={duration ? ` · ${took(duration / 1000)}` : undefined} />}
+            {flowId && (
+              // A new tab, so the controls of this run stay where they are.
               <a
                 href={`/runs/${encodeURIComponent(flowId)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="shrink-0 text-primary underline-offset-2 hover:underline"
+                className="-mr-6 ml-auto text-body text-primary underline-offset-2 hover:underline"
                 data-testid="flow-drawer-open-run"
               >
                 Open run page
               </a>
-            </div>
-          )}
+            )}
+          </div>
         </SheetHeader>
 
-        <ScrollArea className="flex-1 px-6 py-4">
-          <StartedWith runPath={runPath} inputs={inputs} />
-
-          {tasks && tasks.length > 0 ? (
-            <>
-              <ExpandableTasks
-                tasks={tasks}
-                logLines={logLines}
-                childRuns={childRuns}
+        <ScrollArea className="min-h-0 flex-1 [&>[data-radix-scroll-area-viewport]>div]:!block">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-6 px-6 py-5">
+            {/* What needs the person comes first. */}
+            {hitl && <HitlSection hitl={hitl} responses={hitlResponses} onRespond={onRespondToHitl} />}
+            {agentInputs?.map((req) => (
+              // Keyed by request id, so a new turn mounts a fresh, empty box and
+              // an answered one takes its draft away with it.
+              <AgentInputSection
+                key={req.requestId}
+                agentInput={req}
+                onAnswer={
+                  onAnswerAgentInput
+                    ? (answer) => onAnswerAgentInput(req, answer)
+                    : undefined
+                }
               />
+            ))}
 
-              {logLines && logLines.length > 0 && (
-                <LogsSection
-                  logLines={logLines}
-                  startedAt={startedAt}
-                  duration={duration}
-                />
-              )}
+            {!!tasks?.length && <Steps tasks={tasks} logLines={logLines} childRuns={childRuns} asks={asks} />}
+            <StartedWith runPath={runPath} inputs={inputs} />
+            {hasLogs ? <LogsSection logLines={logLines!} startedAt={startedAt} duration={duration} />
+              : !tasks?.length && <p className="text-body text-muted-foreground">There is nothing to show of this run yet.</p>}
 
-              {hitl && (
-                <HitlSection
-                  hitl={hitl}
-                  responses={hitlResponses}
-                  onRespond={onRespondToHitl}
-                />
-              )}
-            </>
-          ) : (
-            logLines && logLines.length > 0 ? (
-              <LogsSection
-                logLines={logLines}
-                startedAt={startedAt}
-                duration={duration}
-              />
-            ) : (
-              <div className="font-mono text-label text-muted-foreground">
-                No flow data available.
+            {(flowId || hasLogs || onOpenPath) && (
+              <div className="grid gap-2 border-t border-border pt-4">
+                {flowId && <p className="truncate text-label text-muted-foreground select-all" title={flowId} data-testid="flow-drawer-id">{flowId}</p>}
+                <div className="flex flex-wrap gap-2">
+                  {flowId && <CopyButton label="Copy id" getText={() => flowId} testId="flow-drawer-copy-id" />}
+                  {hasLogs && <CopyButton label="Copy logs" getText={() => logsToText(logLines ?? [])} testId="flow-drawer-copy-logs" />}
+                  {onOpenPath && <Button variant="outline" size="sm" className="text-label" onClick={onOpenPath} data-testid="flow-drawer-open-path">Open folder</Button>}
+                </div>
               </div>
-            )
-          )}
-
-          {agentInputs?.map((req) => (
-            // Keyed by request id, so a new turn mounts a fresh, empty box and
-            // an answered one takes its draft away with it.
-            <AgentInputSection
-              key={req.requestId}
-              agentInput={req}
-              onAnswer={
-                onAnswerAgentInput
-                  ? (answer) => onAnswerAgentInput(req, answer)
-                  : undefined
-              }
-            />
-          ))}
+            )}
+          </div>
         </ScrollArea>
 
-        <div className="flex items-center justify-end gap-3 border-t border-border p-4 empty:hidden">
+        <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-3 empty:hidden">
           {onRemove && (
             <Button
               variant="ghost"
@@ -316,9 +265,8 @@ export function FlowDrawer({
                 onCancel();
                 onClose();
               }}
-              className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
             >
-              Cancel
+              Stop
             </Button>
           )}
           {onRunAgain && (
@@ -330,23 +278,20 @@ export function FlowDrawer({
                 onClose();
               }}
               data-testid="drawer-run-again-button"
-              className="text-label"
             >
               Run again
             </Button>
           )}
           {onResume && (
             <Button
-              variant="outline"
               size="sm"
               onClick={() => {
                 onResume();
                 onClose();
               }}
               data-testid="drawer-resume-button"
-              className="border-primary/50 text-primary hover:bg-primary/10 hover:text-primary"
             >
-              Resume
+              Continue
             </Button>
           )}
         </div>
@@ -373,135 +318,85 @@ function StartedWith({
   if (!runPath && entries.length === 0) return null;
 
   return (
-    <section className="mb-4" data-testid="flow-drawer-started-with">
-      <div className="mb-2 text-mini font-medium text-muted-foreground">
-        Started with
-      </div>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 font-mono text-label">
-        {runPath && (
-          <>
-            <dt className="text-muted-foreground">working directory</dt>
-            <dd className="break-all select-all text-foreground">{runPath}</dd>
-          </>
-        )}
+    <section data-testid="flow-drawer-started-with">
+      <h3 className={PART}>Started with</h3>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-body">
         {entries.map(([name, value]) => (
           <Fragment key={name}>
             <dt className="text-muted-foreground">{name}</dt>
-            <dd className="whitespace-pre-wrap break-all select-all text-foreground">{value}</dd>
+            <dd className="whitespace-pre-wrap break-words select-all">{value}</dd>
           </Fragment>
         ))}
+        {runPath && (
+          <>
+            <dt className="text-muted-foreground">Folder</dt>
+            <dd className="break-all select-all">{runPath}</dd>
+          </>
+        )}
       </dl>
     </section>
   );
 }
 
-/* ── Expandable task list ─────────────────────────────────────────────────── */
+const PART = "mb-2 text-label font-semibold";
+const LOG = "overflow-auto rounded-sm bg-field px-3 py-2 font-mono text-mini leading-relaxed text-muted-foreground";
 
-function ExpandableTasks({
-  tasks,
-  logLines,
-  childRuns,
-}: {
+/* ── The steps on their line ──────────────────────────────────────────────── */
+
+const MARKS: Record<FlowTaskStatus, Mark> = { done: "done", running: "work", failed: "fail", skipped: "wait", pending: "wait" };
+const LINES: Record<FlowTaskStatus, Line> = { done: "full", running: "half", failed: "half", skipped: "wait", pending: "wait" };
+
+function byTask(logLines?: LogEntry[]): Map<string, LogEntry[]> {
+  const map = new Map<string, LogEntry[]>();
+  for (const line of logLines ?? []) {
+    if (line.task) map.set(line.task, [...(map.get(line.task) ?? []), line]);
+  }
+  return map;
+}
+
+/** The steps of a run in their order, each with its log and the steps of the run inside it. */
+function Steps({ tasks, logLines, childRuns, asks, within }: {
   tasks: FlowDrawerTask[];
   logLines?: LogEntry[];
   childRuns?: LiveRun[];
+  asks?: boolean;
+  /** The workflow these are part of, when a step of another run started it. */
+  within?: string;
 }) {
-  const logsByTask = useMemo(() => {
-    const map = new Map<string, LogEntry[]>();
-    for (const line of logLines ?? []) {
-      if (line.task) {
-        const arr = map.get(line.task) ?? [];
-        arr.push(line);
-        map.set(line.task, arr);
-      }
-    }
-    return map;
-  }, [logLines]);
-
-  const [open, setOpen] = useState<Record<string, boolean>>(() => {
-    const initial: Record<string, boolean> = {};
-    for (const s of tasks) {
-      if (s.status === "running") initial[s.name] = true;
-    }
-    return initial;
-  });
-
-  useEffect(() => {
-    for (const s of tasks) {
-      if (s.status === "running" && !open[s.name]) {
-        setOpen((prev) => ({ ...prev, [s.name]: true }));
-      }
-    }
-  }, [tasks, open]);
-
-  const toggle = (name: string) =>
-    setOpen((prev) => ({ ...prev, [name]: !prev[name] }));
-
-  // Build a map of child runs by parentTask for quick lookup
-  const childByTask = useMemo(() => {
-    const map = new Map<string, LiveRun>();
-    for (const cr of childRuns ?? []) {
-      if (cr.parentTask) map.set(cr.parentTask, cr);
-    }
-    return map;
-  }, [childRuns]);
+  const logs = useMemo(() => byTask(logLines), [logLines]);
+  // What works is open, until the person closes it.
+  const [chosen, setChosen] = useState<Record<string, boolean>>({});
+  const running = tasks.filter((t) => t.status === "running");
 
   return (
-    <section className="mb-4">
-      <div className="mb-2 text-mini font-medium text-muted-foreground">
-        Tasks
-      </div>
-      <ul className="space-y-0.5">
-        {tasks.map((st) => {
-          const taskLogs = logsByTask.get(st.name);
-          const isOpen = !!open[st.name];
-          const childRun = st.childFlowId
-            ? childByTask.get(st.name)
-            : undefined;
+    <section className={within ? undefined : "flow-steps"}>
+      <h3 className={within ? "mb-1 text-label text-muted-foreground" : PART}>{within ?? "Steps"}</h3>
+      <ul className="flow-room flow-tight">
+        {tasks.map((st, index) => {
+          const child = st.childFlowId ? childRuns?.find((run) => run.parentTask === st.name) : undefined;
+          const lines = logs.get(st.name);
+          const inside = !!child || !!lines?.length;
+          const open = inside && (chosen[st.name] ?? st.status === "running");
+          const waits = asks && st.status === "running" && (running.length === 1 || st.tool === "tool:hitl");
+          const word = waits ? "Needs you" : st.status === "done" ? "" : runLabel(st.status);
+          const last = index === tasks.length - 1;
           return (
-            <li key={st.name}>
-              <button
-                type="button"
-                onClick={() => toggle(st.name)}
-                className="flex w-full items-center gap-2 rounded px-1 py-1.5 font-mono text-label text-left hover:bg-muted/40 transition-colors"
-              >
-                <ChevronRight
-                  className={cn(
-                    "h-3 w-3 shrink-0 transition-transform",
-                    isOpen && "rotate-90",
-                  )}
-                />
-                <span
-                  className={cn(
-                    "inline-block h-1.5 w-1.5 rounded-full shrink-0",
-                    st.status === "running" && "bg-primary",
-                    st.status === "done" && "bg-[color:var(--color-ok)]",
-                    st.status === "failed" && "bg-destructive",
-                    st.status === "skipped" && "bg-muted-foreground/60",
-                    st.status === "pending" && "bg-border",
-                  )}
-                />
-                <span className="flex-1 truncate">{st.name}</span>
-                {st.durationMs != null && (
-                  <span className="shrink-0 text-mini text-muted-foreground">
-                    {fmtMSS(st.durationMs)}
-                  </span>
-                )}
-                <span className="text-muted-foreground">{st.status}</span>
+            <Row as="li" key={st.name} mark={waits ? "ask" : MARKS[st.status]} label={waits ? "Needs you" : runLabel(st.status)}
+              line={last ? (st.status === "done" ? "end" : "none") : LINES[st.status]} className={cn(!last && "pb-1.5")}>
+              <button type="button" aria-expanded={inside ? open : undefined} disabled={!inside} onClick={() => setChosen((prev) => ({ ...prev, [st.name]: !open }))}
+                className="-ml-2 flex min-h-9 w-[calc(100%+0.5rem)] items-center gap-2 rounded-sm px-2 text-left text-body transition-colors enabled:hover:bg-muted pointer-coarse:min-h-12">
+                <span className={cn("min-w-0 flex-1 truncate font-medium", (st.status === "pending" || st.status === "skipped") && "font-normal text-muted-foreground")}>{st.name}</span>
+                <span className={cn("shrink-0 text-label tabular-nums text-muted-foreground", st.status === "failed" && "text-destructive")}>
+                  {[word, st.durationMs != null && took(st.durationMs / 1000)].filter(Boolean).join(" · ")}
+                </span>
+                <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90", !inside && "invisible")} aria-hidden />
               </button>
-              {isOpen && childRun && (
-                <NestedConduitTasks childRun={childRun} />
-              )}
-              {isOpen && !childRun && taskLogs && taskLogs.length > 0 && (
-                <div className="ml-5 border-l border-border pl-3 pb-1">
-                  <LogLines
-                    lines={taskLogs}
-                    testId="task-logs"
-                    className="max-h-[200px] overflow-auto bg-background px-2 py-1.5 font-mono text-label leading-relaxed text-muted-foreground"
-                  />
-                </div>
-              )}
-            </li>
+              {open && (child ? (
+                <div className="pt-1 pb-2"><Steps within={child.conduitName} logLines={child.logLines} tasks={stepsOf(child)} /></div>
+              ) : (
+                <LogLines lines={lines!} testId={within ? "child-task-logs" : "task-logs"} className={cn("mb-2 max-h-[200px]", LOG)} />
+              ))}
+            </Row>
           );
         })}
       </ul>
@@ -509,94 +404,10 @@ function ExpandableTasks({
   );
 }
 
-/* ── Nested sub-conduit task list ───────────────────────────────────────────── */
-
-function NestedConduitTasks({ childRun }: { childRun: LiveRun }) {
-  const childTaskNames = Object.keys(childRun.taskStatuses);
-  const childLogsByTask = useMemo(() => {
-    const map = new Map<string, LogEntry[]>();
-    for (const line of childRun.logLines) {
-      if (line.task) {
-        const arr = map.get(line.task) ?? [];
-        arr.push(line);
-        map.set(line.task, arr);
-      }
-    }
-    return map;
-  }, [childRun.logLines]);
-
-  const childDurations = useMemo(
-    () => computeTaskDurations(childRun.logLines, childTaskNames),
-    [childRun.logLines, childTaskNames],
-  );
-
-  const [open, setOpen] = useState<Record<string, boolean>>(() => {
-    const initial: Record<string, boolean> = {};
-    for (const name of childTaskNames) {
-      if (childRun.taskStatuses[name] === "running") initial[name] = true;
-    }
-    return initial;
-  });
-
-  const toggle = (name: string) =>
-    setOpen((prev) => ({ ...prev, [name]: !prev[name] }));
-
-  return (
-    <div className="ml-5 border-l border-primary/30 pl-3 pb-1">
-      <div className="mb-1 text-micro font-medium first-letter:uppercase text-primary/70">
-        {childRun.conduitName}
-      </div>
-      <ul className="space-y-0.5">
-        {childTaskNames.map((name) => {
-          const status = childRun.taskStatuses[name];
-          const taskLogs = childLogsByTask.get(name);
-          const isOpen = !!open[name];
-          return (
-            <li key={name}>
-              <button
-                type="button"
-                onClick={() => toggle(name)}
-                className="flex w-full items-center gap-2 rounded px-1 py-1 font-mono text-mini text-left hover:bg-muted/40 transition-colors"
-              >
-                <ChevronRight
-                  className={cn(
-                    "h-2.5 w-2.5 shrink-0 transition-transform",
-                    isOpen && "rotate-90",
-                  )}
-                />
-                <span
-                  className={cn(
-                    "inline-block h-1.5 w-1.5 rounded-full shrink-0",
-                    status === "running" && "bg-primary",
-                    status === "done" && "bg-[color:var(--color-ok)]",
-                    status === "failed" && "bg-destructive",
-                    status === "skipped" && "bg-muted-foreground/60",
-                    status === "pending" && "bg-border",
-                  )}
-                />
-                <span className="flex-1 truncate">{name}</span>
-                {childDurations.has(name) && (
-                  <span className="shrink-0 text-micro text-muted-foreground">
-                    {fmtMSS(childDurations.get(name)!)}
-                  </span>
-                )}
-                <span className="text-muted-foreground">{status}</span>
-              </button>
-              {isOpen && taskLogs && taskLogs.length > 0 && (
-                <div className="ml-4 border-l border-border pl-2 pb-1">
-                  <LogLines
-                    lines={taskLogs}
-                    testId="child-task-logs"
-                    className="max-h-[160px] overflow-auto bg-background px-2 py-1 font-mono text-mini leading-relaxed text-muted-foreground"
-                  />
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
+function stepsOf(run: LiveRun): FlowDrawerTask[] {
+  const names = Object.keys(run.taskStatuses);
+  const durations = computeTaskDurations(run.logLines, names);
+  return names.map((name) => ({ name, status: run.taskStatuses[name], durationMs: durations.get(name) }));
 }
 
 /* ── Log box ──────────────────────────────────────────────────────────────── */
@@ -680,20 +491,12 @@ function LogsSection({
   if (globalLines.length === 0) return null;
 
   return (
-    <section className="mb-4">
-      <div className="mb-2 text-mini font-medium text-muted-foreground">
-        Logs
-      </div>
-      <LogLines
-        lines={globalLines}
-        testId="drawer-logs"
-        className="max-h-[260px] overflow-auto rounded-sm border border-border bg-background px-3 py-2 font-mono text-label leading-relaxed text-muted-foreground"
-      />
-      {startedAt && (
-        <div className="mt-1 font-mono text-mini text-muted-foreground">
-          {globalLines.length} lines · {fmtDuration(duration ?? Date.now() - startedAt)} elapsed
-        </div>
-      )}
+    <section>
+      <h3 className={PART}>
+        What happened
+        {startedAt && <span className="ml-2 font-normal text-muted-foreground">{fmtDuration(duration ?? Date.now() - startedAt)}</span>}
+      </h3>
+      <LogLines lines={globalLines} testId="drawer-logs" className={cn("max-h-[260px]", LOG)} />
     </section>
   );
 }
@@ -726,37 +529,26 @@ export function AgentInputSection({
   };
 
   return (
-    <section className="mb-4" data-testid="agent-input">
-      <div className="mb-2 text-mini font-medium first-letter:uppercase text-primary">
-        {agentInput.taskName
-          ? `agent is waiting on you · ${agentInput.taskName}`
-          : "agent is waiting on you"}
-      </div>
-      <div className="font-mono text-label text-muted-foreground">
-        {agentInput.prompt}
-      </div>
-      <form onSubmit={submit} className="mt-2.5 space-y-2">
+    <section className={ASK} data-testid="agent-input">
+      <div className="text-label text-muted-foreground">{agentInput.taskName ? `${agentInput.taskName} asks you` : "An agent asks you"}</div>
+      <div className="mt-0.5 whitespace-pre-wrap break-words text-item font-semibold">{agentInput.prompt}</div>
+      <form onSubmit={submit} className="mt-2.5 grid gap-2">
         <textarea
           data-testid="agent-input-field"
-          aria-label="reply to the agent"
-          rows={3}
+          aria-label="Reply to the agent"
+          rows={2}
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder="Type your reply…"
-          className="w-full resize-y rounded-sm border border-border bg-transparent p-2 font-mono text-label text-foreground focus:border-primary"
+          placeholder="Type your reply"
+          className={TEXT}
         />
-        <Button
-          type="submit"
-          size="sm"
-          className="w-full text-micro"
-          data-testid="agent-input-submit"
-        >
-          Send reply
-        </Button>
+        <Button type="submit" size="sm" className="justify-self-start" data-testid="agent-input-submit">Send reply</Button>
       </form>
     </section>
   );
 }
+
+const ASK = "rounded-md bg-ask p-4";
 
 /* ── HITL form ────────────────────────────────────────────────────────────── */
 
@@ -787,6 +579,9 @@ export function HitlSection({
     setErrors([]);
   }
 
+  // The server ends the question of an approval with what counts as a yes.
+  const approval = fields.length === 1 && / \[y or yes.*\]$/.test(fields[0].description);
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed: Record<string, string> = {};
@@ -805,69 +600,42 @@ export function HitlSection({
   };
 
   return (
-    <section className="mb-4">
-      <div className="mb-2 text-mini font-medium first-letter:uppercase text-warning">
-        {hitl.taskName
-          ? `awaiting human input for task: ${hitl.taskName}`
-          : "awaiting human input"}
-      </div>
-      {responses && responses.length > 0 && (
-        <div className="mt-2 space-y-1">
-          {responses.map((r, i) => (
-            <div
-              key={i}
-              className="rounded-sm border border-border bg-background px-3 py-1.5 font-mono text-label text-foreground"
-            >
-              {r}
-            </div>
-          ))}
-        </div>
-      )}
-      {onRespond && (
-        <form onSubmit={submit} className="mt-2.5 space-y-3">
+    <section className={ASK}>
+      <div className="text-label text-muted-foreground">{hitl.taskName ? `${hitl.taskName} asks you` : "The run asks you"}</div>
+      {responses?.map((r, i) => <div key={i} className="mt-2 rounded-sm bg-background px-3 py-1.5 text-body">{r}</div>)}
+      {onRespond && approval ? (
+        <>
+          <div className="mt-1 whitespace-pre-wrap break-words text-item font-semibold">{fields[0].description.replace(/ \[y or yes.*\]$/, "")}</div>
+          <div className="mt-3 flex gap-2">
+            <Button type="button" size="sm" onClick={() => onRespond({ [fields[0].name]: "yes" })}>Approve</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => onRespond({ [fields[0].name]: "no" })}>Reject</Button>
+          </div>
+        </>
+      ) : onRespond && (
+        <form onSubmit={submit} className="mt-1 grid gap-3">
           {fields.map((f) => {
             const isError = errors.includes(f.name);
             return (
-              <div key={f.name} className="space-y-1">
-                <label
-                  htmlFor={`hitl-${f.name}`}
-                  className="block text-micro font-medium text-warning"
-                >
+              <div key={f.name}>
+                <div className="whitespace-pre-wrap break-words text-item font-semibold">{f.description}</div>
+                <label htmlFor={`hitl-${f.name}`} className={cn("mt-1.5 mb-1 block text-label text-muted-foreground", f.name === "response" && "sr-only")}>
                   {f.name}
                 </label>
-                <div className="whitespace-pre-wrap break-words font-mono text-label text-muted-foreground">
-                  {f.description}
-                </div>
-                <input
+                <Input
                   id={`hitl-${f.name}`}
                   value={values[f.name] ?? ""}
+                  aria-invalid={isError}
                   onChange={(e) => {
                     setValues((v) => ({ ...v, [f.name]: e.target.value }));
                     if (isError) setErrors((prev) => prev.filter((n) => n !== f.name));
                   }}
-                  placeholder="Type your response…"
-                  className={`w-full border-0 border-b bg-transparent pb-1.5 font-mono text-label text-foreground focus:border-warning ${
-                    isError ? "border-destructive" : "border-border"
-                  }`}
+                  placeholder="Type your answer"
                 />
-                {isError && (
-                  <div className="font-mono text-mini text-destructive">
-                    {f.name} is required
-                  </div>
-                )}
+                {isError && <div className="mt-1 text-label text-destructive">{f.name} is required</div>}
               </div>
             );
           })}
-          {errors.length > 0 && (
-            <div className="font-mono text-mini text-destructive">
-              Please fill in the required fields above.
-            </div>
-          )}
-          <div className="flex gap-1.5">
-            <Button type="submit" size="sm" className="flex-1 text-micro">
-              Resume
-            </Button>
-          </div>
+          <Button type="submit" size="sm" className="justify-self-start">Answer</Button>
         </form>
       )}
     </section>

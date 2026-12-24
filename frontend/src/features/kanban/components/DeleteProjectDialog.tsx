@@ -45,7 +45,7 @@ export function DeleteProjectDialog({ open, onOpenChange, projectName, hasHistor
                 Delete {projectName}?
               </DialogTitle>
               <DialogDescription>
-                Are you sure you want to delete this project?
+                Its cards go with it.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -64,7 +64,7 @@ export function DeleteProjectDialog({ open, onOpenChange, projectName, hasHistor
                 This cannot be undone
               </DialogTitle>
               <DialogDescription>
-                Your completed flows will be removed if you delete this project.
+                The cards of what is done go too. The records of the runs stay on this computer.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>

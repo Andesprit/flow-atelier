@@ -1,107 +1,44 @@
 import { useContext } from "react";
-import {
-  BaseEdge,
-  EdgeLabelRenderer,
-  getBezierPath,
-  type EdgeProps,
-} from "@xyflow/react";
-import { EdgePopupContext } from "../edge-popup-context";
-import type { EdgeKind } from "./EdgeTypePopup";
+import { BaseEdge, EdgeLabelRenderer, type EdgeProps } from "@xyflow/react";
+import type { TaskCondition } from "@/types/conduit";
+import { courseOf, type Spot } from "@/features/flow/map";
+import { CanvasActions } from "../canvas-actions";
 
 export interface DepEdgeData extends Record<string, unknown> {
-  conditional?: "match" | "not_match";
-  edgeKind?: EdgeKind;
+  condition?: TaskCondition;
+  /** Points it goes through, round the steps that are in between. */
+  via?: Spot[];
+  whole?: boolean;
 }
 
-function kindToLabel(kind?: EdgeKind): string {
-  switch (kind) {
-    case "match":
-      return "match";
-    case "not_match":
-      return "not match";
-    default:
-      return "depends on";
-  }
-}
+/** From a handle to the middle of the mark it belongs to. */
+const DOWN = { source: 41, target: 13 };
 
-export function DepEdge(props: EdgeProps) {
-  const {
-    sourceX,
-    sourceY,
-    targetX,
-    targetY,
-    sourcePosition,
-    targetPosition,
-    markerEnd,
-    data,
-    source,
-    target,
-  } = props;
-  const d = (data ?? {}) as DepEdgeData;
-  const showPopup = useContext(EdgePopupContext);
+/** A pattern without the signs that only a computer needs. The whole one is in its title. */
+export const plainly = (pattern: string) => pattern.replace(/\\[sb][*+?]?/g, " ").replace(/[\^$\\]/g, "").replace(/\s+/g, " ").trim();
 
-  const [path, labelX, labelY] = getBezierPath({
-    sourceX,
-    sourceY,
-    targetX,
-    targetY,
-    sourcePosition,
-    targetPosition,
-  });
-
-  // Was "black", which is invisible against the dark theme's background.
-  const color = d.conditional
-    ? d.conditional === "match"
-      ? "var(--color-primary)"
-      : "var(--color-destructive)"
-    : "var(--color-edge)";
-
+/** The flow from one step to the next. Where it depends on what the step said, it is broken and says so. */
+export function DepEdge({ id, source, target, sourceX, sourceY, targetX, targetY, data }: EdgeProps) {
+  const { condition, via = [], whole } = (data ?? {}) as DepEdgeData;
+  const { openLine } = useContext(CanvasActions);
+  const from = { x: sourceX, y: sourceY - DOWN.source }, to = { x: targetX, y: targetY + DOWN.target };
+  const points = [from, ...via, to];
+  // The label is on the last piece, closer to the step that has to wait than to the others that begin where it does.
+  const last = points[points.length - 2];
+  const at = { x: last.x + (to.x - last.x) * 0.784, y: last.y + (to.y - last.y) * 0.664 };
   return (
     <>
-      <BaseEdge
-        id={props.id}
-        path={path}
-        markerEnd={markerEnd}
-        interactionWidth={20}
-        style={{
-          stroke: color,
-          strokeWidth: 3,
-          strokeDasharray: d.conditional ? "6 4" : undefined,
-          fill: "none",
-        }}
-      />
-      <EdgeLabelRenderer>
-        {d.edgeKind !== "depends_on" && (
-          <div
-            data-testid="edge-label"
-            data-conditional={d.conditional ?? undefined}
-            onClick={(e) => {
-              e.stopPropagation();
-              showPopup({
-                source,
-                target,
-                x: e.clientX,
-                y: e.clientY,
-                current: d.edgeKind,
-              });
-            }}
-            style={{
-              position: "absolute",
-              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
-              background: "var(--color-background)",
-              border: `1px solid ${color}`,
-              color,
-              borderRadius: "var(--radius-sm)",
-              fontSize: "11px",
-              padding: "2px 6px",
-              pointerEvents: "all",
-              cursor: "pointer",
-            }}
-          >
-            {kindToLabel(d.edgeKind)}
-          </div>
-        )}
-      </EdgeLabelRenderer>
+      <BaseEdge id={id} path={courseOf(points)} interactionWidth={22} data-whole={whole || undefined} data-gate={!!condition || undefined} />
+      {condition && (
+        <EdgeLabelRenderer>
+          <button type="button" data-testid="edge-label" data-conditional={condition.kind} title={condition.pattern || undefined}
+            onClick={(event) => { event.stopPropagation(); openLine({ source, target, x: event.clientX, y: event.clientY }); }}
+            style={{ transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)` }}
+            className="nodrag nopan pointer-events-auto absolute max-w-40 truncate rounded-full border border-flow bg-background px-2 py-0.5 text-micro font-medium text-foreground">
+            {condition.kind === "match" ? "if" : "unless"} {(condition.pattern && plainly(condition.pattern)) || "…"}
+          </button>
+        </EdgeLabelRenderer>
+      )}
     </>
   );
 }

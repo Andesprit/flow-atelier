@@ -112,7 +112,7 @@ const visible = (selector) => page.locator(selector).first().waitFor();
 const click = (selector) => page.locator(selector).click();
 const type = (selector, value) => page.locator(selector).fill(value);
 async function checkPreview() {
-  await visible('[aria-label="Review before launch"] code');
+  await visible('[aria-label="Review before launch"] pre');
   return page.locator('[aria-label="Review before launch"]').first().innerText();
 }
 // The review names the folder only when it is not the one in the field.
@@ -148,7 +148,7 @@ try {
   const launch = '[data-testid="run-conduit"]';
   const code = "private-value-592819";
   const script = "echo began >> starts.txt && sleep 4 && echo done >> results.txt";
-  assert.match(await checkPreview(), /Project recipe/);
+  assert.match(await checkPreview(), /Project workflow/);
   assert.match(await text("body"), /unavailable[\s\S]*cannot run/i);
   await type("#input-note", code);
   await type("#run-path", join(first, "subfolder"));
@@ -178,12 +178,12 @@ try {
   console.log("PASS broken recipe listing, ephemeral inputs, close/reopen and exactly one execution");
 
   await click('[href="/kanban"]');
-  await getButton("Add task to todo").click();
-  await getButton(/Run an existing/).click();
-  await getButton(/01 review/).click();
+  await getButton("Add", { exact: true }).click();
+  await getButton(/A workflow/).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Local review/ }).click();
   await checkPreview();
   await page.getByRole("dialog").locator('input[placeholder="safe"]').fill("board-ready");
-  await getButton("add conduit").click();
+  await getButton("Add to the board").click();
   await page.getByRole("dialog").waitFor({ state: "hidden" });
 
   await click('[data-testid="task-card"] h3 button');
@@ -206,13 +206,13 @@ try {
   console.log("PASS board launched one reviewed command with the chosen inputs");
 
   await click('nav [href="/designer"]');
-  await getButton("open conduit").click();
-  await getButton("review Local review").click();
+  await getButton(/open another workflow/).click();
+  await getButton(/Local review/).click();
   await page.getByText("Write once", { exact: true }).first().click();
   const description = page.getByRole("complementary").getByRole("textbox").nth(1);
   assert.equal(await description.inputValue(), "Write once");
   await description.fill("Write once edited");
-  await getButton("save conduit").click();
+  await getButton("Save workflow").click();
 
   await visible("#run-path");
   await page.reload();
@@ -232,13 +232,13 @@ try {
   assert.equal(await serve(second), origin);
   await navigate(origin + "/dashboard");
   const otherPreview = await checkPreview();
-  assert.match(otherPreview, /Project recipe/);
+  assert.match(otherPreview, /Project workflow/);
   assert.ok(!otherPreview.includes(first));
   await checkRunFolder(second);
   assert.equal(await page.locator("#input-note").inputValue(), "");
   assert.ok(!(await page.getByRole("checkbox", { name: /remember this folder/i }).isChecked()));
   await click('nav [href="/kanban"]');
-  await getButton("Add task to todo").waitFor();
+  await getButton("Add", { exact: true }).waitFor();
   assert.equal(await page.locator('[data-testid="task-card"]').count(), 0);
   await click('nav [href="/dashboard"]');
   await type("#run-path", join(second, ".atelier"));
@@ -248,13 +248,13 @@ try {
   await rm(join(second, ".atelier/conduits/review/conduit.yaml"));
   await page.reload();
   const globalPreview = await checkPreview();
-  assert.match(globalPreview, /Global recipe/);
+  assert.match(globalPreview, /Global workflow/);
   assert.equal(await page.locator("#run-path").inputValue(), second);
   assert.equal(await page.locator("#input-note").inputValue(), "");
   assert.ok(!(await page.getByRole("checkbox", { name: /remember this folder/i }).isChecked()));
   console.log("PASS same address and name, independent project path, board and inputs, global fallback");
 
-  await getButton(/scheduled/).click();
+  await page.getByRole("tab", { name: /Scheduled/ }).click();
   await page.getByText("Scheduler off", { exact: true }).waitFor();
   await page.goto("about:blank");
   assert.equal(await serve(second, true), origin);
@@ -295,7 +295,7 @@ try {
   assert.equal(status.entries[0].timezone, "UTC");
   assert.ok(status.entries[0].next_fire);
   await page.reload();
-  await getButton(/scheduled/).click();
+  await page.getByRole("tab", { name: /Scheduled/ }).click();
   await page.getByText("Scheduler active", { exact: true }).first().waitFor();
   await until(async () => (await file(join(second, "global.txt"))) === "global");
   await until(async () => !!(await request("/schedules/status")).entries[0].last_flow_id);

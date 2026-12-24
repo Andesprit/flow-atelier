@@ -26,7 +26,7 @@ it("clears unsaved inputs and paths when the same name changes project, source o
   const run = vi.fn();
   const form = (path: string, scope: string) => <InputForm conduit={review(path, scope)} onRun={run} />;
   const { rerender } = render(form("/A", "project-A"));
-  const path = () => screen.getByLabelText("Working directory") as HTMLInputElement;
+  const path = () => screen.getByLabelText("Folder") as HTMLInputElement;
   const text = () => screen.getByLabelText("text") as HTMLInputElement;
   fireEvent.change(path(), { target: { value: "/A/folder" } });
   fireEvent.click(screen.getByLabelText(/Remember this folder/));
@@ -34,7 +34,7 @@ it("clears unsaved inputs and paths when the same name changes project, source o
   fireEvent.blur(text());
   expect(JSON.stringify(localStorage) + JSON.stringify(sessionStorage)).not.toContain("sensitive value");
   expect(screen.getByTestId("run-conduit").hasAttribute("disabled")).toBe(true);
-  await screen.findByText(/harness:codex · read-only/);
+  await screen.findByText(/Codex, can only read/);
   fireEvent.click(screen.getByTestId("run-conduit"));
   expect(run).toHaveBeenCalledWith({ text: "sensitive value" }, "/A/folder", "digest");
   rerender(form("/B", "project-B"));

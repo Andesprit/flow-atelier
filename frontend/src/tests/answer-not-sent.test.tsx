@@ -130,7 +130,7 @@ describe("HITL form draft", () => {
     const view = render(<HitlSection hitl={question("q1")} onRespond={onRespond} />);
     const field = () => screen.getByRole("textbox") as HTMLInputElement;
     fireEvent.change(field(), { target: { value: "ship it" } });
-    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    fireEvent.click(screen.getByRole("button", { name: "Answer" }));
     expect(onRespond).toHaveBeenCalledWith({ response: "ship it" });
     view.rerender(<HitlSection hitl={question("q1")} onRespond={onRespond} />);
     expect(field().value).toBe("ship it");
@@ -141,8 +141,20 @@ describe("HITL form draft", () => {
   it("still rejects an empty answer", () => {
     const onRespond = vi.fn();
     render(<HitlSection hitl={question("q1")} onRespond={onRespond} />);
-    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    fireEvent.click(screen.getByRole("button", { name: "Answer" }));
     expect(onRespond).not.toHaveBeenCalled();
     expect(screen.getByText("response is required")).toBeTruthy();
+  });
+
+  it("asks for a yes or a no when that is all that counts", () => {
+    const onRespond = vi.fn();
+    const inputs = [{ name: "ok", description: "Release it? [y or yes approves, anything else rejects]" }];
+    render(<HitlSection hitl={{ ...question("q1"), inputs }} onRespond={onRespond} />);
+    expect(screen.getByText("Release it?")).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    expect(onRespond).toHaveBeenLastCalledWith({ ok: "no" });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onRespond).toHaveBeenLastCalledWith({ ok: "yes" });
   });
 });

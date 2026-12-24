@@ -2,16 +2,32 @@
 
 Start the server with `atelier serve`, open the address it prints and choose
 **Dashboard**. The page it opens on is [the workspace](workspace.md). Use
-`--no-scheduler` when you only want the dashboard and API. In the Designer,
-open a conduit to edit its tasks and dependencies. An agent task has a
-`permissions` choice, and a loop with a stop condition can fail at its first
-failed try. Saving keeps the fields the Designer has no control for.
+`--no-scheduler` when you only want the dashboard and API.
 
-![Flow Atelier Designer](../img/designer.jpg)
+These pages call a conduit a **workflow** and its tasks **steps**. Every
+workflow is drawn as a line that splits where steps run side by side and joins
+again where the next step waits for them.
 
-A conduit whose file does not load is listed below the others with the error
-`atelier check` gives. It cannot be run until the file is fixed; reload the
-page then.
+Choose a workflow to see its inputs and what each step will do before you run
+or schedule it. A workflow whose file does not load is listed below the others
+with the error `atelier check` gives. It cannot be run until the file is fixed;
+reload the page then.
+
+## Designer
+
+Open a workflow to change it, or start a new one. Press the **+** under a step
+to go on from it, and choose a step to edit it. An agent step has a permissions
+choice, and a loop with a stop condition can fail at its first failed try.
+Saving keeps the fields the Designer has no control for. **Workflow file** shows
+the YAML.
+
+![The Designer with a workflow that runs three tests side by side and asks before the merge](../img/designer.jpg)
+
+## Board
+
+**Kanban** has a column for what is to do, in progress and done. Add a workflow
+or one task for an agent, and drag its card to **In progress** to start it. A
+card says when its run needs you.
 
 ## Runs outlive the page
 
@@ -26,8 +42,9 @@ resume them.
 
 ## Run pages
 
-Every run also has a page at `/runs/<flow_id>`: a map of its tasks with the
-ones running now framed, and the log of whichever task you click. It works for
+Every run also has a page at `/runs/<flow_id>`: the drawing of its steps, blue
+as far as the run has come and yellow where it waits for you, and the log of
+whichever step you click. It works for
 runs started from the CLI, the dashboard or the scheduler. The server follows
 the run's files and pushes each new line over `/ws/flows/<flow_id>` within a
 quarter second, shell output included.

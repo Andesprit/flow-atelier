@@ -10,7 +10,7 @@ import {
   type DragStartEvent,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { startTask } from "@/runner/engine";
 import { useStoreWithEqualityFn } from "zustand/traditional";
 import { useTaskStore } from "@/runner";
@@ -28,6 +28,9 @@ import type { Task, ColumnId } from "@/types/task";
 import type { LiveRun } from "@/hooks/useConduit";
 import { USE_MOCK } from "@/config/env";
 import { cancelTask as cancelEngine } from "@/runner";
+import { Button } from "@/components/ui/button";
+import { IconButton } from "@/features/work/ui";
+import { BoardCard } from "./components/BoardCard";
 import { TaskCard } from "./components/TaskCard";
 import { TaskCardRunning } from "./components/TaskCardRunning";
 import { KanbanColumn } from "./components/KanbanColumn";
@@ -91,12 +94,11 @@ function dateFilterRange(preset: DatePreset, customFrom?: string, customTo?: str
 
 const ALL_PROJECTS = "__all__";
 
-// Each column says what to do next rather than "— empty —", which told the
-// reader nothing they could not already see.
+/** What to do next where there is nothing. */
 const EMPTY_COLUMN: Record<ColumnId, string> = {
-  todo: "Nothing queued. Use + Add to set up a task or conduit run.",
-  in_progress: "Nothing running. Drag a task here, or press run on its card, to start it.",
-  done: "No finished runs yet. Completed tasks land here with their logs.",
+  todo: "Nothing waits here. Add a workflow or a step to run later.",
+  in_progress: "Nothing runs. Drag a card here to start it, or open the card and press Run.",
+  done: "What is done comes here, with its log.",
 };
 
 const ALLOWED_DROPS: Partial<Record<ColumnId, ColumnId[]>> = {
@@ -291,96 +293,60 @@ export function Kanban() {
   }, [showAllProjects, activeProject.id]);
 
   return (
-    <div className="min-h-full px-4 py-6 lg:px-10 lg:py-10">
-      {/* The 52px serif title that used to sit here repeated the active nav
-          item; the top bar's wordmark carries the brand voice now. */}
-      <header className="mx-auto mb-6 flex max-w-[1280px] items-baseline justify-between gap-4 border-b border-border pb-4 lg:mb-8">
-        <h1 className="font-display text-head text-foreground">
-          Run a task
-        </h1>
+    <div className="flex min-h-full flex-col lg:h-full">
+      <header className="flow-sky flex shrink-0 items-center gap-2 border-b px-4 max-lg:h-auto max-lg:flex-wrap max-lg:py-2.5 lg:px-5">
+        <h1 className="mr-2 text-panel font-semibold max-lg:w-full">Board</h1>
+        <Select value={activeProjectId} onValueChange={handleProjectSwitch}>
+          <SelectTrigger aria-label="Filter by project" className="h-8 w-auto max-w-52 gap-2 pointer-coarse:h-10">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_PROJECTS}>All projects</SelectItem>
+            {projects.map((p) => (
+              <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+            ))}
+            <SelectItem value="__new__">New project…</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={datePreset} onValueChange={(v) => setDatePreset(v as DatePreset)}>
+          <SelectTrigger aria-label="Filter by date" className="h-8 w-auto gap-2 pointer-coarse:h-10">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {DATE_OPTIONS.map((opt) => (
+              <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {datePreset === "custom" && (
+          <DateRangePicker
+            from={customDateFrom}
+            to={customDateTo}
+            onConfirm={(f, t) => {
+              setCustomDateFrom(f);
+              setCustomDateTo(t);
+            }}
+          />
+        )}
+        {!showAllProjects && (
+          <IconButton label="Delete this project" title={projectHasRunningTasks ? "Something still runs in this project" : undefined} disabled={projectHasRunningTasks} onClick={() => setDeleteProjectOpen(true)}><Trash2 /></IconButton>
+        )}
+        <Button type="button" size="sm" onClick={() => { setEditTask(undefined); setAddOpen(true); }} className="ml-auto"><Plus className="size-4" aria-hidden /> Add</Button>
       </header>
 
-      <div className="mx-auto max-w-[1280px]">
-        {/* Toolbar: project + date dropdowns. These were native <select>s,
-            which rendered OS chrome in the middle of a page where every other
-            control is custom, and killed their own focus ring with
-            outline-none. ui/select.tsx already existed, unused. */}
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <Select value={activeProjectId} onValueChange={handleProjectSwitch}>
-            <SelectTrigger aria-label="Filter by project" className="h-9 w-auto min-w-[160px] gap-2 text-label">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_PROJECTS}>All projects</SelectItem>
-              {projects.map((p) => (
-                <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-              ))}
-              <SelectItem value="__new__">+ New project</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select value={datePreset} onValueChange={(v) => setDatePreset(v as DatePreset)}>
-            <SelectTrigger aria-label="Filter by date" className="h-9 w-auto min-w-[140px] gap-2 text-label">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {DATE_OPTIONS.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          {datePreset === "custom" && (
-            <DateRangePicker
-              from={customDateFrom}
-              to={customDateTo}
-              onConfirm={(f, t) => {
-                setCustomDateFrom(f);
-                setCustomDateTo(t);
-              }}
-            />
-          )}
-
-          {/* Was a full-weight bordered button in the toolbar's top-right — the
-              most prominent control on the page was the destructive one, while
-              the primary "+ add" sits at 12px inside a column header. Demoted
-              to a quiet text action; the confirm dialog is still the guardrail. */}
-          <div className="ml-auto">
-            {!showAllProjects && (
-              <button
-                type="button"
-                disabled={projectHasRunningTasks}
-                onClick={() => setDeleteProjectOpen(true)}
-                className="flex h-9 cursor-pointer items-center gap-1.5 rounded-sm px-2 text-mini font-medium first-letter:uppercase text-muted-foreground transition-colors hover:text-destructive focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-muted-foreground"
-              >
-                <Trash2 className="size-3" aria-hidden />
-                Delete project
-              </button>
-            )}
-          </div>
-        </div>
-
-        <DndContext
-          sensors={sensors}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-          onDragCancel={handleDragCancel}
-        >
-        <div className="grid gap-4 grid-cols-1 lg:grid-cols-3">
+      <DndContext
+        sensors={sensors}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        onDragCancel={handleDragCancel}
+      >
+        <div className="grid min-h-0 w-full max-w-[1600px] flex-1 grid-cols-1 gap-x-8 gap-y-8 px-4 pt-6 lg:grid-cols-3 lg:grid-rows-[minmax(0,1fr)] lg:px-5">
           {KANBAN_COLUMNS.map((col) => {
-            let colTasks = tasks
+            const colTasks = filterByDate(col.id, tasks
               .filter((t) => t.column === col.id && projectFilter(t))
-              .sort((a, b) => b.createdAt - a.createdAt);
-            colTasks = filterByDate(col.id, colTasks);
-
+              .sort((a, b) => b.createdAt - a.createdAt));
             return (
-              <KanbanColumn
-                key={col.id}
-                id={col.id}
-                title={col.title}
-                count={colTasks.length}
-                onAdd={col.id === "todo" ? () => { setEditTask(undefined); setAddOpen(true); } : undefined}
-              >
+              <KanbanColumn key={col.id} id={col.id} title={col.title} count={colTasks.length}>
                 {colTasks.map((t) => (
                   <CardSelector
                     key={t.name}
@@ -391,31 +357,15 @@ export function Kanban() {
                     onCancelRun={conduitCancel}
                   />
                 ))}
-                {colTasks.length === 0 && (
-                  <p className="rounded-md bg-card px-3.5 py-4 text-body leading-relaxed text-muted-foreground">
-                    {EMPTY_COLUMN[col.id]}
-                  </p>
-                )}
+                {colTasks.length === 0 && <p className="max-w-[36ch] text-body text-muted-foreground">{EMPTY_COLUMN[col.id]}</p>}
               </KanbanColumn>
             );
           })}
         </div>
         <DragOverlay dropAnimation={null}>
-          {activeTask && (
-            <div className="h-[80px] rounded-md border border-primary/60 bg-card px-3 py-2.5 shadow-lg">
-              <div className="min-w-0 font-mono text-data leading-snug text-foreground line-clamp-1">
-                {activeTask.name}
-              </div>
-              {activeTask.description && (
-                <div className="mt-1 text-body leading-snug text-muted-foreground line-clamp-1">
-                  {activeTask.description}
-                </div>
-              )}
-            </div>
-          )}
+          {activeTask && <BoardCard task={activeTask} conduit={getConduitCached(activeTask.name)} className="border-primary shadow-lg" />}
         </DragOverlay>
-        </DndContext>
-      </div>
+      </DndContext>
 
       <TaskDrawer
         taskName={selectedName}

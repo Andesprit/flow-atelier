@@ -6,6 +6,7 @@ import { createTask, updateTaskData } from "@/runner/engine";
 import { loadProjects } from "@/services/storage/projects";
 import { submittedInputs, type ConduitTask, type ToolType } from "@/types/conduit";
 import type { Task } from "@/types/task";
+import { toolLabel } from "@/constants/tools";
 
 export type Step = "pick" | "conduit-select" | "conduit-inputs" | "task-nodes" | "node-detail" | "run-task";
 
@@ -120,8 +121,8 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
 
   const saveNode = () => {
     const errors: Record<string, string> = {};
-    if (!nodeForm.name.trim()) errors.name = "Name is required";
-    if (!nodeForm.description.trim()) errors.description = "Description is required";
+    if (!nodeForm.name.trim()) errors.name = "It needs a name";
+    if (!nodeForm.description.trim()) errors.description = "It needs a description";
     if (Object.keys(errors).length) { setFieldErrors(errors); return; }
     setFieldErrors({});
 
@@ -185,16 +186,16 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
 
   const stepTitle = () => {
     if (isEditing) return editTask!.name;
-    return step === "node-detail" ? "Configure task" : "New task";
+    return step === "conduit-inputs" ? conduit.name : step === "node-detail" ? toolLabel(selectedTool) : "Add to the board";
   };
 
   const stepDesc = () => {
-    if (step === "pick") return "Choose type";
-    if (step === "conduit-select") return "Pick a conduit";
-    if (step === "conduit-inputs") return `Fill inputs · ${conduit.name}`;
-    if (step === "task-nodes") return "Add nodes to build your task";
-    if (step === "node-detail") return "Configure this task";
-    if (step === "run-task") return "Configure & run";
+    if (step === "pick") return "It waits in To do until you start it.";
+    if (step === "conduit-select") return "Which workflow?";
+    if (step === "conduit-inputs") return conduit.description || "What it needs to start.";
+    if (step === "task-nodes") return "What does it?";
+    if (step === "node-detail") return "Say what it has to do.";
+    if (step === "run-task") return editTask?.description || "Check it, then run it.";
     return "";
   };
 

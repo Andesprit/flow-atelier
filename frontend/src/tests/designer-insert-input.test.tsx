@@ -25,7 +25,7 @@ function insert(tool: ToolType, text: string, input: string, at = text.length) {
   );
   const body = screen.getByDisplayValue(text, { normalizer: (s) => s }) as HTMLTextAreaElement;
   body.setSelectionRange(at, at);
-  fireEvent.click(screen.getByRole("button", { name: /select input/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Insert an input/ }));
   fireEvent.click(screen.getByRole("button", { name: input }));
   return onUpdateTask.mock.calls[0][1].task;
 }

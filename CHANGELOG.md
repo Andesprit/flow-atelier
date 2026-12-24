@@ -56,6 +56,10 @@
   running or was cut short. It was missing until the step ended.
 - A new look and a new logo. A flow is drawn as a line: it splits where subflows
   start, joins again where they end, and shows where it waits for you.
+- The Dashboard, the Designer, the board and the run pages have the same look.
+  The Designer lays a workflow out by itself, and **+** under a step adds the
+  next one. Approve or reject from the panel of a run. These pages work on a
+  phone.
 - Choose a theme, or make your own and share it as one small file. The page
   follows the light or dark setting of your computer until you choose one.
 - Terminals are not available on Windows yet.

@@ -47,7 +47,7 @@ A test fails, a loop fixes the code until it passes, and two reviews run at once
 The loop, the test and the parallel reviews are real. The agents are simulated
 shell scripts, so the demo needs no AI account. It works in `~/.atelier/demo`.
 
-![The demo's run page with each task's result](https://raw.githubusercontent.com/Andesprit/flow-atelier/main/docs/img/run.jpg)
+![The demo's run page with its steps and the result](https://raw.githubusercontent.com/Andesprit/flow-atelier/main/docs/img/run.jpg)
 
 ## Use the preview in your project
 

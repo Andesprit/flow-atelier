@@ -1,119 +1,43 @@
 import { useMemo } from "react";
-import { cn } from "@/lib/cn";
+import { FlowMap, type MapStep } from "@/features/flow/FlowMap";
+import type { Mark } from "@/features/work/Line";
 import type { RunTask } from "@/types/run";
-import { hereBox, layoutRunMap, NODE_H, NODE_W } from "./layout";
-
-interface Props {
-  tasks: RunTask[];
-  /** Tasks running now; framed as "you are here" while the run is live. */
-  current: string[];
-  selected?: string;
-  onSelect: (task: string) => void;
-}
 
 export function statusLabel(task: RunTask): string {
   switch (task.status) {
     case "running":
-      return task.of > 1 ? `round ${task.iteration} of ${task.of}` : "running";
+      return task.of > 1 ? `Round ${task.iteration} of ${task.of}` : "Running";
     case "completed":
-      return task.iteration > 1 ? `done · ${task.iteration} rounds` : "done";
+      return task.iteration > 1 ? `Done · ${task.iteration} rounds` : "Done";
     case "failed":
-      return task.of > 1 ? `failed · round ${task.iteration}` : "failed";
+      return task.of > 1 ? `Failed · round ${task.iteration}` : "Failed";
     case "pending":
-      return "waiting";
+      return "Not yet";
+    case "cancelled":
+      return "Stopped";
     default:
-      return task.status;
+      return task.status[0]?.toUpperCase() + task.status.slice(1);
   }
 }
 
-// Opaque, so an edge that skips a column passes behind a node, not through it.
-const NODE_STYLE: Record<string, string> = {
-  completed: "border-ok/60 bg-[color-mix(in_oklab,var(--color-ok)_10%,var(--color-card))]",
-  running: "border-2 border-primary bg-card",
-  failed: "border-destructive bg-[color-mix(in_oklab,var(--color-destructive)_10%,var(--color-card))]",
-  pending: "border-dashed border-border bg-card text-muted-foreground",
-  skipped: "border-dashed border-border bg-card text-muted-foreground",
-  cancelled: "border-dashed border-border bg-card text-muted-foreground",
-};
+const MARKS: Record<string, Mark> = { completed: "done", running: "work", failed: "fail", cancelled: "stop" };
 
-const STATUS_TEXT: Record<string, string> = {
-  completed: "text-ok",
-  running: "text-primary",
-  failed: "text-destructive",
-};
+/** How a step goes, as the drawing shows it. `waiting` says that the run waits for the person. */
+export function stateOf(task: RunTask, waiting: boolean, current: string[]): NonNullable<MapStep["state"]> {
+  // With more than one step going, only a question is sure to be the one that waits.
+  const asks = task.status === "running" && (task.tool === "tool:hitl" || (waiting && current.length === 1));
+  return asks ? { mark: "ask", label: "Needs you" } : { mark: MARKS[task.status] ?? "wait", label: statusLabel(task) };
+}
 
-export function RunMap({ tasks, current, selected, onSelect }: Props) {
-  const layout = useMemo(() => layoutRunMap(tasks), [tasks]);
-  const box = hereBox(layout.nodes, current);
-  const byName = new Map(tasks.map((t) => [t.name, t]));
-
-  return (
-    <div className="overflow-x-auto rounded-sm border border-border bg-card/40" data-testid="run-map">
-      <div className="relative" style={{ width: layout.width, height: layout.height }}>
-        <svg
-          width={layout.width}
-          height={layout.height}
-          className="absolute inset-0"
-          aria-hidden="true"
-        >
-          {layout.edges.map((e) => (
-            <path
-              key={`${e.from}->${e.to}`}
-              d={e.d}
-              fill="none"
-              stroke="var(--color-edge)"
-              strokeWidth={1.5}
-              strokeDasharray={byName.get(e.to)?.status === "pending" ? "4 4" : undefined}
-            />
-          ))}
-          {box && (
-            <rect
-              x={box.x}
-              y={box.y}
-              width={box.width}
-              height={box.height}
-              rx={8}
-              fill="none"
-              stroke="var(--color-primary)"
-              strokeWidth={1.5}
-              strokeDasharray="6 4"
-            />
-          )}
-        </svg>
-        {box && (
-          <span
-            className="absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-primary px-2.5 py-0.5 text-mini font-semibold text-primary-foreground"
-            style={{ left: box.x + box.width / 2, top: box.y - 10 }}
-          >
-            You are here
-          </span>
-        )}
-        {layout.nodes.map((n) => {
-          const task = byName.get(n.name)!;
-          const isSelected = n.name === selected;
-          return (
-            <button
-              key={n.name}
-              type="button"
-              aria-pressed={isSelected}
-              title={task.description || undefined}
-              onClick={() => onSelect(n.name)}
-              className={cn(
-                "absolute flex flex-col items-start justify-center gap-0.5 rounded-sm border px-3 text-left font-mono transition-colors hover:border-foreground/60",
-                NODE_STYLE[task.status] ?? "border-border bg-card",
-                isSelected && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
-              )}
-              style={{ left: n.x, top: n.y, width: NODE_W, height: NODE_H }}
-              data-testid={`run-map-node-${n.name}`}
-            >
-              <span className="w-full truncate text-data text-foreground">{n.name}</span>
-              <span className={`text-label ${STATUS_TEXT[task.status] ?? "text-muted-foreground"}`}>
-                {statusLabel(task)}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
+/** A run on the drawing of its workflow: the colour is where it has been. */
+export function RunMap({ tasks, current, waiting = false, selected, onSelect }: {
+  tasks: RunTask[];
+  /** Steps running now, while the run is live. */
+  current: string[];
+  waiting?: boolean;
+  selected?: string;
+  onSelect: (task: string) => void;
+}) {
+  const steps = useMemo(() => tasks.map((task) => ({ ...task, state: stateOf(task, waiting, current) })), [tasks, waiting, current]);
+  return <FlowMap steps={steps} selected={selected} onSelect={onSelect} testId="run-map" />;
 }

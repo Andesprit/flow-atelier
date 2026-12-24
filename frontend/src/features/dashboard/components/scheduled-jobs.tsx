@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { getSchedulerStatus, type SchedulerStatus } from "@/services/api/schedules";
 import type { ScheduledJob } from "@/types/schedule";
-import { cn } from "@/lib/cn";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
-import { Trash2 } from "lucide-react";
-import { FLOW_HISTORY_SCROLL_THRESHOLD } from "@/constants/dashboard";
+import { Plus, Trash2 } from "lucide-react";
+import { runLabel } from "@/features/run/states";
+import { IconButton } from "@/features/work/ui";
 import {
   Dialog,
   DialogContent,
@@ -21,12 +20,12 @@ interface Props {
   onAdd?: () => void;
 }
 
-const DAY_LABELS = ["", "mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const DAY_LABELS = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function fmtDays(job: ScheduledJob): string {
   const { schedule } = job;
   if (schedule.mode === "once") {
-    if (!schedule.runAt) return "once";
+    if (!schedule.runAt) return "Once";
     const d = new Date(schedule.runAt);
     return d.toLocaleDateString([], {
       month: "short",
@@ -58,112 +57,47 @@ export function ScheduledJobs({ jobs, onDelete, onAdd }: Props) {
     return () => { active = false; window.clearInterval(timer); };
   }, [jobs]);
   const entries = new Map(status?.entries.map(entry => [entry.id, entry]));
-  const needsScroll = jobs.length > FLOW_HISTORY_SCROLL_THRESHOLD;
 
   return (
     <div>
-      <p role="status" className="mb-3 text-sm text-muted-foreground">
-        {status ? <>
-          <strong className="text-foreground">{status.active ? "Scheduler active" : "Scheduler off"}</strong> · {status.timezone}
-          {!status.active && <> · Jobs won’t run until you start <code>atelier schedule daemon</code>.</>}
-        </> : status === null ? "Scheduler status unavailable" : "Checking scheduler…"}
-      </p>
-      {onAdd && (
-        <div className="flex justify-end mb-3">
-          <Button variant="outline" size="sm" onClick={onAdd}>
-            + Add
-          </Button>
-        </div>
-      )}
+      <div className="mb-2 flex items-start gap-3">
+        <p role="status" className="min-w-0 flex-1 text-label leading-snug text-muted-foreground">
+          {status ? <>
+            <strong className="font-semibold text-foreground">{status.active ? "Scheduler active" : "Scheduler off"}</strong> · {status.timezone}
+            {!status.active && <span className="block">Nothing runs on its own until you start <code className="font-mono text-mini">atelier schedule daemon</code>.</span>}
+          </> : status === null ? "Scheduler status unavailable" : "Checking the scheduler…"}
+        </p>
+        {onAdd && <Button variant="outline" size="sm" onClick={onAdd}><Plus className="size-4" aria-hidden /> Add</Button>}
+      </div>
 
-      <ScrollArea
-        style={
-          needsScroll
-            ? { height: FLOW_HISTORY_SCROLL_THRESHOLD * 52 }
-            : undefined
-        }
-      >
-        <ul className="divide-y divide-border/60">
-          {jobs.length === 0 && (
-            <li className="py-8 text-center font-mono text-body text-muted-foreground">
-              No scheduled jobs
+      {jobs.length === 0 && <p className="py-6 text-body text-muted-foreground">Nothing is scheduled. Choose a time and a workflow runs on its own.</p>}
+      <ul>
+        {jobs.map((job) => {
+          const entry = entries.get(job.id);
+          const name = job.schedule.name || job.conduitName;
+          const once = job.schedule.mode === "once";
+          return (
+            <li key={job.id} data-testid="scheduled-job-row" data-status={job.status} className="flex items-start gap-2 border-b border-border py-2.5 last:border-b-0">
+              <div className="min-w-0 flex-1 text-label leading-snug text-muted-foreground [overflow-wrap:anywhere]">
+                <p className="truncate text-item font-semibold leading-tight text-foreground">{name}</p>
+                <p>{[name !== job.conduitName && job.conduitName, fmtDays(job) + (once ? ", browser time" : "")].filter(Boolean).join(" · ")}</p>
+                <p>{entry?.folder ?? job.runPath}</p>
+                {entry && <p>{entry.nextFire
+                  ? (status?.active ? "Next " : "Planned while off ") + entry.nextFire.replace("T", " ") + " · " + entry.timezone
+                  : once && job.runsCompleted > 0 ? "It has run" : "No next run"}</p>}
+                {entry?.lastStatus && <p title={entry.lastFlowId ?? undefined}>Last run: {entry.lastStatus === "succeeded" ? "Done" : runLabel(entry.lastStatus)}</p>}
+              </div>
+              {onDelete && <IconButton label={`Delete schedule ${name}`} onClick={() => setPendingDelete(job)}><Trash2 /></IconButton>}
             </li>
-          )}
-          {jobs.map((job) => {
-            const entry = entries.get(job.id);
-            return (
-            <li
-              key={job.id}
-              data-testid="scheduled-job-row"
-              data-status={job.status}
-              className="py-3"
-            >
-              <div className="flex items-center gap-2">
-                <span
-                  aria-hidden
-                  className={cn(
-                    "shrink-0 h-2 w-2 rounded-full",
-                    job.schedule.mode === "once" && job.runsCompleted > 0
-                      ? "bg-[color:var(--color-ok)]"
-                      : "bg-muted-foreground/50",
-                  )}
-                />
-                <span className="truncate font-mono text-body text-foreground">
-                  {job.schedule.name || job.conduitName}
-                </span>
-                <span
-                  className={cn(
-                    "shrink-0 text-micro font-medium first-letter:uppercase",
-                    job.schedule.mode === "once" && job.runsCompleted > 0
-                      ? "text-[color:var(--color-ok)]/60"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {job.schedule.mode === "once"
-                    ? entry?.lastStatus === "failed" ? "failed" : job.runsCompleted > 0 ? "ran" : "pending"
-                    : "recurring"}
-                </span>
-                {onDelete && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`delete schedule ${job.schedule.name || job.conduitName}`}
-                    className="ml-auto h-6 w-6 shrink-0 text-muted-foreground hover:text-destructive"
-                    onClick={() => setPendingDelete(job)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                )}
-              </div>
-              <div className="mt-0.5 truncate pl-4 text-label text-muted-foreground">
-                {fmtDays(job)}{job.schedule.mode === "once" && " · browser time"}
-              </div>
-              <div className="mt-1 pl-4 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                <code>{entry?.folder ?? job.runPath}</code>
-                {entry && <>
-                  <div>{entry.nextFire
-                    ? (status?.active ? "Next " : "Planned while off ") + entry.nextFire.replace("T", " ") + " · " + entry.timezone
-                    : "No next run"}</div>
-                  {entry.lastStatus && <div>Last run {entry.lastStatus}{entry.lastFlowId && " · " + entry.lastFlowId}</div>}
-                </>}
-              </div>
-            </li>
-            );
-          })}
-        </ul>
-      </ScrollArea>
+          );
+        })}
+      </ul>
 
       <Dialog open={!!pendingDelete} onOpenChange={(open) => { if (!open) setPendingDelete(null); }}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Delete schedule</DialogTitle>
-            <DialogDescription>
-              Delete{" "}
-              <span className="font-mono text-foreground">
-                {pendingDelete?.schedule.name || pendingDelete?.conduitName}
-              </span>
-              ? this cannot be undone.
-            </DialogDescription>
+            <DialogTitle>Delete {pendingDelete?.schedule.name || pendingDelete?.conduitName}?</DialogTitle>
+            <DialogDescription>It does not run on its own any more. The workflow and its runs stay.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setPendingDelete(null)}>

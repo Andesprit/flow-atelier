@@ -19,8 +19,8 @@ export function TopBar() {
   const launcher = pathname === "/launch";
   return (
     <header data-testid="top-bar" className="on-frame z-sticky flex h-14 shrink-0 items-center gap-1 bg-frame px-2 sm:gap-2 sm:px-4">
-      {/* A phone has no room for the name beside four 44px nav targets and
-          the toggles. The launch page shows one target, so it keeps it. */}
+      {/* A phone has room for the way to the pages and not for the name too. The bell is in the settings
+          of the workspace. The launch page shows one page, so it keeps the name. */}
       <NavLink
         to="/dashboard"
         aria-label="Flow Atelier home"
@@ -40,7 +40,7 @@ export function TopBar() {
             to={n.to}
             className={({ isActive }) =>
               cn(
-                "flex h-11 items-center rounded-sm px-2 text-label font-medium text-muted-foreground transition-colors hover:text-foreground sm:px-3 sm:text-body lg:h-8 pointer-coarse:h-11",
+                "flex h-11 items-center rounded-sm px-1.5 text-label font-medium text-muted-foreground transition-colors hover:text-foreground sm:px-3 sm:text-body lg:h-8 pointer-coarse:h-11",
                 isActive && "bg-muted text-foreground",
                 launcher && n.to !== "/dashboard" && "hidden sm:flex",
               )
@@ -50,7 +50,7 @@ export function TopBar() {
           </NavLink>
         ))}
       </nav>
-      <NotifyToggle className={launcher ? "hidden sm:inline-flex" : undefined} />
+      <NotifyToggle className="max-sm:hidden" />
       <ThemesButton />
     </header>
   );

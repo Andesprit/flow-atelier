@@ -11,9 +11,13 @@ const SIGNS: Partial<Record<Mark, ReactNode>> = {
   done: <path d="m5.5 10.3 3 3 6-6.6" />, fail: <path d="m6.5 6.5 7 7m0-7-7 7" />, stop: <path d="M7 10h6" />,
 };
 
-function Sign({ mark, label, beside }: { mark: Mark; label?: string; beside?: boolean }) {
+export function Sign({ mark, label, beside, loose }: {
+  mark: Mark; label?: string; beside?: boolean;
+  /** It stands where it is put, and not on the line of a conversation. */
+  loose?: boolean;
+}) {
   return (
-    <span data-mark={mark} data-beside={beside || undefined} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} className="flow-mark">
+    <span data-mark={mark} data-beside={beside || undefined} data-loose={loose || undefined} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} className="flow-mark">
       {mark === "ask" ? "?" : SIGNS[mark] && <svg viewBox="0 0 20 20">{SIGNS[mark]}</svg>}
     </span>
   );

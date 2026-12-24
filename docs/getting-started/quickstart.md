@@ -45,7 +45,7 @@ cp -R ~/.atelier/demo/.atelier/conduits/demo .atelier/conduits/
 atelier run demo
 ```
 
-![The demo's run page with each task's result](../img/run.jpg)
+![The demo's run page with its steps and the result](../img/run.jpg)
 
 Then try it in your own project:
 

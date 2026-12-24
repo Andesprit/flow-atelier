@@ -159,8 +159,8 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
       { type: "agent_input_request", flowId: "c1", requestId: "r-9", prompt: "which colour?", task: "ask" },
     );
     const chip = screen.getByTestId("active-work");
-    expect(chip.textContent).toContain("1 waiting");
-    expect(chip.getAttribute("aria-label")).toMatch(/slow is waiting on you \(dashboard\)/);
+    expect(chip.textContent).toContain("1 needs you");
+    expect(chip.getAttribute("aria-label")).toMatch(/slow needs you \(Dashboard\)/);
     expect(screen.queryByTestId("flow-drawer")).toBeNull();
 
     // Back to the controls through the chip; history is read fresh.
@@ -325,21 +325,21 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
     const list = await screen.findByRole("list", { name: "Runs going" });
     const links = within(list).getAllByRole("link");
     expect(links.map((l) => l.getAttribute("aria-label"))).toEqual([
-      "slow is running (dashboard). Open its controls.",
-      "slow is running (kanban). Open its controls.",
+      "slow is running (Dashboard). Open its controls.",
+      "slow is running (Kanban). Open its controls.",
     ]);
 
     // Cancel the dashboard run from its own drawer.
     fireEvent.click(links[0]);
     await settle();
-    fireEvent.click(within(screen.getByTestId("flow-drawer")).getByRole("button", { name: /cancel/i }));
-    const confirm = await screen.findByRole("dialog", { name: "Cancel run?" });
-    fireEvent.click(within(confirm).getByRole("button", { name: /^cancel run$/i }));
+    fireEvent.click(within(screen.getByTestId("flow-drawer")).getByRole("button", { name: "Stop" }));
+    const confirm = await screen.findByRole("dialog", { name: "Stop this run?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Stop" }));
     await settle();
     serve(dSock, { type: "flow_failed", flowId: "d1", error: "cancelled" });
     expect(dSock.sent.filter((m) => m.type === "cancel")).toEqual([{ type: "cancel", flowId: "d1" }]);
     expect(kSock.sent.some((m) => m.type === "cancel")).toBe(false);
-    expect(screen.getByTestId("active-work").getAttribute("aria-label")).toMatch(/\(kanban\)/);
+    expect(screen.getByTestId("active-work").getAttribute("aria-label")).toMatch(/\(Kanban\)/);
 
     serve(kSock, { type: "flow_complete", flowId: "k1" });
     expect(screen.queryByTestId("active-work")).toBeNull();
@@ -366,7 +366,7 @@ describe("live runs outlive the screen they started on", { timeout: 30_000 }, ()
     serve(kSock, { type: "attached", runs: [run("k1", "late"), run("k2", "slow")] });
 
     expect(screen.queryByTestId("flow-drawer")).toBeNull();
-    expect(screen.getByTestId("active-work").textContent).toContain("1 waiting");
+    expect(screen.getByTestId("active-work").textContent).toContain("1 needs you");
     const cards = Object.fromEntries(
       useTaskStore.getState().tasks.map((t) => [t.name, [t.column, t.flow?.flowId]]),
     );

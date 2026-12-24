@@ -116,6 +116,7 @@ export function Effects({ review, space }: { review: Review; space: string }) {
   return (
     <div className="grid gap-2 text-label text-muted-foreground [overflow-wrap:anywhere]">
       {review.effects.map((line, index) => <p key={index} className="whitespace-pre-wrap font-mono">{line}</p>)}
+      {review.effects.some((line) => / · harness:\S+ · full\b/.test(line)) && <p>Agents with full access do everything without a question.</p>}
       {review.effects.some((line) => line.includes("harness:")) && <p>Agents send data to your provider and use your quota.</p>}
       {review.file.startsWith(`${space}/`)
         ? <button type="button" className="justify-self-start text-primary hover:underline" onClick={() => openNamed(space, review.file)}>Open {review.file.slice(space.length + 1)}</button>

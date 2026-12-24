@@ -55,6 +55,10 @@ its model, and what it may do:
 | Edit files | Edit on its own, and ask before other steps. |
 | Full access | Everything, without asking. |
 
+What an agent does without a question also depends on its own settings. Codex
+runs commands that only read, and a command that you allowed for good in Codex
+or Claude Code is not asked about here either.
+
 Not every agent can be held to a level. A `*` beside the level means this one
 cannot; hover over it for the reason.
 
@@ -269,7 +273,9 @@ Keys are left out of what the agent reads, too. Both go by the usual shapes of
 keys, so look at a workflow yourself before you share it.
 
 A card in the conversation runs the workflow or opens its file. Run it once and
-read the result before you rely on it. You can also ask any agent for a new
+read the result before you rely on it. Its agents often have full access: they
+work without the questions that you answered in the chat. Before the first run,
+the page says so. To limit a step, open the workflow in the Designer. You can also ask any agent for a new
 workflow, or to change one, in your own words.
 
 After a failure, or when Atelier was closed in the middle, **Continue** keeps the

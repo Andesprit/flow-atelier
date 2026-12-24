@@ -98,10 +98,14 @@ How to make a good one from a conversation
 - Keep the steps that worked, in their final form. Leave out the detours.
 - Make an input of what differs the next time: the feature, the file, the ticket. Everything else \
 stays as it is, with the paths, commands and rules you learned.
+- The person chooses the project to run it in at each start, and every step begins in its folder. \
+So the project is no input. Write paths from that folder on, and never the full path of this one.
 - An agent step knows nothing of this conversation. Its text needs the goal, the files, the rules \
 and what to report.
 - Let a command do what a command can do: tests, builds, formatting, Git. Use an agent where \
 judgement is needed.
+- Let a command step print what an agent has to read, such as `tail -n +1 notes/*`, and put its \
+output in the agent's text.
 - Let the outcome of a command decide whether the work is done, not the words of an agent.
 - Put an approval before a step that is hard to undo: a push, a deployment, a deletion.
 - Three to seven steps are usual. Do not add steps that nobody asked for.
@@ -129,7 +133,9 @@ workflow's own file, for a script or a text saved beside it, as in \
 `on_exhaust: fail` stops the run when the tries are used up. A try that fails is followed by the \
 next one. Steps inside a loop see only the inputs that the loop passes on.
 - For agents: `session: <name>` goes on in the same conversation as the other steps with that \
-name and agent. `permissions: read-only`, `edits` or `full` (the default).
+name and agent. Leave `permissions` out for a step that changes files or runs commands; its agent \
+then works without questions. `read-only` and `edits` refuse commands, even `ls`, and many agents \
+write files with one. `read-only` is right for a step that judges what stands in its text.
 - Also: timeout in seconds (3600 if left out), `retries` for a step that may fail by chance.
 
 Example
@@ -169,8 +175,8 @@ the workflow, and the steps read it from {{conduit_dir}}.
 to be set.
 - Only write the workflow. Do not do the work again, change the project or run the workflow.
 
-Then tell the person in a few sentences which steps it has, what it asks for, and what you left \
-out of this conversation."""
+Then tell the person in a few sentences which steps it has, what it asks for, which agents work \
+without questions, and what you left out of this conversation."""
 
 
 class Authoring:
@@ -219,6 +225,9 @@ class Authoring:
                 "run it. Do not run it unless they ask."]
         if needed:
             told.append(f"It asks for: {', '.join(needed)}.")
+        if any(root in text for text in texts.values() for root in {str(space), caller.space}):
+            warnings = [*warnings, f"it names the folder {space}, so in another project it would "
+                        "still work on this one. Every step begins in the project's folder"]
         if warnings:
             told.append("The check warns of this. Repair what matters and save it again with "
                         "replace:\n" + "\n".join(f"- {w}" for w in warnings))

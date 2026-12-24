@@ -96,6 +96,15 @@ def test_a_long_flow_still_fits(serve, project, asked, monkeypatch):
     assert len(text) < 3200 and "Begin here" in text and "run 39" in text and "left out" in text
 
 
+def test_a_workflow_that_names_its_own_folder_is_warned_of(serve, project):
+    client = serve(turns=[])
+    id = new_chat(client, project)
+    tied = GREET.replace("echo", f"cd {project} && echo")
+    assert "in another project" in use(client, id, "save_workflow", definition=tied)
+    assert "in another project" not in use(client, id, "save_workflow", definition=GREET,
+                                           replace=True)
+
+
 def test_a_key_that_was_used_is_not_told_and_not_saved(serve, project):
     client = serve(turns=[{"chunks": ["ok"]}])
     id = new_chat(client, project, "Log in with password: swordfish9")

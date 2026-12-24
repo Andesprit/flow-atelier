@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { cn } from "@/lib/cn";
-import { open, openChat, openTerminal, viewOf } from "./actions";
+import { chooseWorkflow, open, openChat, openTerminal, viewOf } from "./actions";
 import { api } from "./api";
 import { BrowserPane } from "./BrowserPane";
 import { ChangesPane } from "./ChangesPane";
@@ -269,7 +269,7 @@ export function Start({ space, pane }: { space: string; pane?: string }) {
         <div className="mt-5 grid gap-px rounded-md border border-border bg-card p-1 shadow-md">
           <button type="button" className={cn(choice, "font-medium [&>svg]:text-primary")} onClick={() => void openChat(space, where)}><MessageSquarePlus />New flow<kbd className={hint}>{keys("Alt+N")}</kbd></button>
           <button type="button" className={choice} onClick={() => void openTerminal(space, where)}><SquareTerminal />Open a terminal<kbd className={hint}>{keys("Mod+J")}</kbd></button>
-          <button type="button" className={choice} onClick={() => open(space, { kind: "workflow", ref: "" }, where)}><Workflow />Run a workflow</button>
+          <button type="button" className={choice} onClick={() => chooseWorkflow(space, where)}><Workflow />Run a workflow</button>
           <button type="button" className={choice} onClick={() => open(space, { kind: "browser", ref: "" }, where)}><AppWindow />View a local site</button>
           <button type="button" className={choice} onClick={() => showPast(space)}><History />Go on with an earlier conversation</button>
         </div>

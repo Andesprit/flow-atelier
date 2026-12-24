@@ -231,11 +231,22 @@ the web.
 
 ## Workflows
 
-A workflow answers in a flow, as an agent does. Choose it where you choose the
-agent, or type `/` and its name. Your message fills in its main input, and the
-other inputs are fields above it. **Options** shows and hides those with a usual
-value. Before the first run, the page lists what the workflow may do. A workflow
-that changes after you read that does not run until you read it again.
+A new flow begins in one of two ways: **Chat** with an agent, or **Run a
+workflow**. The second lists the workflows of this folder, those for every
+folder, and those of your other projects. Choose one, and then:
+
+- **What it needs.** Each input is a field that shows its usual value. What you
+  leave empty gets that value. When nothing has to be filled in, the button says
+  **Run with the defaults**.
+- **Where it runs.** Click the name of the folder in the title to choose another
+  project, or run it in a new worktree. The workflow stays where it is saved, so
+  one workflow can serve all your projects.
+
+Before the first run, the page lists what the workflow may do. A workflow that
+changes after you read that does not run until you read it again.
+
+You can also type `/` and the name of a workflow in any flow. Your message fills
+in its main input. **Options** shows and hides the inputs with a usual value.
 
 The flow shows each step as it happens: what a command prints, what an agent
 does, and the steps of a workflow inside a workflow. Questions and approvals
@@ -243,11 +254,19 @@ appear above the message box. The result comes last. Send another message to run
 it again, or choose an agent to go on from the result: it is told what the
 workflow did.
 
-When a flow went well and you will need it again, choose **Make a workflow of
-it** in its menu. The agent keeps the steps that worked, makes inputs of what
-differs the next time, and saves the workflow in the project's `.atelier`
-folder. Atelier checks it first, and refuses one that cannot run. A card in the
-conversation runs it or opens its file. You can also ask any agent for a new
+### Turn a chat into a workflow
+
+When a flow went well and you will need it again, choose **Turn into a workflow**
+where the flow ended, or in its menu. Say what will be different each time, or
+leave that empty. The agent then reads all that was done: every message, the
+commands and how they ended, the changed files, your answers, and what the
+subflows and other agents did. It keeps the steps that worked, makes inputs of
+what differs, and saves the workflow in the project's `.atelier` folder. Atelier
+checks it first, and refuses one that cannot run. A very long flow is shortened
+for the agent.
+
+A card in the conversation runs the workflow or opens its file. Run it once and
+read the result before you rely on it. You can also ask any agent for a new
 workflow, or to change one, in your own words.
 
 After a failure, or when Atelier was closed in the middle, **Continue** keeps the

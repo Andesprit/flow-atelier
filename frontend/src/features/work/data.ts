@@ -53,9 +53,16 @@ export function useFiles(space: string): { files: string[]; truncated: boolean }
 
 export const filesChanged = () => useData.setState((s) => ({ stamp: s.stamp + 1 }));
 
-export async function loadWorkflows(space: string): Promise<void> {
-  const found = await api.workflows(space);
-  useData.setState((s) => ({ workflows: { ...s.workflows, [space]: found } }));
+const reading = new Map<string, Promise<void>>();
+
+export function loadWorkflows(space: string): Promise<void> {
+  const running = reading.get(space);
+  if (running) return running;
+  const work = api.workflows(space)
+    .then((found) => useData.setState((s) => ({ workflows: { ...s.workflows, [space]: found } })))
+    .finally(() => reading.delete(space));
+  reading.set(space, work);
+  return work;
 }
 
 /** The folder's workflows, read again when its files change. */

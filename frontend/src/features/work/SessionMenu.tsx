@@ -6,13 +6,14 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { act, addTo, archive, bring, copyChat, deleteFlows, pin, rename, sideFlow, wake, workflowOf } from "./actions";
+import { act, archive, bring, copyChat, deleteFlows, pin, rename, sideFlow, wake, workflowOf } from "./actions";
 import { api } from "./api";
 import { placeOf, useData } from "./data";
 import { openWindow } from "./layout";
 import { askMove } from "./Move";
 import { askSnooze } from "./Snooze";
 import { useWork } from "./store";
+import { canTurnInto, turnInto } from "./TurnInto";
 import type { Session, Worktree } from "./types";
 import { copyText, isTouch, RenameBox, type MenuItem } from "./ui";
 
@@ -122,11 +123,8 @@ export function useSessionItems(session: Session | undefined): {
   }
   if (session.kind === "agent") {
     items.push({ label: "Make a copy", icon: <CopyPlus />, onSelect: () => void copyChat(session.space, session.id) });
-    if (!session.archived && !workflowOf(session.harness) && session.title !== "New flow") {
-      items.push({
-        label: "Make a workflow of it", hint: "To run it again with other inputs", icon: <Workflow />,
-        onSelect: () => addTo(session, "Make an Atelier workflow of what we did here, so that I can run it again with other inputs."),
-      });
+    if (canTurnInto(session)) {
+      items.push({ label: "Turn into a workflow", hint: "To run it again with other inputs", icon: <Workflow />, onSelect: () => turnInto(session) });
     }
     items.push({ label: "Copy as text", icon: <ClipboardCopy />, onSelect: () => void copyWords(session.id) });
   }

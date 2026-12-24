@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from flow_atelier.services.executor.login_files import replace_private
-from flow_atelier.services.workspace.agents import _title
+from flow_atelier.services.workspace.agents import _title, workflow_of
 from flow_atelier.services.workspace.git import WorkspaceError
 
 if TYPE_CHECKING:
@@ -126,6 +126,8 @@ class Later:
         for plan in self.plans:
             if plan["space"] == old:
                 plan["space"] = new
+            if workflow_of(plan["harness"])[1] == old:
+                plan["harness"] = plan["harness"].removesuffix(old) + new
         self._changed()
 
     def change(self, id: str, on: bool | None = None, text: str | None = None,

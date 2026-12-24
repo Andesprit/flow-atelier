@@ -4,16 +4,18 @@ import { persist } from "zustand/middleware";
 import { PHONE } from "@/hooks/useIsMobile";
 import { ApiError, Unreachable } from "@/services/client";
 import { api, computerUrl, reason, type Message } from "./api";
-import { filesChanged, loadSpaces, placeOf, useData } from "./data";
+import { filesChanged, loadSpaces, loadWorkflows, placeOf, useData } from "./data";
 import { isPicture, readPicture } from "./pictures";
 import { closeView, EMPTY, panes, sameView, setView, split, useLayout, type Split, type View } from "./layout";
 import { RUN, useWork } from "./store";
 import type { Attached, ChangedFile, FolderAction, Harness, Level, Named, Session } from "./types";
 
-/** The name of an answerer that is a workflow starts with this. */
+/** The name of an answerer that is a workflow starts with this. One of another folder ends with `@` and that folder. */
 export const WORKFLOW = "workflow:";
-export const workflowOf = (harness?: string) =>
-  harness?.startsWith(WORKFLOW) ? harness.slice(WORKFLOW.length) : undefined;
+const partsOf = (harness = "") => /^workflow:([^@]*)(?:@(.+))?$/.exec(harness) ?? [];
+export const workflowOf = (harness?: string): string | undefined => partsOf(harness)[1];
+/** The folder that has a workflow, when it is not the one to run in. */
+export const homeOf = (harness?: string): string | undefined => partsOf(harness)[2];
 
 /** Say why something failed; the caller goes on with `undefined`. */
 export async function act<T>(work: Promise<T>): Promise<T | undefined> {
@@ -316,22 +318,45 @@ function place(space: string, view: View, where: Where) {
 /** A flow of this folder that nothing was said in yet. It is as good as a new one, and its agent is ready. */
 const unusedFlow = (space: string, workflow: string | null) => useWork.getState().sessions.find((s) =>
   s.kind === "agent" && s.space === space && s.title === "New flow" && !s.line && !s.parent && !s.archived && s.state === "idle"
-  && (workflowOf(s.harness) ?? null) === workflow);
+  && (workflowOf(s.harness) ? s.harness : null) === workflow);
 
-export async function openChat(space: string, where?: Where) {
-  const session = (where ? undefined : unusedFlow(space, null)) ?? (await newChat(space));
+export async function openChat(space: string, where?: Where, again = !where) {
+  const session = (again ? unusedFlow(space, null) : undefined) ?? (await newChat(space));
   if (session) open(space, { kind: "chat", ref: session.id }, where);
   return session;
 }
 
+/** Close a workflow's flow that was only looked at. An agent that is ready stays for the next message. */
+export function dropUnused(chat?: Session) {
+  if (!chat || !workflowOf(chat.harness) || useDrafts.getState().drafts[chat.id]) return;
+  if (!Object.values(useLayout.getState().desks).some((desk) => desk.tabs.some((tab) => panes(tab.root).some(({ view }) => view.kind === "chat" && view.ref === chat.id)))) void closeSession(chat);
+}
+
+/** Choose a workflow to run in a folder. */
+export const chooseWorkflow = (space: string, where?: Where) => open(space, { kind: "workflow", ref: "" }, where);
+
 /** Take a flow that has not begun, with what is written for it, to another folder. */
 export async function startIn(space: string, chat: Session) {
-  const moved = await newChat(space, undefined, chat.harness);
+  const moved = await newChat(space, undefined, workflowOf(chat.harness) ? await sameWorkflow(chat, space) : chat.harness);
   if (!moved) return;
   const draft = useDrafts.getState().drafts[chat.id];
   if (draft) setDraft(moved.id, draft);
   await closeSession(chat);
   open(space, { kind: "chat", ref: moved.id });
+}
+
+/** How another folder names the workflow that a flow runs. */
+async function sameWorkflow({ space, harness }: Session, there: string): Promise<string> {
+  const name = workflowOf(harness)!, home = homeOf(harness) ?? space;
+  const { spaces } = useData.getState();
+  const known = (at: string) => useData.getState().workflows[at]?.find((one) => one.name === name);
+  if (home === there || known(home)?.source === "global") return WORKFLOW + name;
+  // A worktree has the workflows of its project, as they are on its branch.
+  if (placeOf(spaces, home)?.space === placeOf(spaces, there)?.space) {
+    await loadWorkflows(there).catch(() => {});
+    if (known(there)) return WORKFLOW + name;
+  }
+  return `${WORKFLOW}${name}@${home}`;
 }
 
 export async function openTerminal(space: string, where?: Where) {
@@ -386,9 +411,10 @@ export const openComputer = (id: string, flow?: string) => void window.open(comp
 /** The file of a folder's own workflow. */
 export const recipeOf = (name: string) => `.atelier/conduits/${name}/conduit.yaml`;
 
-/** Open a chat that a workflow answers. */
-export async function openWorkflow(space: string, name: string, where?: Where) {
-  const session = unusedFlow(space, name) ?? (await newChat(space, undefined, WORKFLOW + name));
+/** Open a chat that a workflow answers. It is in the folder, or in its `home`. */
+export async function openWorkflow(space: string, name: string, where?: Where, home = space) {
+  const harness = WORKFLOW + name + (home === space ? "" : `@${home}`);
+  const session = unusedFlow(space, harness) ?? (await newChat(space, undefined, harness));
   if (session) open(space, { kind: "chat", ref: session.id }, where);
 }
 
@@ -610,13 +636,12 @@ export async function addSpace(path: string, name?: string) {
   return true;
 }
 
-/** Start a flow that is about no project, or take one that has not begun there. */
-export async function openLoose(chat?: Session) {
+/** Start a flow that is about no project, or do something else in a folder made for that. */
+export async function openLoose(go: (path: string) => unknown = openChat) {
   const added = await act(api.noProject());
   if (!added) return;
   await loadSpaces();
-  if (chat) await startIn(added.path, chat);
-  else await openChat(added.path);
+  await go(added.path);
 }
 
 export async function removeWorktree(space: string, path: string, force = false): Promise<void> {

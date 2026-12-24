@@ -22,6 +22,7 @@ import { AttachedFile, Picture, shownAs, Showing } from "./Shown";
 import { more, useWork, whole } from "./store";
 import { FlowCard, Reported } from "./Subflows";
 import { Tries } from "./Tries";
+import { TurnIntoButton } from "./TurnInto";
 import type { FlowItem, Item, Named, TurnEndItem, UserItem } from "./types";
 import { Counts, fileName, IconButton, took } from "./ui";
 
@@ -178,8 +179,10 @@ function addToParent(id: string, parent: string, end: string) {
   if (flow && said) addTo(flow, said.replace(/^/gm, "> ") + "\n\n");
 }
 
-const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy, last }: {
+const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy, last, makes }: {
   item: TurnEndItem; space: string; session: string; parent?: string; busy: boolean;
+  /** The turn made a workflow of the flow. */
+  makes?: boolean;
   /** Nothing comes after it, so the flow ends here. */
   last: boolean;
 }) {
@@ -198,7 +201,7 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy, last
   };
   return (
     <Row line={last ? "end" : "full"} className="group/end pb-2 pt-3">
-      <p className="flex min-h-7 items-center gap-1 text-body text-muted-foreground">
+      <p className="flex min-h-7 flex-wrap items-center gap-1 text-body text-muted-foreground">
         <time dateTime={new Date(item.at * 1000).toISOString()} title={new Date(item.at * 1000).toLocaleString()}>{ended} {took(item.seconds)}</time>
         <span className={cn("flex", !reading && "opacity-0 focus-within:opacity-100 group-hover/end:opacity-100 pointer-coarse:opacity-100")}>
           <CopyIcon text={() => answerOf(session, item.id)} label="Copy the answer" />
@@ -210,6 +213,7 @@ const TurnEnd = memo(function TurnEnd({ item, space, session, parent, busy, last
         {parent && (
           <IconButton label="Put the answer in the flow this belongs to" onClick={() => addToParent(session, parent, item.id)}><CornerLeftUp /></IconButton>
         )}
+        {last && !parent && !makes && <TurnIntoButton id={session} />}
       </p>
       {files.length > 0 && (
         <div className="mt-2 rounded-md border border-border bg-card">
@@ -388,7 +392,7 @@ export const Transcript = memo(function Transcript({ items, earlier = 0, before,
               </Row>
             );
           case "turn_end":
-            return <TurnEnd key={item.id} item={item} space={space} session={session} parent={parent} busy={working} last={over && index === shown.length - 1} />;
+            return <TurnEnd key={item.id} item={item} space={space} session={session} parent={parent} busy={working} last={over && index === shown.length - 1} makes={asked?.makes} />;
           default:
             return null;
         }

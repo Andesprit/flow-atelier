@@ -25,7 +25,7 @@ from flow_atelier.services.executor.harness import AcpHarnessExecutor
 from flow_atelier.services.executor.login_files import replace_private
 from flow_atelier.services.store.events import file_lock
 from flow_atelier.services.workspace import git
-from flow_atelier.services.workspace.agents import WORKFLOW, AgentSession, Errand
+from flow_atelier.services.workspace.agents import WORKFLOW, AgentSession, Errand, workflow_of
 from flow_atelier.services.workspace.authoring import Authoring
 from flow_atelier.services.workspace.git import WorkspaceError
 from flow_atelier.services.workspace.later import Later
@@ -418,6 +418,7 @@ class Workspace:
         session.rested = self.subflows.rested
         session.beside = self._beside
         session.others = self.subflows.told_of
+        session.record = self.authoring.turn_into
         session.keep = self._keep_picture
         session.ready = self.quotas.soon
         session.plan = self.quotas.of
@@ -618,6 +619,10 @@ class Workspace:
                 for main in self.spaces.projects():
                     await git.repair_worktree(main, old, path)
         for session in self.agents.values():
+            if workflow_of(session.harness)[1] == old:
+                session.harness = session.harness.removesuffix(old) + str(path)
+                self._dirty.add(session.id)
+                session._refresh()
             if session.tree and session.tree["project"] == old:
                 session.tree["project"] = str(path)
                 self._dirty.add(session.id)

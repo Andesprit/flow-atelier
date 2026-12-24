@@ -886,6 +886,28 @@ async def find_messages(chat_id: str, work: Work,
     return work.chat(chat_id).find(q.strip())
 
 
+class Making(Body):
+    # What the person says will differ in the next runs.
+    differs: str = Field("", max_length=20_000)
+
+
+@router.post("/chats/{chat_id}/workflow", status_code=204)
+async def turn_into_workflow(chat_id: str, body: Making, work: Work) -> Response:
+    """Ask a chat's agent for a workflow of the whole chat, with all that is recorded of it."""
+    chat = work.chat(chat_id)
+    if chat.workflow:
+        raise WorkspaceError("Choose an agent for this flow first. It writes the workflow.")
+    if not any(item["kind"] == "turn_end" for item in chat.items):
+        raise WorkspaceError("Nothing was done in this flow yet")
+    await work.back(chat)
+    differs = body.differs.strip()
+    chat.send({"text": "Turn this flow into a workflow." + (
+        f"\n\nWhat differs each time: {differs}" if differs else ""), "makes": True})
+    if chat.archived:
+        work.put_away(chat, False)
+    return Response(status_code=204)
+
+
 class Agent(Body):
     harness: str
     picked: list[tuple[str, str]] = Field(default_factory=list)
@@ -1052,11 +1074,13 @@ async def copy_chat(chat_id: str, body: Copy, work: Work) -> dict[str, Any]:
 async def continue_run(chat_id: str, work: Work) -> Response:
     """Continue the chat's last run, which failed, keeping the steps that are done."""
     chat = work.chat(chat_id)
-    run = next((item for item in reversed(chat.items) if item["kind"] == "run"), None)
-    if run is None:
+    at = next((i for i, item in reversed([*enumerate(chat.items)]) if item["kind"] == "run"), None)
+    if at is None:
         raise WorkspaceError("There is no run to continue in this flow")
+    run = chat.items[at]
     if chat.workflow != run["name"]:  # An agent just fixed what was wrong.
-        await chat.switch(WORKFLOW + run["name"], None)
+        asked = next((i for i in reversed(chat.items[:at]) if i["kind"] == "user"), {})
+        await chat.switch(asked.get("to") or WORKFLOW + run["name"], None)
     chat.send({"text": "Continue the run", "resume": run["flow"]})
     return Response(status_code=204)
 
@@ -1133,10 +1157,16 @@ async def list_workflows(space: str, work: Work) -> list[dict[str, Any]]:
 
 
 @router.get("/workflows/{name}")
-async def review_workflow(name: str, space: str, work: Work) -> dict[str, Any]:
-    """Say what a workflow may do in this folder, for a person to read before it runs."""
+async def review_workflow(name: str, space: str, work: Work,
+                          home: str | None = None) -> dict[str, Any]:
+    """Say what a workflow may do in this folder, for a person to read before it runs.
+
+    ``home`` is the open folder that has the workflow, when it is another one.
+    """
     root = await work.spaces.resolve(space)
-    return await asyncio.to_thread(work.workflows.review, str(root), name)
+    if home:
+        home = str(await work.spaces.resolve(home))
+    return await asyncio.to_thread(work.workflows.review, str(root), name, home)
 
 
 @router.post("/runs/{flow_id}/chat")

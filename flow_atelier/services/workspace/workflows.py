@@ -47,20 +47,22 @@ class Workflows:
     def __init__(self, runs: ServerRuns) -> None:
         self.runs = runs
 
-    async def launch(self, space: str, name: str, message: dict[str, Any]) -> str:
+    async def launch(self, space: str, name: str, message: dict[str, Any],
+                     home: str | None = None) -> str:
         """Run a workflow for a chat message, which fills in the main input.
 
+        :param home: the folder that has the workflow, when it is not the one to run in.
         :returns: the run's id.
         """
-        return await self.runs.launch(space, name, await self.check(space, name, message),
-                                      message.get("digest"))
+        return await self.runs.launch(space, name, await self.check(home or space, name, message),
+                                      message.get("digest"), home=home)
 
-    async def check(self, space: str, name: str, message: dict[str, Any]) -> dict[str, str]:
+    async def check(self, home: str, name: str, message: dict[str, Any]) -> dict[str, str]:
         """Return the inputs a message gives a workflow.
 
         :raises WorkspaceError: when it cannot run with them.
         """
-        conduit = await asyncio.to_thread(self._read, space, name)
+        conduit = await asyncio.to_thread(self._read, home, name)
         inputs = {n: v for n, v in (message.get("inputs") or {}).items() if v.strip()}
         if message["text"].strip():
             main = main_input(conduit)
@@ -76,11 +78,11 @@ class Workflows:
             raise WorkspaceError(f"{name} still needs: {', '.join(missing)}")
         return inputs
 
-    def _read(self, space: str, name: str) -> Conduit:
+    def _read(self, home: str, name: str) -> Conduit:
         try:
-            return project_atelier(self.runs.atelier, space).store.read_conduit(name)
+            return project_atelier(self.runs.atelier, home).store.read_conduit(name)
         except FileNotFoundError:
-            raise WorkspaceError(f"There is no workflow called {name} in this folder") from None
+            raise WorkspaceError(f"There is no workflow called {name} in {home}") from None
         except ValueError as exc:
             raise WorkspaceError(format_conduit_error(exc)) from exc
 
@@ -109,9 +111,10 @@ class Workflows:
             if thread.going:
                 raise WorkspaceError("Wait until the run ends")
             name, inputs = thread.view.conduit_name, dict(thread.given)
-            main = None
+            main = conduit_source = None
             try:
                 conduit = thread.atelier.store.read_conduit(name)
+                conduit_source = thread.atelier.store.conduit_source(name)
             except (OSError, ValueError):
                 pass  # Deleted or broken since. What it was given still shows.
             else:
@@ -119,9 +122,12 @@ class Workflows:
                 # The answers to the run's own questions are saved beside its inputs.
                 inputs = {n: v for n, v in inputs.items() if n in conduit.inputs}
             begun = _at(thread.view.started_at) or time.time()
+            home, to = self.runs.home(flow_id), WORKFLOW + name
+            if home and home != thread.view.run_path and conduit_source != "global":
+                to += f"@{home}"
             return (
                 {"kind": "user", "at": begun, "text": inputs.pop(main or "", ""),
-                 "inputs": inputs, "to": WORKFLOW + name, "files": [], "images": []},
+                 "inputs": inputs, "to": to, "files": [], "images": []},
                 {"kind": "run", "at": begun, "flow": flow_id, "name": name, **ended},
             )
 
@@ -149,10 +155,10 @@ class Workflows:
             })
         return found
 
-    def review(self, space: str, name: str) -> dict[str, Any]:
+    def review(self, space: str, name: str, home: str | None = None) -> dict[str, Any]:
         """Say what a workflow may do here, and the digest that holds it to that."""
-        conduit = self._read(space, name)
-        atelier = project_atelier(self.runs.atelier, space)
+        conduit = self._read(home or space, name)
+        atelier = project_atelier(self.runs.atelier, home or space)
         shown = preview(atelier, conduit, resolve_folder(atelier, space))
         return {"effects": shown.effects, "digest": shown.launch_digest, "file": shown.recipe_path}
 

@@ -13,7 +13,7 @@ import { ActiveWork } from "@/layout/ActiveWork";
 import { PageLinks } from "@/layout/NavBar";
 import { cn } from "@/lib/cn";
 import { showThemes } from "@/theme/ThemesButton";
-import { act, open, openChat, openLoose, openTerminal, restart, runAction, showSession } from "./actions";
+import { act, chooseWorkflow, open, openChat, openLoose, openTerminal, restart, runAction, showSession } from "./actions";
 import { api } from "./api";
 import { nextWaiting, useAttention } from "./attention";
 import { ChangesPanel } from "./ChangesPanel";
@@ -41,6 +41,7 @@ import { ShortcutsDialog, showShortcuts, slot } from "./Shortcuts";
 import { Sidebar } from "./Sidebar";
 import { SnoozeDialog } from "./Snooze";
 import { connect, mainFlow, useWork } from "./store";
+import { canTurnInto, turnInto, TurnIntoDialog } from "./TurnInto";
 import { keyOf, useUnsaved } from "./unsaved";
 import { IconButton, isFree, Menu, openMenu, stepRows, toFront, type MenuItem } from "./ui";
 
@@ -153,7 +154,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
       { id: "chat", name: "New flow", shortcut: "Alt+N", icon: <MessageSquarePlus />, run: here((s) => void openChat(mainFlow(flow)?.space ?? s)) },
       { id: "loose", name: "New flow without a project", shortcut: "Mod+Alt+N", icon: <MessageSquareDashed />, run: () => void openLoose() },
       { id: "terminal", name: "New terminal", shortcut: "Mod+J", icon: <SquareTerminal />, run: here((s) => void openTerminal(s)) },
-      { id: "workflow", name: "Run a workflow", icon: <Workflow />, run: here((s) => open(s, { kind: "workflow", ref: "" })) },
+      { id: "workflow", name: "Run a workflow", icon: <Workflow />, run: here((s) => chooseWorkflow(s)) },
       { id: "browser", name: "View a local site", icon: <AppWindow />, run: here((s) => open(s, { kind: "browser", ref: "" }, "row")) },
       { id: "next", name: "Go to the next that needs you", shortcut: "Alt+U", icon: <BellRing />, run: nextWaiting },
       ...([
@@ -165,6 +166,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
         { id: "model", name: "Choose the model", shortcut: "Alt+M", icon: <Bot />, run: () => choose(flow, "model") },
         { id: "effort", name: "Choose the effort", shortcut: "Alt+E", icon: <Bot />, run: () => choose(flow, "thought_level") },
         { id: "level", name: "Choose what the agent may do", shortcut: "Alt+P", icon: <ShieldCheck />, run: () => choose(flow, "level") },
+        { id: "turn-into", name: "Turn this flow into a workflow", hint: "To run it again with other inputs", icon: <Workflow />, run: () => { const it = session(flow); if (canTurnInto(it)) turnInto(it); } },
         { id: "stop", name: "Stop the agent", shortcut: "Mod+.", icon: <Square />, run: () => { if (["working", "blocked"].includes(session(flow)?.state ?? "")) void act(api.stop(flow)); } },
         { id: "restart", name: "Start the agent again", hint: "It reads its skills and settings anew", icon: <RotateCw />, run: () => void restart(flow) },
       ] as Command[]).map((command) => ({ ...command, off: !of })),
@@ -222,7 +224,7 @@ function Shell({ space, phone, lost, refused }: { space: string | null; phone: b
     <>
       <Palette mode={palette} onClose={() => setPalette(null)} commands={commands} space={space} flow={of} />
       <AddFolder opened={adding} onClose={() => setAdding(false)} />
-      <LaterDialogs /><DeleteDialog /><MoveDialog /><LostDialog /><PastDialog /><PlacesDialog /><IssuesDialog /><ConnectDialog /><SnoozeDialog /><SettingsDialog />
+      <LaterDialogs /><DeleteDialog /><TurnIntoDialog /><MoveDialog /><LostDialog /><PastDialog /><PlacesDialog /><IssuesDialog /><ConnectDialog /><SnoozeDialog /><SettingsDialog />
       <ShortcutsDialog commands={commands} />
       {pairing && <Suspense fallback={null}><PhoneDialog onClose={() => setPairing(false)} /></Suspense>}
     </>

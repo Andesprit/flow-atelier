@@ -1,25 +1,38 @@
-import { useEffect, useId, useState } from "react";
-import { ChevronDown, ShieldQuestion } from "lucide-react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { ChevronDown, List, ShieldQuestion, Workflow } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/cn";
-import { openNamed, setDraft, type Draft } from "./actions";
+import { act, chooseWorkflow, dropUnused, homeOf, openNamed, setDraft, spaceName, WORKFLOW, workflowOf, type Draft } from "./actions";
 import { api, reason } from "./api";
+import { Choice } from "./Begin";
 import { useData } from "./data";
 import { doneBy } from "./RunThread";
-import type { WorkflowInfo } from "./types";
+import type { ChatDetail, WorkflowInfo } from "./types";
 import { isTouch } from "./ui";
 
-const useInfo = (space: string, name: string) => useData((s) => s.workflows[space])?.find((w) => w.name === name);
-
 /** What a workflow is, before its first run. */
-export function About({ name, space }: { name: string; space: string }) {
-  const info = useInfo(space, name);
+export function About({ chat, pane, folder }: {
+  chat: ChatDetail; pane: string;
+  /** Where it runs. */
+  folder: ReactNode;
+}) {
+  const name = workflowOf(chat.harness)!, home = homeOf(chat.harness);
+  const info = useData((s) => s.workflows[home ?? chat.space])?.find((one) => one.name === name);
+  const here = useData((s) => s.workflows[chat.space]) ?? [];
   const [all, setAll] = useState(false);
   const long = (info?.description?.length ?? 0) > 280;
   return (
     <div className="mb-5">
-      <h2 className="font-display text-head">{name}</h2>
-      {info?.description && <p className={cn("mt-1 whitespace-pre-wrap text-body text-muted-foreground", long && !all && "line-clamp-3")}>{info.description}</p>}
+      <h2 className="font-display text-head">
+        Run <Choice name={name} title="Choose another workflow" label="Workflow" heading="Which workflow?" items={[
+          ...here.filter((one) => !one.error).map((one) => ({
+            label: one.name, hint: one.description?.split("\n")[0], icon: <Workflow />, checked: !home && one.name === name,
+            onSelect: () => void act(api.changeChat(chat.id, { harness: WORKFLOW + one.name })),
+          })), null, { label: "All workflows", hint: "Also those of your other folders", icon: <List />, onSelect: () => { chooseWorkflow(chat.space, { pane }); dropUnused(chat); } },
+        ]} /> in <span className="whitespace-nowrap">{folder}</span>
+      </h2>
+      {home && <p className="mt-1 text-label text-muted-foreground">The workflow is from {spaceName(home)}</p>}
+      {info?.description && <p className={cn("mt-1.5 whitespace-pre-wrap text-body text-muted-foreground", long && !all && "line-clamp-3")}>{info.description}</p>}
       {long && <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="text-label text-primary hover:underline pointer-coarse:min-h-10">{all ? "Show less" : "Show all of it"}</button>}
       {/* On a phone the inputs come first. */}
       {!!info?.steps?.length && <details open={!isTouch()} className="mt-3">
@@ -46,46 +59,57 @@ export function missing(info: WorkflowInfo | undefined, draft: Draft): string[] 
 }
 
 /** The inputs beside the message, with `all` also those that have a default. */
-export function Fields({ info, draft, chat, all, onSubmit }: {
-  info: WorkflowInfo; draft: Draft; chat: string; all: boolean; onSubmit: () => void;
+export function Fields({ info, draft, chat, all, first, onSubmit }: {
+  info: WorkflowInfo; draft: Draft; chat: string; all: boolean;
+  /** Before the first run, where people learn what each one is for. */
+  first: boolean;
+  onSubmit: () => void;
 }) {
   const id = useId();
   const shown = (info.inputs ?? []).filter((input) =>
     input.name !== info.main && (all || input.default === null || draft.inputs?.[input.name]));
   if (!shown.length) return null;
   return (
-    <div className="border-b border-border px-3.5 py-1.5">
+    <div className={cn("border-border px-3.5", first ? "border-t py-2.5" : "border-b py-1.5", first && !info.main && "border-t-0")}>
       {shown.map((input) => (
-        <div key={input.name} className="flex items-baseline gap-3 py-0.5 text-body">
-          <label htmlFor={`${id}-${input.name}`} title={input.about} className="w-28 shrink-0 truncate text-muted-foreground">{input.name}</label>
-          <textarea id={`${id}-${input.name}`} rows={1} value={draft.inputs?.[input.name] ?? ""} placeholder={input.default || input.about} title={input.about}
+        <div key={input.name} className={cn("flex text-body", first ? "gap-x-4 gap-y-1 py-1.5 max-sm:flex-col" : "items-baseline gap-3 py-0.5")}>
+          {first ? (
+            <div className="shrink-0 px-0.5 [overflow-wrap:anywhere] sm:w-52 sm:pt-1">
+              <label htmlFor={`${id}-${input.name}`}>{input.name}</label>
+              <p id={`${id}-${input.name}-about`} className="text-label text-muted-foreground">{input.about}</p>
+            </div>
+          ) : <label htmlFor={`${id}-${input.name}`} title={input.about} className="w-28 shrink-0 truncate text-muted-foreground">{input.name}</label>}
+          <textarea id={`${id}-${input.name}`} rows={1} value={draft.inputs?.[input.name] ?? ""} placeholder={input.default || input.about} title={input.about} aria-describedby={first ? `${id}-${input.name}-about` : undefined}
             onChange={(e) => setDraft(chat, { inputs: { ...draft.inputs, [input.name]: e.target.value } })}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !isTouch() && !e.nativeEvent.isComposing) { e.preventDefault(); onSubmit(); }
             }}
-            className="field-sizing-content max-h-40 min-h-7 min-w-0 flex-1 resize-none rounded-sm bg-transparent px-1.5 py-1 text-sm outline-none focus:bg-muted pointer-coarse:min-h-10" />
+            className={cn("field-sizing-content max-h-40 min-h-7 min-w-0 flex-1 resize-none rounded-sm text-sm outline-none pointer-coarse:min-h-10",
+              first ? "self-start border border-border bg-card px-2.5 py-1.5 focus:border-flow max-sm:w-full" : "bg-transparent px-1.5 py-1 focus:bg-muted")} />
         </div>
       ))}
+      {first && shown.some((input) => input.default) && <p className="px-0.5 pt-1 text-label text-muted-foreground">What you leave empty gets the value shown.</p>}
     </div>
   );
 }
 
 interface Review { effects: string[]; digest: string; file: string }
 
-/** What a workflow may do here, read again whenever its files may have changed. */
-export function useReview(space: string, name: string | undefined, state: string) {
+/** What the workflow that answers may do here, read again whenever its files may have changed. */
+export function useReview({ space, harness, state }: ChatDetail) {
   const stamp = useData((s) => s.stamp);
-  const [read, setRead] = useState<{ name: string; review?: Review; error?: string }>();
+  const [read, setRead] = useState<{ harness: string; review?: Review; error?: string }>();
   useEffect(() => {
-    if (!name) return;
+    const name = workflowOf(harness);
+    if (!name || !harness) return;
     let active = true;
-    api.reviewWorkflow(space, name).then(
-      (review) => active && setRead({ name, review }),
-      (caught) => active && setRead({ name, error: reason(caught) }),
+    api.reviewWorkflow(space, name, homeOf(harness)).then(
+      (review) => active && setRead({ harness, review }),
+      (caught) => active && setRead({ harness, error: reason(caught) }),
     );
     return () => { active = false; };
-  }, [space, name, stamp, state]);
-  return read?.name === name ? read : undefined;
+  }, [space, harness, stamp, state]);
+  return read?.harness === harness ? read : undefined;
 }
 
 export function Effects({ review, space }: { review: Review; space: string }) {

@@ -85,7 +85,7 @@ class ServerRuns:
 
     async def launch(
         self, folder: str, conduit_name: str, inputs: dict[str, str],
-        digest: str | None = None, interactive: bool = True,
+        digest: str | None = None, interactive: bool = True, home: str | None = None,
     ) -> str:
         """Start a conduit in a folder and return the run's id.
 
@@ -94,11 +94,15 @@ class ServerRuns:
         :param inputs: the conduit's inputs.
         :param digest: what the person reviewed; a conduit that changed since is refused.
         :param interactive: a person can answer the run's questions.
+        :param home: the project that has the conduit, when it runs in another one.
         :raises FileNotFoundError: when there is no such conduit.
         :raises ValueError: when the run cannot start.
         """
         scope = RunScope(self.inputs) if interactive else None
-        runner = project_atelier(self.atelier, folder, scope)
+        runner = project_atelier(self.atelier, home or folder, scope)
+        directory = Path(folder).resolve()
+        if not directory.is_dir():
+            raise ValueError("Choose an existing absolute folder on the Atelier server.")
 
         async def run(on_start: FlowStartedCallback, stop: asyncio.Event) -> None:
             conduit = runner.store.read_conduit(conduit_name)
@@ -111,16 +115,21 @@ class ServerRuns:
                 raise ValueError("Use the interactive dashboard for human-input steps.")
             await runner.engine.run(
                 conduit, inputs, on_flow_started=on_start, show_steps=False,
-                working_dir=runner.settings.atelier_dir.parent, stop_event=stop,
+                working_dir=directory, stop_event=stop,
             )
 
         return await self._begin(run, scope)
+
+    def home(self, flow_id: str) -> str | None:
+        """Return the project that a run's conduit is from; ``None`` for an old record."""
+        journal = self.atelier.store.journal(flow_id)
+        return str(Path(journal.header()["store"]).parent) if journal else None
 
     async def resume(self, flow_id: str) -> str:
         """Continue a failed or crashed run here, keeping the steps that are done."""
         scope = RunScope(self.inputs)
         path = self.atelier.store.read_progress(flow_id).run_path or ""
-        runner = project_atelier(self.atelier, path, scope)
+        runner = project_atelier(self.atelier, self.home(flow_id) or path, scope)
 
         async def run(on_start: FlowStartedCallback, stop: asyncio.Event) -> None:
             # A resume makes no new run, so its first step is the news.

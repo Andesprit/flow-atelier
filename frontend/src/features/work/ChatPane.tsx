@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot, ChevronDown, ChevronRight, Folder, FolderGit2, ListTodo, RotateCcw } from "lucide-react";
+import { Bot, ChevronRight, ListTodo, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { act, addDraft, agentToUse, archive, newChat, open, openLoose, setDraft, startIn, useDraft, usePrefs, workflowOf } from "./actions";
+import { act, addDraft, agentToUse, archive, newChat, open, setDraft, startIn, useDraft, usePrefs, workflowOf } from "./actions";
 import { api } from "./api";
 import { Asks, waiting } from "./Asks";
+import { FolderMenu, Ways } from "./Begin";
 import { Composer, LEVEL_NAMES, Queue } from "./Composer";
 import { placeOf, useData } from "./data";
 import { FindBar } from "./Find";
@@ -21,7 +22,7 @@ import { Snoozed } from "./Snooze";
 import { AtWork, Parent, useSubflows } from "./Subflows";
 import { Transcript } from "./Transcript";
 import type { ChatDetail, Level, PlanItem, RunItem } from "./types";
-import { Clock, Menu, STATES, type MenuItem } from "./ui";
+import { Clock, STATES } from "./ui";
 import { About } from "./WorkflowForm";
 
 export function ChatPane({ id, space, pane, focused, visible }: {
@@ -34,7 +35,7 @@ export function ChatPane({ id, space, pane, focused, visible }: {
   useSeen(id, visible);
 
   // It can move to another folder.
-  if (chat) return <Chat key={id} chat={chat} space={session?.space ?? space} focused={focused} visible={visible} />;
+  if (chat) return <Chat key={id} chat={chat} space={session?.space ?? space} pane={pane} focused={focused} visible={visible} />;
   if (listed && !session) return <Gone id={id} space={space} pane={pane} />;
   return <p role="status" className="p-6 text-body text-muted-foreground">Opening the flow…</p>;
 }
@@ -62,8 +63,8 @@ function Gone({ id, space, pane }: { id: string; space: string; pane: string }) 
   );
 }
 
-function Chat({ chat: { items, detail, earlier, before }, space, focused, visible }: {
-  chat: Conversation<ChatDetail>; space: string; focused: boolean; visible: boolean;
+function Chat({ chat: { items, detail, earlier, before }, space, pane, focused, visible }: {
+  chat: Conversation<ChatDetail>; space: string; pane: string; focused: boolean; visible: boolean;
 }) {
   const place = placeOf(useData((s) => s.spaces), space);
   const working = detail.state === "working" || detail.state === "blocked";
@@ -108,15 +109,18 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
   );
 
   if (fresh) {
+    const name = place?.name ?? "this folder";
+    // A subflow stays with the flow it belongs to.
+    const folder = detail.parent ? name
+      : <FolderMenu space={space} name={name} heading={workflow ? "Where should it run?" : "Which folder is it about?"} onPick={(path) => void startIn(path, detail)} />;
     return (
       <div className="flex h-full flex-col overflow-y-auto">
-        {detail.parent && <Parent id={detail.parent} space={space} />}
+        {detail.parent ? <Parent id={detail.parent} space={space} /> : <Ways space={space} pane={pane} chosen={detail} />}
         <div className="mx-auto my-auto w-full max-w-2xl p-4 pb-[8vh]">
-          {workflow ? <About name={workflow} space={space} /> : (
+          {workflow ? <About chat={detail} pane={pane} folder={folder} /> : (
             <h2 className="mb-5 text-center font-display text-head">
-              {place?.name === "No project" ? <>What do you need? <FolderMenu chat={detail} name={place.name} /></> : (
-                <>What should change in <span className="whitespace-nowrap"><FolderMenu chat={detail} name={place?.name ?? "this folder"} />?</span></>
-              )}
+              {name === "No project" ? <>What do you need? {folder}</>
+                : <>What should change in <span className="whitespace-nowrap">{folder}?</span></>}
             </h2>
           )}
           {composer}
@@ -141,24 +145,6 @@ function Chat({ chat: { items, detail, earlier, before }, space, focused, visibl
       // The line goes on down to what is asked, below.
       ) : detail.state === "blocked" || helped ? <Row line={run?.status === "running" ? "wait" : "full"} className="min-h-6 flex-1" /> : <div className="min-h-8" />}
     </Follow>
-  );
-}
-
-/** The folder a new flow works in, while that can still change. */
-function FolderMenu({ chat, name }: { chat: ChatDetail; name: string }) {
-  const spaces = useData((s) => s.spaces) ?? [];
-  if (chat.parent) return name;
-  const loose: MenuItem[] = spaces.some((space) => space.name === "No project") ? []
-    : [{ label: "No project", hint: "A folder of its own, for anything else", icon: <Folder />, onSelect: () => void openLoose(chat) }];
-  return (
-    <Menu label="Folder" heading="Which folder is it about?" items={[...spaces.flatMap((space) => [
-      { path: space.path, label: space.name, icon: <Folder /> },
-      ...space.worktrees.map((tree) => ({ path: tree.path, label: tree.branch ?? tree.name, hint: `A worktree of ${space.name}`, icon: <FolderGit2 /> })),
-    ]).map(({ path, ...item }) => ({ ...item, checked: path === chat.space, onSelect: () => { if (path !== chat.space) void startIn(path, chat); } })), ...loose]}>
-      <button type="button" title="Choose another folder" className="inline-flex max-w-full items-baseline gap-1 rounded-sm underline decoration-border-strong decoration-1 underline-offset-4 hover:decoration-primary">
-        {name}<ChevronDown className="size-4 self-center text-muted-foreground" />
-      </button>
-    </Menu>
   );
 }
 

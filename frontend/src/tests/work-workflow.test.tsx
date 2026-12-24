@@ -6,6 +6,7 @@ import { ChatPane } from "@/features/work/ChatPane";
 import { useLayout } from "@/features/work/layout";
 import { useSessionItems } from "@/features/work/SessionMenu";
 import { useWork } from "@/features/work/store";
+import { TurnIntoDialog } from "@/features/work/TurnInto";
 import type { ChatDetail, Item, Session } from "@/features/work/types";
 
 const calls = vi.hoisted(() => ({ list: [] as unknown[][] }));
@@ -58,11 +59,38 @@ function Menu({ session }: { session: Session }) {
   return items.map((item) => item && <button key={item.label} type="button" onClick={item.onSelect}>{item.label}</button>);
 }
 
-it("asks the agent for a workflow of a flow that has something in it", () => {
+it("asks what differs, and has the agent make a workflow of the whole flow", async () => {
   const { unmount } = render(<Menu session={flow({ title: "New flow" })} />);
-  expect(screen.queryByRole("button", { name: "Make a workflow of it" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Turn into a workflow" })).toBeNull();
   unmount();
-  render(<Menu session={flow()} />);
-  fireEvent.click(screen.getByRole("button", { name: "Make a workflow of it" }));
-  expect(useDrafts.getState().drafts.a.text).toMatch(/^Make an Atelier workflow of what we did here/);
+  const sub = flow({ id: "sub", parent: "a", title: "Script" });
+  useWork.setState({ link: "open", listed: true, sessions: [flow(), sub], gone: [], plans: [], chats: {} });
+  render(<><Menu session={flow()} /><TurnIntoDialog /></>);
+  fireEvent.click(screen.getByRole("button", { name: "Turn into a workflow" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  dialog.getByText(/codex reads everything that was done here, also in its subflow/);
+  fireEvent.change(dialog.getByLabelText(/What will be different each time/), { target: { value: " The topic " } });
+  fireEvent.click(dialog.getByRole("button", { name: "Make the workflow" }));
+  await waitFor(() => expect(calls.list.filter((c) => c[0] === "turnInto")).toEqual([["turnInto", "a", "The topic"]]));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("offers it where a flow ended, and not in a subflow or after it was made", () => {
+  const items = (over: Partial<Extract<Item, { kind: "user" }>> = {}): Item[] => [
+    { id: "u", at: 0, kind: "user", text: "Make a film", files: [], images: [], ...over },
+    { id: "a1", at: 1, kind: "assistant", text: "Done." },
+    { id: "e", at: 2, kind: "turn_end", reason: "end_turn", seconds: 3, before: null, after: null, files: [] },
+  ];
+  const offered = (detail: ChatDetail, list: Item[]) => {
+    useWork.setState({ link: "open", listed: true, sessions: [detail], gone: [], plans: [], chats: { a: { items: list, detail } } });
+    const { unmount } = render(<MemoryRouter><ChatPane id="a" space="/trees/side" pane="x" focused visible /></MemoryRouter>);
+    const found = !!screen.queryByRole("button", { name: "Turn into a workflow" });
+    unmount();
+    return found;
+  };
+  expect(offered(flow(), items())).toBe(true);
+  expect(offered(flow({ state: "failed" }), items())).toBe(true);
+  expect(offered(flow({ parent: "p" }), items())).toBe(false);
+  expect(offered(flow({ harness: "workflow:release" }), items())).toBe(false);
+  expect(offered(flow(), items({ makes: true }))).toBe(false);
 });

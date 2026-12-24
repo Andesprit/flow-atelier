@@ -94,7 +94,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The name of an answerer that is a workflow starts with this.
+# The name of an answerer that is a workflow starts with this. One of another folder ends with
+# that folder: ``workflow:release@/home/me/shop``.
 WORKFLOW = "workflow:"
 LEVELS = ("plan", "ask", "edits", "full")
 READ_KINDS = frozenset({"read", "search", "think"})
@@ -173,6 +174,14 @@ def mode_for(level: str, modes: Any) -> str | None:
             if wanted == mode.lower() or (wanted != "ask" and wanted in mode.lower()):
                 return mode
     return None
+
+
+def workflow_of(harness: str) -> tuple[str | None, str | None]:
+    """Return the workflow that an answerer is, and the folder it is from when it names one."""
+    if not harness.startswith(WORKFLOW):
+        return None, None
+    name, _, home = harness.removeprefix(WORKFLOW).partition("@")
+    return name, home or None
 
 
 def edit_patch(path: str, old: str | None, new: str) -> str:
@@ -262,6 +271,8 @@ class AgentSession(_ProbeClient):
         self.beside: Callable[[AgentSession, float], list[str]] = lambda *_: []
         # Says what an agent must know of another flow that the person names in a message.
         self.others: Callable[[AgentSession, str], str] = lambda _, id: ""
+        # Tells all that was done here before a message that wants a workflow of it.
+        self.record: Callable[[AgentSession, str], str] = lambda _, id: ""
         # Keeps a picture that a step made, and says how to find it.
         self.keep: Callable[[str, bytes], dict[str, str]] | None = None
         # Told when the agent runs and has nothing else to answer. ``plan`` is what it said
@@ -322,7 +333,14 @@ class AgentSession(_ProbeClient):
     @property
     def workflow(self) -> str | None:
         """The workflow that answers here, or ``None`` when an agent does."""
-        return self.harness.removeprefix(WORKFLOW) if self.harness.startswith(WORKFLOW) else None
+        return workflow_of(self.harness)[0]
+
+    @property
+    def makes(self) -> bool:
+        """Whether this turn is about making a workflow, which the person asked for."""
+        asked = next((i for i in reversed(self.items)
+                      if i["kind"] == "user" and not i.get("flows")), {})
+        return bool(asked.get("makes"))
 
     @property
     def used(self) -> bool:
@@ -805,7 +823,7 @@ class AgentSession(_ProbeClient):
         self.updated_at = time.time()
         if not self.title:
             self.title = _title(message["text"], self.workflow)
-        more = {name: message[name] for name in ("about", "by") if message.get(name)}
+        more = {name: message[name] for name in ("about", "by", "makes") if message.get(name)}
         user = self._add("user", id=message["id"], text=message["text"], **more,
                          files=message.get("files", []), to=self.harness,
                          attached=message.get("attached", []),
@@ -891,7 +909,7 @@ class AgentSession(_ProbeClient):
         again = message.get("resume")
         launch = asyncio.ensure_future(
             self.workflows.runs.resume(again) if again else
-            self.workflows.launch(self.space, name, message)
+            self.workflows.launch(self.space, name, message, workflow_of(self.harness)[1])
         )
         stopped, why = False, None
         try:
@@ -990,11 +1008,13 @@ class AgentSession(_ProbeClient):
 
     def _blocks(self, message: dict[str, Any], handoff: str | None) -> list[Any]:
         blocks: list[Any] = []
-        if handoff:
+        if handoff and not message.get("makes"):  # The record has all of it.
             blocks.append(TextContentBlock(type="text", text=handoff))
         blocks.append(TextContentBlock(type="text", text=message["text"]))
         for flow in message.get("about", []):
             blocks.append(TextContentBlock(type="text", text=self.others(self, flow["id"])))
+        if message.get("makes"):
+            blocks.append(TextContentBlock(type="text", text=self.record(self, message["id"])))
         if message.get("brief"):  # What a subflow's agent must know beside its task.
             blocks.append(TextContentBlock(type="text", text=message["brief"]))
         for name in message.get("files", []):
@@ -1542,7 +1562,7 @@ class AgentSession(_ProbeClient):
         self._tool(tool_call)
         tool = self._items[f"tool-{tool_call.tool_call_id}"]
         kind = "flow" if tool["tool"] == "flow" else tool_call.kind or tool["tool"]
-        if tool.get("name") == "save_workflow":
+        if tool.get("name") == "save_workflow" and not self.makes:
             kind = "edit"
         decision = self._decide(kind)
         if decision is not None:

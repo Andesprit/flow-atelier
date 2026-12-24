@@ -7,7 +7,7 @@ import { HERE } from "@/config/env";
 import { PHONE } from "@/hooks/useIsMobile";
 import { useLayer } from "@/hooks/useLayer";
 import { cn } from "@/lib/cn";
-import { act, askWhere, attach, bring, dropLost, open, openChat, openComputer, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
+import { act, askWhere, attach, bring, chooseWorkflow, dropLost, openChat, openComputer, openTerminal, removeWorktree, showSession, viewOf, workflowOf } from "./actions";
 import { api, computerUrl } from "./api";
 import { snoozedOnes } from "./attention";
 import { AddFolder, NewWorktree } from "./dialogs";
@@ -242,7 +242,7 @@ function Group({ path, space, title, branch, worktree, group = [], under, states
     { label: "New terminal", icon: <SquareTerminal />, onSelect: () => void openTerminal(path) },
     { label: "Earlier conversations", hint: "From Claude Code, Codex and others", icon: <History />, onSelect: () => showPast(path) },
     ...(space.git ? [{ label: "Issues and pull requests", icon: <GitPullRequest />, onSelect: () => showIssues(path) }] : []),
-    { label: "Run a workflow", icon: <Workflow />, onSelect: () => open(path, { kind: "workflow", ref: "" }) },
+    { label: "Run a workflow", icon: <Workflow />, onSelect: () => chooseWorkflow(path) },
   ];
   if (space.git && onWorktree) actions.push({ label: "New worktree", icon: <FolderGit2 />, onSelect: onWorktree });
   if (worktree === "managed") {

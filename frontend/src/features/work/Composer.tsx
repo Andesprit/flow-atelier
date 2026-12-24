@@ -8,7 +8,7 @@ import { useLayer } from "@/hooks/useLayer";
 import { cn } from "@/lib/cn";
 import {
   act, addDraft, attach, clearSent, closeSession, deliver, loadAgents, nameFlow, newChat, open, openChat, openFile, recipeOf, setDraft, sideFlow, spaceName, stash, unstash, useDraft,
-  useAttaching, usePrefs, useStash, WORKFLOW, workflowOf,
+  homeOf, useAttaching, usePrefs, useStash, WORKFLOW, workflowOf,
 } from "./actions";
 import { api, type Message } from "./api";
 import { nextWaiting } from "./attention";
@@ -116,19 +116,22 @@ export function Composer({ chat, fresh, focused, visible }: {
   const files = useFiles(chat.space)?.files;
   // One that starts in a worktree was put there on purpose.
   const canMove = !!place?.space.git && !place.worktree;
-  const apart = (draft.apart ?? isolated) && canMove;
+  const workflow = workflowOf(chat.harness);
+  // What people choose once for their agents says nothing about where a workflow runs.
+  const apart = (draft.apart ?? (isolated && !workflow)) && canMove;
   const working = chat.state === "working" || chat.state === "blocked";
   // Agents that write need a copy of the files each.
-  const canAskMore = fresh && !workflowOf(chat.harness) && !chat.parent && (!!place?.space.git || chat.level === "plan");
+  const canAskMore = fresh && !workflow && !chat.parent && (!!place?.space.git || chat.level === "plan");
   const several = canAskMore && others.length > 0;
 
   const workflows = useWorkflows(chat.space);
-  const workflow = workflowOf(chat.harness);
-  const info = workflows?.find((w) => w.name === workflow);
+  const home = homeOf(chat.harness) ?? chat.space;
+  const known = useWorkflows(home);
+  const info = known?.find((w) => w.name === workflow);
   const options = chosen ?? (fresh && (info?.inputs?.length ?? 0) <= 5);
-  const read = useReview(chat.space, workflow, chat.state);
+  const read = useReview(chat);
   const wants = missing(info, draft);
-  const wrong = workflow && (info ? info.error ?? read?.error : workflows && `${workflow} is not in this folder.`);
+  const wrong = workflow && (info ? info.error ?? read?.error : known && `${workflow} is not in ${home === chat.space ? "this folder" : spaceName(home)}.`);
   const writes = !workflow || !info || !!info.main;
 
   useEffect(() => {
@@ -228,7 +231,7 @@ export function Composer({ chat, fresh, focused, visible }: {
     const message = compose();
     const { text } = message;
     setBusy(true);
-    if (workflow) {
+    if (workflow && !(fresh && apart)) {
       await deliver(chat.id, message, now);
       return setBusy(false);
     }
@@ -244,8 +247,14 @@ export function Composer({ chat, fresh, focused, visible }: {
         await loadSpaces();
       }
     } else if (fresh && apart && place) {
-      const tree = await act(api.newWorktree(place.space.path, { task: text }));
-      const moved = tree && (await newChat(tree.path, message, chat.harness));
+      const tree = await act(api.newWorktree(place.space.path, { task: text || workflow }));
+      const harness = workflow && info?.source === "project" ? `${WORKFLOW}${workflow}@${home}` : chat.harness;
+      if (tree && workflow) {
+        // The same steps as the person read, in the new folder. Others are refused.
+        const there = await act(api.reviewWorkflow(tree.path, workflow, homeOf(harness)));
+        if (String(there?.effects) === String(read?.review?.effects)) message.digest = there?.digest;
+      }
+      const moved = tree && (await newChat(tree.path, message, harness));
       if (tree) await loadSpaces();
       if (moved && leave) {  // This one stays, for the next message.
         clearSent(chat.id, draft);
@@ -359,10 +368,15 @@ export function Composer({ chat, fresh, focused, visible }: {
   const stops = working && (workflow ? !draft.text.trim() : empty);
   // On a phone a box that nobody writes in leaves the room to the flow, also when a workflow in it asks something.
   const small = !used && writes && empty && (!workflow || working);
+  const main = info?.inputs?.find((input) => input.name === info.main);
+  // Nothing has to be filled in, and nothing is.
+  const asIs = !!info?.inputs?.length && ready && empty && !Object.values(draft.inputs ?? {}).some((value) => value.trim());
   const placeholder = small ? (working ? "Write the next message" : "Ask for a change")
     : working ? "Write the next message. It waits for this turn to end."
-    : workflow ? info?.inputs?.find((input) => input.name === info.main)?.about || `What should ${workflow} work on?`
+    : workflow ? `${main?.about || `What should ${workflow} work on?`}${main?.default ? ` (${main.default}, if you write nothing)` : ""}`
     : "Ask for a change. @ for a file or a flow, # an issue, / a command or a workflow.";
+  const fields = info && !info.error && !small
+    && <Fields key={info.name} info={info} draft={draft} chat={chat.id} all={options} first={fresh} onSubmit={() => void submit()} />;
   return (
     <div className="relative" data-composer={chat.id}>
       {listed && (
@@ -424,7 +438,8 @@ export function Composer({ chat, fresh, focused, visible }: {
             {attaching > 0 && <span role="status" className="text-label text-muted-foreground">Attaching…</span>}
           </div>
         )}
-        {info && !info.error && !small && <Fields key={info.name} info={info} draft={draft} chat={chat.id} all={options} onSubmit={() => void submit()} />}
+        {!fresh && fields}
+        {fresh && main && <p aria-hidden className="px-4 pt-3 text-body">{main.name}</p>}
         {writes && <textarea
           ref={box}
           rows={small ? 1 : 2}
@@ -441,16 +456,17 @@ export function Composer({ chat, fresh, focused, visible }: {
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           onFocus={() => void loadFiles(chat.space).catch(() => {})}
-          className={cn("block w-full resize-none bg-transparent px-4 text-read leading-relaxed outline-none", small ? "min-w-0 flex-1 py-2.5" : "pb-1 pt-3.5")}
+          className={cn("block w-full resize-none bg-transparent px-4 text-read leading-relaxed outline-none", small ? "min-w-0 flex-1 py-2.5" : fresh && main ? "pb-1 pt-1" : "pb-1 pt-3.5")}
         />}
-        <div className={cn("flex flex-wrap items-center gap-x-0.5 gap-y-1", small ? "p-1" : "px-2 pb-2", !writes && "pt-2")}
+        {fresh && fields}
+        <div className={cn("flex flex-wrap items-center gap-x-0.5 gap-y-1", small ? "p-1" : "px-2 pb-2", (!writes || (fresh && fields)) && "pt-2", fresh && fields && "border-t border-border")}
           onClick={(e) => {
             // After a choice in a menu, go on writing. A phone would open its keyboard.
             const chose = (e.target as HTMLElement).closest("[role=dialog] button:not([data-stay])");
             if (chose && !isTouch()) box.current?.focus();
           }}>
-          {fresh && !workflow && !several && place && canMove && (
-            <Menu label="Where to work" heading="Where should the agent work?" items={[
+          {fresh && !several && place && canMove && (
+            <Menu label="Where to work" heading={workflow ? "Where should it run?" : "Where should the agent work?"} items={[
               { label: `This folder${place.branch ? ` (${place.branch})` : ""}`, hint: "Next to your own changes", icon: <Folder />, checked: !apart, onSelect: () => setDraft(chat.id, { apart: false }) },
               { label: "A new worktree", hint: "Its own branch and copy of the files", icon: <FolderGit2 />, checked: apart, onSelect: () => setDraft(chat.id, { apart: true }) },
             ]}>
@@ -460,7 +476,8 @@ export function Composer({ chat, fresh, focused, visible }: {
               </button>
             </Menu>
           )}
-          {!small && <Pickers chat={chat} working={working} workflows={workflows ?? []} agents={agents} onLook={() => loadAgents(true).then(setAgents, () => {})} />}
+          {/* The two ways to begin stand above. */}
+          {!small && !(fresh && workflow) && <Pickers chat={chat} working={working} workflows={fresh ? [] : workflows ?? []} agents={agents} onLook={() => loadAgents(true).then(setAgents, () => {})} />}
           {canAskMore && <Others chat={chat} agents={agents} chosen={others} onChange={setOthers} apart={chat.level !== "plan"} className={picker} />}
           {!small && info?.inputs?.some((input) => input.name !== info.main && input.default !== null) && (
             <button type="button" aria-pressed={options} onClick={() => setOptions(!options)} className={cn(picker, "aria-pressed:bg-muted aria-pressed:text-foreground")}>
@@ -477,6 +494,7 @@ export function Composer({ chat, fresh, focused, visible }: {
             </Menu>
           )}
           <span className="ml-auto flex items-center gap-0.5">
+            {fresh && wants.length > 0 && <span className="px-1.5 text-label text-muted-foreground max-sm:hidden">Needs {wants.join(", ")}</span>}
             {writes && (
               <>
                 <input ref={chooser} type="file" multiple hidden
@@ -506,7 +524,7 @@ export function Composer({ chat, fresh, focused, visible }: {
                 title={wants.length ? `Fill in ${wants.join(", ")} first` : working ? "Send after this turn" : workflow ? "Run (Enter)" : `Send (Enter). ${keys("Mod+Enter")} also ${fresh ? "opens another flow" : "goes to the next that needs you"}`}
                 disabled={!ready || busy} onClick={() => void submit()}
                 className="inline-flex h-8.5 min-w-9.5 items-center justify-center gap-1.5 rounded-sm bg-primary px-2 text-body font-semibold text-primary-foreground transition-colors hover:brightness-110 disabled:bg-muted disabled:text-muted-foreground disabled:brightness-100 pointer-coarse:h-11 pointer-coarse:min-w-11">
-                {working ? <ListPlus className="size-4" /> : workflow ? <><Play className="size-3.5" /> Run</> : <ArrowUp className="size-4" />}
+                {working ? <ListPlus className="size-4" /> : workflow ? <><Play className="size-3.5" /> {asIs ? "Run with the defaults" : "Run"}</> : <ArrowUp className="size-4" />}
               </button>
             )}
           </span>
@@ -557,7 +575,7 @@ function Pickers({ chat, working, workflows, agents, onLook }: {
   } else if (first.length && others.length) answers.splice(first.length, 0, null);
   return (
     <>
-      <Menu label="Who answers" heading="An agent or a workflow" items={answers} onOpen={onLook}>
+      <Menu label="Who answers" heading={workflows.length ? "An agent or a workflow" : "Which agent?"} items={answers} onOpen={onLook}>
         <button type="button" data-pick="agent" aria-label={`Answers: ${workflow ?? chat.harness}`} className={cn(picker, "text-foreground")}>
           {workflow && <Workflow />}<span className="truncate">{workflow ?? chat.harness}</span><ChevronDown />
         </button>

@@ -241,10 +241,13 @@ export const api = {
   closeTerminal: (id: string) => send<void>("DELETE", `/work/terminals/${id}`),
 
   workflows: (space: string) => get<WorkflowInfo[]>("/work/workflows", { space }),
-  reviewWorkflow: (space: string, name: string) =>
+  /** `home` is the folder that has the workflow, when it is not the one to run in. */
+  reviewWorkflow: (space: string, name: string, home?: string) =>
     get<{ effects: string[]; digest: string; file: string }>(
-      `/work/workflows/${encodeURIComponent(name)}`, { space },
+      `/work/workflows/${encodeURIComponent(name)}`, { space, home },
     ),
+  /** Ask a flow's agent for a workflow of the whole flow. */
+  turnInto: (chat: string, differs: string) => send<void>("POST", `/work/chats/${chat}/workflow`, { differs }),
   /** Open a chat that begins with a run. */
   chatAboutRun: (flow: string, body: NewChat) =>
     send<Session>("POST", `/work/runs/${encodeURIComponent(flow)}/chat`, body),

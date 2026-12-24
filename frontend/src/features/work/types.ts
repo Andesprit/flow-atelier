@@ -10,7 +10,7 @@ export interface Session {
   space: string;
   state: SessionState;
   title: string;
-  /** Who answers in a chat: an agent, or `workflow:` and a name. */
+  /** Who answers in a chat: an agent, or `workflow:` and a name, with `@` and its folder when that is another one. */
   harness?: string;
   level?: Level;
   createdAt?: number;
@@ -153,6 +153,8 @@ export interface UserItem extends Base {
   about?: Named[];
   /** Set when no person wrote this: it says how these subflows ended. */
   flows?: Report[];
+  /** It asks for a workflow of the whole flow. */
+  makes?: boolean;
 }
 /** A flow that a message names. */
 export interface Named { id: string; title: string }

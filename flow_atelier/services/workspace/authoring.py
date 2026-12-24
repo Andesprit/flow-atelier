@@ -9,7 +9,7 @@ import asyncio
 import os
 import re
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -21,6 +21,7 @@ from flow_atelier.services.api.server_runs import project_atelier
 from flow_atelier.services.workspace import git
 from flow_atelier.services.workspace.agents import AgentSession
 from flow_atelier.services.workspace.git import WorkspaceError
+from flow_atelier.services.workspace.record import record
 
 if TYPE_CHECKING:
     from flow_atelier.services.workspace.hub import Workspace
@@ -120,7 +121,9 @@ this step and all after it are skipped; not_match is the opposite.
 - In the text for an agent or a person: `{{{{inputs.goal}}}}`, `{{{{build.output}}}}` (also list \
 build in depends_on), `{{{{loop.previous}}}}` in a loop.
 - In a command never write `{{{{...}}}}`. Read `"$INPUT_GOAL"`, `"$OUTPUT_BUILD"` and \
-`"$LOOP_PREVIOUS"`, with the quotes.
+`"$LOOP_PREVIOUS"`, with the quotes. Only `{{{{conduit_dir}}}}` is fine: the folder of the \
+workflow's own file, for a script or a text saved beside it, as in \
+`python3 "{{{{conduit_dir}}}}/render.py"`.
 - Loops: repeat (the most tries) with until or while, such as `output.match(TESTS PASS)`. \
 `on_exhaust: fail` stops the run when the tries are used up. A try that fails is followed by the \
 next one. Steps inside a loop see only the inputs that the loop passes on.
@@ -133,8 +136,39 @@ Example
 ```yaml
 {EXAMPLE}```
 
-Workflows of a project are in .atelier/conduits/<name>/conduit.yaml. Save a new or a changed one \
-with save_workflow, which checks it and says what is wrong."""
+Workflows of a project are in .atelier/conduits/<name>/conduit.yaml. """
+SAVE = """\
+Save a new or a changed one with save_workflow, which checks it and says what is wrong."""
+# For an agent that cannot use Atelier's tools.
+WRITE = """\
+Write the file yourself, and files it needs beside it. Then run `atelier check <name>` and repair \
+what it says."""
+
+MAKE = """\
+The person pressed a button to turn this whole conversation into a workflow, so that the work can \
+be done again the way it was done here, also by a smaller model. Below is what Atelier recorded: \
+every message, what each agent did, and the work of the subflows. It has more than you remember, \
+because other agents did a part of it.
+
+- Find the steps that led to what the person was happy with. A later correction counts over what \
+came before it: write it into the step as a rule. Leave out what failed, what was taken back, and \
+questions that changed nothing.
+- Keep who did what. The work of another agent or of a subflow becomes a step for that agent, \
+with its model when the record names one. Subflows that worked side by side become steps that do \
+not depend on each other. A workflow that ran becomes a step with tool:conduit.
+- Where a command did the work, use that command. Where an agent did, write down all that was \
+learned here: the files, the rules, the form of the result, and how to check it.
+- What the person says will differ is an input, and so is what plainly differs each time. Give an \
+input the value from here as its default when that is a good one again, so that the workflow can \
+run without filling in much.
+- A script or a longer text that the work needs, and that the project does not keep, goes beside \
+the workflow, and the steps read it from {{conduit_dir}}.
+- Never write a key, a password or a token in it, because workflows are shared. Say which \
+environment variable has to be there.
+- Only write the workflow. Do not do the work again, change the project or run the workflow.
+
+Then tell the person in a few sentences which steps it has, what it asks for, and what you left \
+out of this conversation."""
 
 
 class Authoring:
@@ -148,19 +182,34 @@ class Authoring:
 
     async def workflow_guide(self, caller: AgentSession) -> str:
         """Return what an agent has to know to write a workflow."""
-        return GUIDE
+        return GUIDE + SAVE
+
+    def turn_into(self, flow: AgentSession, message: str) -> str:
+        """Return all that a flow's agent needs to make a workflow of the whole flow.
+
+        :param message: the message that asks for it, where the record ends.
+        """
+        return (f"{MAKE}\n\n<record>\nIn the folder {flow.space}\n"
+                f"{record(flow, self.hub.agents, message)}\n</record>\n\n"
+                f"<guide>\n{GUIDE}{SAVE if flow.equipped else WRITE}\n</guide>")
 
     async def save_workflow(self, caller: AgentSession, definition: str,
-                            replace: bool = False) -> str:
-        """Check a workflow that an agent wrote, keep it in the project and show it."""
-        if caller.level == "plan":
+                            files: dict[str, str] | None = None, replace: bool = False) -> str:
+        """Check a workflow that an agent wrote, keep it in the project and show it.
+
+        :param files: what its steps read from its own folder, as text by name.
+        """
+        if caller.level == "plan" and not caller.makes:
             raise WorkspaceError("You may only plan now. Put the workflow in your answer.")
         name = _name(definition)
         space = await self._home(caller)
-        done = await asyncio.to_thread(self._save, space, name, definition, replace)
+        texts = {"conduit.yaml": definition, **_beside(files or {})}
+        done = await asyncio.to_thread(self._save, space, name, texts, replace)
         conduit, warnings = done
         if space != Path(caller.space):  # For this flow to use it too.
-            await asyncio.to_thread(_write, _file(Path(caller.space), name), definition.encode())
+            for file, text in texts.items():
+                await asyncio.to_thread(
+                    _write, _file(Path(caller.space), name, file), text.encode())
         caller._add("workflow", name=name, space=str(space), text=conduit.description,
                     steps=len(conduit.tasks))
         needed = [n for n, spec in conduit.inputs.items() if spec.default is None]
@@ -186,7 +235,7 @@ class Authoring:
                 return Path(main)
         return space
 
-    def _save(self, space: Path, name: str, definition: str,
+    def _save(self, space: Path, name: str, texts: dict[str, str],
               replace: bool) -> tuple[Conduit, list[str]]:
         # The command line's own check. It registers a command, so it is not needed earlier.
         from flow_atelier.cli.commands.check import _check_one
@@ -194,25 +243,29 @@ class Authoring:
         # One of its own can ask the person, which the one that only lists workflows cannot.
         atelier = Atelier(settings=project_atelier(
             self.hub.workflows.runs.atelier, str(space)).settings)
-        path = _file(space, name)
-        before = path.read_bytes() if path.exists() else None
-        if before is not None and not replace:
+        paths = {_file(space, name, file): text for file, text in texts.items()}
+        before = {path: path.read_bytes() if path.exists() else None for path in paths}
+        if before[_file(space, name)] is not None and not replace:
             raise WorkspaceError(f"There is a workflow called {name} already. Choose another "
                                  "name, or give replace when the person wants that one changed.")
-        _write(path, definition.encode())
         try:
+            for path, text in paths.items():
+                _write(path, text.encode())
             checked = _check_one(atelier, name, "project", recursive=True)
             if checked["error"]:
                 raise WorkspaceError(f"It was not saved, because it cannot run:\n"
                                      f"{checked['error']}")
             return atelier.store.read_conduit(name), checked.get("warnings", [])
         except BaseException:
-            if before is None:
+            for path, was in before.items():
+                if was is not None:
+                    _write(path, was)
+                    continue
                 path.unlink(missing_ok=True)
-                if not any(path.parent.iterdir()):
-                    path.parent.rmdir()
-            else:
-                _write(path, before)
+                folder = path.parent
+                while folder.name != "conduits" and folder.is_dir() and not any(folder.iterdir()):
+                    folder.rmdir()
+                    folder = folder.parent
             raise
 
 
@@ -230,8 +283,21 @@ def _name(definition: str) -> str:
     return name
 
 
-def _file(space: Path, name: str) -> Path:
-    path = space / ".atelier/conduits" / name / "conduit.yaml"
+def _beside(files: dict[str, str]) -> dict[str, str]:
+    for name, text in files.items():
+        parts = PurePosixPath(name).parts
+        if not parts or name.lower() == "conduit.yaml" or not all(
+                re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", part) for part in parts):
+            raise WorkspaceError(f"{name!r} cannot be the name of a file beside a workflow. Use "
+                                 "a name such as render.py or prompts/review.md.")
+        if not isinstance(text, str) or len(text) > DEFINITION_TEXT:
+            raise WorkspaceError(f"{name} has to be text, and not longer than "
+                                 f"{DEFINITION_TEXT} characters")
+    return files
+
+
+def _file(space: Path, name: str, file: str = "conduit.yaml") -> Path:
+    path = space / ".atelier/conduits" / name / file
     if not path.resolve().is_relative_to(space.resolve()):  # A link, which a repository can bring.
         raise WorkspaceError(f"{path.parent} leads out of this project, so it was not saved")
     return path
@@ -263,6 +329,9 @@ def tools(tool: Callable[..., dict[str, Any]]) -> list[dict[str, Any]]:
             "button to run it.",
             needs=("definition",), destroys=True,
             definition={"type": "string", "description": "The whole conduit.yaml, as text."},
+            files={"type": "object", "additionalProperties": {"type": "string"}, "description":
+                   "Scripts and texts to keep beside it, as text by name, such as render.py. The "
+                   "steps find them in {{conduit_dir}}. Files of the project stay where they are."},
             replace={"type": "boolean", "description":
                      "Put it in the place of the workflow with the same name."},
         ),

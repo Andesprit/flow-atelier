@@ -127,7 +127,7 @@ function Held({ chat, focused, from }: { chat: ChatDetail; focused: boolean; fro
   const stray = useStray();
   const message = chat.queue[0];
   // What the person reads here is what runs. One that changes after this is refused.
-  const read = useReview(chat.space, workflowOf(chat.harness), chat.state);
+  const read = useReview(chat);
   useFocus(box, focused);
   if (!message) return null;
   const decide = async (run: boolean) => {

@@ -91,8 +91,11 @@ def test_reports_wait_for_the_turn_and_go_away_when_read(serve, project):
     use(client, parent, "start_flow", task="Two", agent="other")
     for child in children(client, parent):
         wait(client, child["id"])
-    queue = chat_view(client, parent)["detail"]["queue"]
-    assert [len(m["flows"]) for m in queue] == [2]
+    # A subflow is idle a moment before its report gets here.
+    deadline = time.monotonic() + 10
+    while [len(m["flows"]) for m in chat_view(client, parent)["detail"]["queue"]] != [2]:
+        assert time.monotonic() < deadline, chat_view(client, parent)["detail"]["queue"]
+        time.sleep(0.05)
     one, two = (c["id"] for c in children(client, parent))
     assert "User: One" in use(client, parent, "read_flow", flow=one[:8])
     queue = chat_view(client, parent)["detail"]["queue"]

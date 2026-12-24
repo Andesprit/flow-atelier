@@ -29,6 +29,7 @@ These flows share one folder of their own.
 
 A folder that you moved, renamed or deleted stays in the list as **not found**,
 with its flows. Click it and show where it is now, and they go on there.
+Windows does not rename a folder while an agent runs in it. Stop Atelier first.
 
 The play button keeps the commands you run often in a folder, such as the tests
 or a local server, and runs them in a terminal. A command can also run by itself

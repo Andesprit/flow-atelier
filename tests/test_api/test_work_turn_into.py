@@ -240,10 +240,10 @@ def test_a_folder_that_moved_keeps_its_workflows(serve, project, shop, workflow,
     add(client, shop)
     folder = shop / ".atelier/conduits/only"
     folder.mkdir(parents=True)
-    (folder / "conduit.yaml").write_text(json.dumps(sh("only", "pwd")))
+    (folder / "conduit.yaml").write_text(json.dumps(sh("only", 'basename "$PWD"')))
     chat = new_chat(client, project, harness=f"workflow:only@{shop}")
     post(client, f"/work/chats/{chat}/messages", text="")
-    assert result_of(wait(client, chat)) == [str(project)]
+    assert result_of(wait(client, chat)) == [project.name]
     shop.rename(tmp_path / "store")
     found = client.post("/work/spaces/found", json={
         "path": str(shop), "now": str(tmp_path / "store")})

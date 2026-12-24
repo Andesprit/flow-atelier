@@ -1,7 +1,9 @@
 """A project with git, and a server whose agents follow a script."""
+import contextlib
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -19,6 +21,19 @@ def git(folder, *args):
         ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", *args],
         cwd=folder, check=True, capture_output=True,
     )
+
+
+def rename(client, old, new):
+    """Rename a folder. Windows refuses while an idle agent runs in it, so end those first."""
+    if sys.platform == "win32":
+        for agent in client.app.state.workspace.agents.values():
+            client.portal.call(agent.rest)
+        until = time.monotonic() + 10
+        while time.monotonic() < until:  # It lets go of a folder a moment after the process.
+            with contextlib.suppress(PermissionError):
+                return old.rename(new)
+            time.sleep(0.2)
+    return old.rename(new)
 
 
 @pytest.fixture

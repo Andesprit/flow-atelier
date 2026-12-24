@@ -12,7 +12,7 @@ import pytest
 
 from flow_atelier.services.workspace import hub
 from tests.test_api import conftest
-from tests.test_api.conftest import git
+from tests.test_api.conftest import git, rename
 from tests.test_api.test_work import chat_view, new_chat, reached, wait
 from tests.test_api.test_work_authoring import GREET
 from tests.test_api.test_work_flows import children, use
@@ -169,7 +169,7 @@ def test_a_moved_folder_is_found_when_one_of_its_worktrees_is_something_else(
     client.post("/work/spaces", json={"path": str(other)}).raise_for_status()
     chat = new_chat(client, other, "one")
     wait(client, chat)
-    now = other.rename(tmp_path / "renamed")
+    now = rename(client, other, tmp_path / "renamed")
     client.post("/work/spaces/found",
                 json={"path": str(other), "now": str(now)}).raise_for_status()
     assert chat_view(client, chat)["detail"]["space"] == str(now)
@@ -182,7 +182,7 @@ def test_a_worktree_that_moved_with_its_project_works_again(serve, project, tmp_
     client.post("/work/spaces", json={"path": str(other)}).raise_for_status()
     chat = new_chat(client, other / ".trees/side", "one")
     wait(client, chat)
-    now = other.rename(tmp_path / "renamed")
+    now = rename(client, other, tmp_path / "renamed")
     for path in ("", ".trees/side"):
         client.post("/work/spaces/found", json={
             "path": str(other / path), "now": str(now / path)}).raise_for_status()
@@ -199,7 +199,7 @@ def test_a_worktree_with_relative_paths_is_at_home_and_can_be_moved(serve, proje
     chat = new_chat(client, tree, "one")
     wait(client, chat)
     assert client.get("/work/spaces").json()["lost"] == []
-    now = tree.rename(tmp_path / "deep-tree")
+    now = rename(client, tree, tmp_path / "deep-tree")
     client.post("/work/spaces/found", json={"path": str(tree), "now": str(now)}).raise_for_status()
     client.get("/work/changes", params={"space": str(now)}).raise_for_status()
     assert chat_view(client, chat)["detail"]["space"] == str(now)

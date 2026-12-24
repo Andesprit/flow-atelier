@@ -9,7 +9,7 @@ import pytest
 
 from flow_atelier.services.workspace import git as repository
 from flow_atelier.services.workspace.git import WorkspaceError
-from tests.test_api.conftest import git
+from tests.test_api.conftest import git, rename
 from tests.test_api.test_work import new_chat, said, wait
 
 
@@ -210,7 +210,7 @@ def test_flows_go_on_where_their_renamed_folder_is(serve, project, tmp_path, hea
         "message": {"text": "Look"}, "at": time.time() + 9000, "every": None, "chat": None,
         "space": space, "harness": "fake", "level": "ask", "picked": {}})
 
-    old.rename(now)
+    rename(client, old, now)
     assert client.get("/work/spaces").json()["lost"] == [
         {"path": space, "listed": True, "trees": [tree]}]
     assert client.post("/work/spaces/found", json={

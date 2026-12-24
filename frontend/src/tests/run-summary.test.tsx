@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, act, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import RunPage from "@/pages/Run";
 import type { RunFeedHandlers } from "@/services/api/runs";
@@ -128,6 +128,7 @@ function renderAt(path: string) {
 }
 
 async function answer(i: number, s: RunSummary) {
+  await waitFor(() => expect(asked[i]).toBeTruthy()); // The page asks just after it shows that it loads.
   await act(async () => asked[i].resolve(s));
 }
 

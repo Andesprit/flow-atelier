@@ -1,6 +1,6 @@
 # Quickstart
 
-## Public release 0.14.1
+## Run a local example
 
 [Install the CLI](install.md) and open a new terminal. Bash is required.
 On a Mac or Linux, try this in a fresh temporary directory. It starts no
@@ -17,23 +17,19 @@ dir="$(mktemp -d)" && cd "$dir" &&
 Look for `hello world` and a run ID. On [Windows](install.md#windows), open
 Git Bash after installation and run the same example.
 
-**Before using an agent on 0.14.1**, open the starter YAML. A prompt asking
+**Before using an agent**, open the starter YAML. A prompt asking
 for read-only access is a request to the model. Without an explicit
 `permissions: read-only` on each agent task, the default can allow writes.
-A plain dependency on a human question continues even after “no”. Require
-a condition that checks for an affirmative response. Opening `atelier serve`
-can start schedules. The commands below for the demo, runner and disabling
-scheduling belong to the preview.
+A plain dependency on a human question continues even after “no”. Set
+`approval: true` on the question, so that only a yes continues. Opening
+`atelier serve` can start schedules. Add `--no-scheduler` to leave them off.
 
 [Remote guided setup](remote.md) uses a separate pinned runner. The sample in
 that guide is designed for Remote. Keep the local `hello` example here.
 
-## Preview 0.15.0
+## See a run first
 
-The rest of this page applies to the release candidate. Confirm the installed
-version first.
-
-See a run first. `atelier demo --open` needs no AI login. Its agents are
+`atelier demo --open` needs no AI login. Its agents are
 simulated shell scripts, but the loop, the failing test and the parallel reviews
 are real. It works in `~/.atelier/demo`, not in your project.
 Each `atelier demo` rewrites its own recipe. To edit the recipe, copy it into
@@ -95,7 +91,7 @@ file, use `atelier create ship --template fix-loop` and follow the
 
 ## Your first AI workflow: review what you staged
 
-Use the **0.15.0 preview** and a trusted repository. Check that the review
+Use a trusted repository. Check that the review
 step declares `permissions: read-only` and inspect the staged diff first.
 The diff is sent to the selected provider under your existing login and quota.
 The shell step reads the Git index. Your provider may charge for prompts.

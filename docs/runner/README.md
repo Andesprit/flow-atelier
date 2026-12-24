@@ -1,8 +1,7 @@
 # Outbound runner protocol
 
 For the hosted preview, start with [guided setup](../getting-started/remote.md).
-These commands and wire details are for the runner preview. The public 0.14.1 CLI
-does not include them.
+These commands need 0.15.0 or later.
 
 Pair from the machine that will execute the work. The runner has no listening port.
 The local user chooses the folder, its public label, and the recipes allowed in it.

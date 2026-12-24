@@ -10,9 +10,8 @@ atelier install ./some/local/package
 atelier install owner/repo --ref v1.2.0     # select a tag
 ```
 
-For repeatable installs in the 0.15.0 preview, pass a full commit ID
-to `--ref`. Branch names can move. On 0.14.1, use a branch or tag
-or check out the exact revision with Git and install its local path.
+For repeatable installs, pass a full commit ID to `--ref`. Branch names can
+move. This needs 0.15.0 or later.
 The [examples catalog](https://github.com/Andesprit/atelier-examples)
 lists each package's prerequisites and effects.
 

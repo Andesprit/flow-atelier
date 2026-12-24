@@ -1,8 +1,8 @@
 # Remote and integrations
 
 [Flow Atelier Remote](https://flow-atelier-remote.andesprit.com/) starts
-workflows you approve on your own computer. The **0.14.1** CLI works for the
-[local Quickstart](quickstart.md). To connect a computer, use **guided setup**.
+workflows you approve on your own computer. To connect a computer, use
+**guided setup**.
 It installs a separate pinned version of the runner with uv. You can leave
 your public CLI in place.
 
@@ -90,10 +90,10 @@ lack active stop and individual removal. Restart with the latest guided
 download when idle and review the new version in **Computers**.
 Keep tokens, personal paths and logs out of the message.
 
-## Optional preview CLI
+## Connect from your own CLI
 
-The commands below need a CLI with runner support. They are unavailable
-in 0.14.1. Guided setup above already includes this code.
+These commands need 0.15.0 or later. Guided setup above already includes this
+code.
 
 ```sh
 atelier runner connect --origin https://flow-atelier-remote.andesprit.com

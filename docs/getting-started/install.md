@@ -1,8 +1,7 @@
 # Install
 
-The current public release is **0.14.1**. Run `atelier --version` after
-installation and start with the [stable Quickstart](quickstart.md).
-The reference pages also describe the **0.15.0 preview**.
+The current public release is **0.15.0**. Run `atelier --version` after
+installation and start with the [Quickstart](quickstart.md).
 
 ## One-command install (no Python needed)
 
@@ -20,7 +19,7 @@ exists, says so on stderr. Nothing is installed until you run
 `atelier self-update`. Set `ATELIER_NO_UPDATE_CHECK=1` to silence the
 check.
 
-The published 0.14.1 Mac download has an ad hoc signature. On Windows,
+The published Mac download has an ad hoc signature. On Windows,
 check the publisher before launching. If your operating system blocks the
 binary, keep its protection enabled and use the [Python installation](#install-with-uv-for-python-users).
 

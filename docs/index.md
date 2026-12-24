@@ -5,15 +5,11 @@ YAML recipe with steps for shell commands, coding agents, other conduits,
 or human approvals. A **flow** is one run of that recipe. Atelier keeps its
 inputs, results, and logs so you can inspect and resume it.
 
-## Pick your version
-
-**Public release 0.14.1** · [Run a local example](getting-started/quickstart.md)
-without signing in. [Flow Atelier Remote](getting-started/remote.md) uses a
-separate helper. All connections and runs are free today.
-
-**Preview 0.15.0** · This guide also covers the new demo, explicit approvals,
-runner and dashboard changes. Check `atelier --version` before using preview
-commands.
+**Public release 0.15.0** · [Run a local example](getting-started/quickstart.md)
+without signing in, or open [the workspace](guides/workspace.md).
+[Flow Atelier Remote](getting-started/remote.md) uses a separate helper. All
+connections and runs are free today. Coming from 0.14? Read the
+[upgrade notes](upgrading.md).
 
 ## Install
 

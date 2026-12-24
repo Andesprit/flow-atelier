@@ -45,6 +45,7 @@ from flow_atelier.modules.engine import (
     resolve_executor,
     validate_conduit,
 )
+from flow_atelier.modules.keys import find_keys, inputs_with_keys
 from flow_atelier.modules.plan import exhaustion_warnings
 from flow_atelier.modules.templating import (
     env_var_name,
@@ -127,6 +128,18 @@ def _hitl_answers(tasks: list[TaskDefinition]) -> set[str]:
 
 
 _APPROVAL_WORDS = re.compile(r"approv|confirm", re.IGNORECASE)
+
+
+def _key_warnings(conduit: Conduit, path: str) -> list[str]:
+    """Warn of keys and passwords in the file, which everyone who gets the conduit can read.
+
+    :param conduit: the conduit as loaded.
+    :param path: its file.
+    """
+    where = [f"line {line}" for line in find_keys(Path(path).read_text(encoding="utf-8"))]
+    where += [f"the default of input '{name}'" for name in inputs_with_keys(conduit)]
+    return [f"a key or a password seems to be written out in {place}. Read it from an "
+            "environment variable, so that it is not shared with the conduit." for place in where]
 
 
 def _approval_gate_warnings(conduit: Conduit) -> list[str]:
@@ -700,6 +713,7 @@ def _check_one(
         warnings = list(exhaustion_warnings(conduit, parsed).values())
         warnings += _shell_value_warnings(conduit)
         warnings += _approval_gate_warnings(conduit)
+        warnings += _key_warnings(conduit, path)
         # A selection that no longer fits the recipe, or names an agent this
         # machine has nothing registered for, is a failed row like any other.
         effective = atelier.bind_agents(conduit, agents) if agents else conduit

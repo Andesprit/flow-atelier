@@ -96,6 +96,34 @@ def test_a_long_flow_still_fits(serve, project, asked, monkeypatch):
     assert len(text) < 3200 and "Begin here" in text and "run 39" in text and "left out" in text
 
 
+def test_a_key_that_was_used_is_not_told_and_not_saved(serve, project):
+    client = serve(turns=[{"chunks": ["ok"]}])
+    id = new_chat(client, project, "Log in with password: swordfish9")
+    wait(client, id)
+    flow = session(client, id)
+    key = "ghp_" + "a1B2" * 9
+    did(flow, "Push", command=f"git push https://x:{key}@github.com/a/b")
+    did(flow, "Fetch", command="x" * 1990 + f" TOKEN={key}")  # Cut in the middle of the key.
+    did(flow, "Ask", status="failed", exit_code=1, text=f"no access with {key}")
+    told = record.record(flow, {}, flow._add("user", text="Good", to="fake")["id"])
+    assert "git push" in told and "no access" in told
+    assert "ghp_" not in told and "swordfish9" not in told and "a1B2" not in told
+
+    folder = project / ".atelier/conduits/greet"
+    wrong = GREET.replace("echo", f"TOKEN={key} echo")
+    said = use(client, id, "save_workflow", fails=True, definition=wrong)
+    assert "conduit.yaml, line 10" in said and key not in said and not folder.exists()
+    said = use(client, id, "save_workflow", fails=True, definition=GREET,
+               files={"run.sh": f"\nexport API_KEY={key}\n"})
+    assert "run.sh, line 2" in said and not folder.exists()
+    asks = GREET.replace("  goal: Who to greet\n",
+                         "  goal: Who to greet\n  password: {default: swordfish}\n")
+    assert "the default of password" in use(client, id, "save_workflow", fails=True,
+                                            definition=asks)
+    use(client, id, "save_workflow", definition=GREET.replace("echo", "TOKEN=$TOKEN echo"))
+    assert "Saved as greet" in use(client, id, "save_workflow", definition=GREET, replace=True)
+
+
 def test_what_can_become_a_workflow(serve, project, workflow):  # noqa: F811
     client = serve(turns=[{"chunks": ["ok"]}])
     empty = new_chat(client, project)

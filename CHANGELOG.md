@@ -44,7 +44,8 @@
   the same inputs, or handed to an agent to fix.
 - Turn a flow that went well into a workflow, to run it again with other
   inputs. The agent reads all that was done, also by subflows and other agents.
-  Atelier checks the workflow before it is saved.
+  Atelier checks the workflow before it is saved, and refuses one that seems to
+  have a key or a password in it. `atelier check` warns of them in any conduit.
 - Commit, push, pull, change the branch, read earlier commits and open a pull
   request from the page. The agent can write the commit message. A comment on
   a line of a diff goes to the agent. Mark files as viewed, and go from a name

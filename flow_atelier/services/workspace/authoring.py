@@ -16,6 +16,7 @@ from uuid import uuid4
 import yaml
 
 from flow_atelier.core.atelier import Atelier
+from flow_atelier.modules.keys import LEFT_OUT, find_keys, inputs_with_keys
 from flow_atelier.schemas.conduit import Conduit
 from flow_atelier.services.api.server_runs import project_atelier
 from flow_atelier.services.workspace import git
@@ -163,8 +164,9 @@ input the value from here as its default when that is a good one again, so that 
 run without filling in much.
 - A script or a longer text that the work needs, and that the project does not keep, goes beside \
 the workflow, and the steps read it from {{conduit_dir}}.
-- Never write a key, a password or a token in it, because workflows are shared. Say which \
-environment variable has to be there.
+- Never write a key, a password or a token in it, because workflows are shared. The record has \
+"{LEFT_OUT}" where one was used. Read it from an environment variable there, and say which one has \
+to be set.
 - Only write the workflow. Do not do the work again, change the project or run the workflow.
 
 Then tell the person in a few sentences which steps it has, what it asks for, and what you left \
@@ -189,7 +191,7 @@ class Authoring:
 
         :param message: the message that asks for it, where the record ends.
         """
-        return (f"{MAKE}\n\n<record>\nIn the folder {flow.space}\n"
+        return (f"{MAKE.replace('{LEFT_OUT}', LEFT_OUT)}\n\n<record>\nIn the folder {flow.space}\n"
                 f"{record(flow, self.hub.agents, message)}\n</record>\n\n"
                 f"<guide>\n{GUIDE}{SAVE if flow.equipped else WRITE}\n</guide>")
 
@@ -255,7 +257,9 @@ class Authoring:
             if checked["error"]:
                 raise WorkspaceError(f"It was not saved, because it cannot run:\n"
                                      f"{checked['error']}")
-            return atelier.store.read_conduit(name), checked.get("warnings", [])
+            conduit = atelier.store.read_conduit(name)
+            _refuse_keys(conduit, texts)
+            return conduit, checked.get("warnings", [])
         except BaseException:
             for path, was in before.items():
                 if was is not None:
@@ -281,6 +285,16 @@ def _name(definition: str) -> str:
         raise WorkspaceError("Give the whole file, with a name of letters, digits, - and _. "
                              "workflow_guide shows the format.")
     return name
+
+
+def _refuse_keys(conduit: Conduit, texts: dict[str, str]) -> None:
+    where = [f"{file}, line {line}" for file, text in texts.items() for line in find_keys(text)]
+    where += [f"the default of {name}" for name in inputs_with_keys(conduit)]
+    if where:
+        raise WorkspaceError(
+            f"It was not saved, because a key or a password seems to be in it: {'; '.join(where)}. "
+            "Workflows are shared. Read it from an environment variable, and tell the person "
+            "which one to set.")
 
 
 def _beside(files: dict[str, str]) -> dict[str, str]:

@@ -9,6 +9,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from typing import Any
 
+from flow_atelier.modules.keys import leave_out_keys
 from flow_atelier.services.workspace.agents import READ_KINDS, AgentSession
 
 RECORD_TEXT = 80_000
@@ -21,14 +22,14 @@ Item = dict[str, Any]
 
 
 def record(flow: AgentSession, others: dict[str, AgentSession], until: str) -> str:
-    """Tell what was done in a flow and in its subflows.
+    """Tell what was done in a flow and in its subflows, without the keys that were used in it.
 
     :param others: every flow by its id, to find the subflows.
     :param until: the message where the record ends.
     """
     text = ""
     for cuts in CUTS:
-        text = _Record(others, *cuts).of(flow, until)
+        text = leave_out_keys(_Record(others, *cuts).of(flow, until))
         if len(text) <= RECORD_TEXT:
             return text
     # The beginning has the goal, and the end has what the person was happy with.
@@ -38,7 +39,7 @@ def record(flow: AgentSession, others: dict[str, AgentSession], until: str) -> s
 
 
 def _cut(text: str, most: int) -> str:
-    text = text.strip()
+    text = leave_out_keys(text.strip())  # First, because a part of a key does not look like one.
     return text if len(text) <= most else f"{text[:most].rstrip()} […]"
 
 
@@ -105,7 +106,7 @@ class _Record:
         if new := [path for path in paths if path not in line]:
             line += f" ({', '.join(new[:8])})"
         if not done:
-            code, said = item.get("exit_code"), item.get("text", "").strip()
+            code, said = item.get("exit_code"), leave_out_keys(item.get("text", "").strip())
             line += f" -> failed{f' with exit code {code}' if code else ''}"
             line += f": {said[-self.failure:]}" if said and self.failure else ""
         inner = [self._tool(step, flow, within, depth, f"{pad}  ")

@@ -111,6 +111,15 @@ only.
   after 24 hours. An agent that can run commands can also send it somewhere, so
   give only keys you can replace.
 
+## Keys in workflows
+
+A workflow is a file that people share, so give it keys as environment variables.
+`atelier check` warns when a key or a password seems to be written out in one. An
+agent that makes a workflow of a flow does not get the keys that were used in it,
+and cannot save one through Atelier's tool. These checks know the usual shapes of
+keys. They can miss one, and an agent that may write files can write a workflow
+without the tool.
+
 ## Agent and shell processes
 
 Each agent and each shell step runs in its own

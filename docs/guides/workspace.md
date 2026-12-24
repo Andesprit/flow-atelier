@@ -262,8 +262,11 @@ leave that empty. The agent then reads all that was done: every message, the
 commands and how they ended, the changed files, your answers, and what the
 subflows and other agents did. It keeps the steps that worked, makes inputs of
 what differs, and saves the workflow in the project's `.atelier` folder. Atelier
-checks it first, and refuses one that cannot run. A very long flow is shortened
-for the agent.
+checks it first, and refuses one that cannot run or that seems to have a key or a
+password in it. A very long flow is shortened for the agent.
+
+Keys are left out of what the agent reads, too. Both go by the usual shapes of
+keys, so look at a workflow yourself before you share it.
 
 A card in the conversation runs the workflow or opens its file. Run it once and
 read the result before you rely on it. You can also ask any agent for a new

@@ -69,6 +69,19 @@ def test_handoff_advice_respects_task_boundaries(workdir, monkeypatch, change, w
     assert ("one checkable result" in " ".join(result.output.split())) is warns
 
 
+def test_a_key_in_the_file_is_warned_of(workdir):
+    key = "ghp_" + "a1B2" * 9
+    _write_conduit(workdir, "push", yaml.safe_dump({
+        "name": "push", "description": "d", "inputs": {"password": {"default": "swordfish"}},
+        "tasks": [{"push": {"description": "p", "tool": "tool:bash", "task": f"TOKEN={key} push"}}],
+    }))
+    result = CliRunner().invoke(app, ["check", "push"])
+    said = " ".join(result.output.split())
+    assert result.exit_code == 0, result.output
+    assert said.count("a key or a password seems to be written out") == 2
+    assert "input 'password'" in said and key not in said
+
+
 def test_starter_recipes_have_no_advisories(workdir, monkeypatch):
     runner = CliRunner()
     monkeypatch.setenv("ATELIER_CLAUDE_LAUNCH_CMD", json.dumps([sys.executable]))

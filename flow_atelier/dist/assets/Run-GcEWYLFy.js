@@ -1,0 +1,1 @@
+import{Jn as e,Yn as t,hn as n}from"./index-CSLxbzDv.js";import{n as r,t as i}from"./RunDetails-CbkgSlXD.js";var a=n();function o(){let{flowId:n=``}=e(),[r,o]=t();return a.jsx(i,{flowId:n,asked:r.get(`task`)??void 0,onTask:e=>o({task:e},{replace:!0})})}export{o as default,r as defaultTask};

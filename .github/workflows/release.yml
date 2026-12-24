@@ -111,9 +111,10 @@ jobs:
           notices = [
               Path("THIRD_PARTY_NOTICES.md"),
               Path("licenses/frontend/JS-LICENSES.txt"),
-              Path("licenses/frontend/Geist-Sans-OFL.txt"),
+              Path("licenses/frontend/Barlow-OFL.txt"),
+              Path("licenses/frontend/Figtree-OFL.txt"),
+              Path("licenses/frontend/Gabarito-OFL.txt"),
               Path("licenses/frontend/JetBrains-Mono-OFL.txt"),
-              Path("licenses/frontend/Young-Serif-OFL.txt"),
           ]
           with ZipFile(argv[1]) as wheel:
               metadata = next(name for name in wheel.namelist() if name.endswith(".dist-info/METADATA"))

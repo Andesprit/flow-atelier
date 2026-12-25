@@ -15,6 +15,9 @@ class StepKind(str, Enum):
     thinking = "thinking"
     tool_call = "tool_call"
     tool_result = "tool_result"
+    # A piece of what the agent said, exactly as it came. Only in
+    # ``steps.jsonl``: a finished entry has the whole text as its output.
+    message = "message"
     # Lines a shell task printed, recorded as they arrive.
     stdout = "stdout"
     stderr = "stderr"
@@ -33,7 +36,7 @@ class IntermediateStep(BaseModel):
 
     kind: StepKind
     timestamp: str = Field(default_factory=_now_iso)
-    # thinking, stdout, stderr
+    # thinking, message, stdout, stderr
     text: str = ""
     # tool_call / tool_result
     tool_call_id: str = ""
@@ -53,7 +56,8 @@ class StepRecord(BaseModel):
     tasks were doing. These records are appended live to ``steps.jsonl`` so
     that history survives a kill and is readable from another terminal
     mid-run. Once the task completes normally they repeat its ``LogEntry``:
-    an agent's ``steps``, or a shell task's ``stdout`` and ``stderr``.
+    an agent's ``steps`` and ``output``, or a shell task's ``stdout`` and
+    ``stderr``.
     """
 
     task: str

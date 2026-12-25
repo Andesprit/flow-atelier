@@ -39,3 +39,21 @@ export async function deleteSchedule(id: string): Promise<ScheduledJob> {
     method: "DELETE",
   });
 }
+
+export interface SchedulerStatus {
+  active: boolean;
+  timezone: string;
+  entries: {
+    id: string;
+    folder: string;
+    timezone: string;
+    nextFire: string | null;
+    lastStatus: string | null;
+    lastFlowId: string | null;
+  }[];
+}
+
+export async function getSchedulerStatus(): Promise<SchedulerStatus> {
+  if (USE_MOCK) return { active: false, timezone: "UTC", entries: [] };
+  return fetchJson<SchedulerStatus>(BASE_URL + "/schedules/status", undefined, { method: "GET" });
+}

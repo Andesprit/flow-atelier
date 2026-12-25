@@ -18,6 +18,10 @@ class _WsBase(BaseModel):
 # ----------------------------------------------------------------- client → server
 
 
+#: Which screen a run belongs to; a page that attaches gets only its own.
+Origin = Literal["dashboard", "kanban"]
+
+
 class RunMessage(_WsBase):
     """Client tells the server to start a flow."""
 
@@ -25,13 +29,27 @@ class RunMessage(_WsBase):
     conduit_name: str
     inputs: dict[str, Any] = Field(default_factory=dict)
     run_path: str
+    launch_digest: str | None = None
+    origin: Origin = "dashboard"
+
+
+class AttachMessage(_WsBase):
+    """Client asks for the runs still going, and to follow them from here."""
+
+    type: Literal["attach"] = "attach"
+    origin: Origin = "dashboard"
 
 
 class HitlAnswerMessage(_WsBase):
-    """Client supplies HITL answers for a paused flow."""
+    """Client supplies HITL answers for a paused flow.
+
+    ``request_id`` echoes the id issued with the form. Without it the answer is
+    taken only while a single form of this flow is waiting.
+    """
 
     type: Literal["hitl_answer"] = "hitl_answer"
     flow_id: str
+    request_id: str | None = None
     answers: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -47,6 +65,7 @@ class ResumeMessage(_WsBase):
 
     type: Literal["resume"] = "resume"
     flow_id: str
+    origin: Origin = "dashboard"
 
 
 class AgentInputAnswerMessage(_WsBase):
@@ -65,6 +84,7 @@ class AgentInputAnswerMessage(_WsBase):
 
 ClientMessage = Annotated[
     RunMessage
+    | AttachMessage
     | HitlAnswerMessage
     | CancelMessage
     | ResumeMessage
@@ -84,6 +104,28 @@ class StartedMessage(_WsBase):
     parent_flow_id: str | None = None
     parent_task: str | None = None
     conduit_name: str = ""
+
+
+class LiveRunMessage(_WsBase):
+    """A run still going, as it is now.
+
+    ``events`` are the envelopes that tell its story so far, each with the time
+    it was sent in ``at``, then the questions still waiting for an answer.
+    """
+
+    flow_id: str
+    conduit_name: str
+    run_path: str
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    started_at: str
+    events: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class AttachedMessage(_WsBase):
+    """Server lists every run still going from the screen that asked."""
+
+    type: Literal["attached"] = "attached"
+    runs: list[LiveRunMessage] = Field(default_factory=list)
 
 
 class LogMessage(_WsBase):
@@ -117,6 +159,8 @@ class HitlRequestMessage(_WsBase):
 
     type: Literal["hitl_request"] = "hitl_request"
     flow_id: str
+    task: str = ""
+    request_id: str = ""
     inputs: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -141,6 +185,14 @@ class AgentInputRequestMessage(_WsBase):
     task: str = ""
     request_id: str
     prompt: str
+
+
+class InputClosedMessage(_WsBase):
+    """Server signals that a question no longer waits for an answer."""
+
+    type: Literal["input_closed"] = "input_closed"
+    flow_id: str
+    request_id: str
 
 
 class FlowCompleteMessage(_WsBase):
@@ -168,12 +220,14 @@ class ErrorMessage(_WsBase):
 
 ServerMessage = Annotated[
     StartedMessage
+    | AttachedMessage
     | LogMessage
     | StepStatusMessage
     | StepMessage
     | HitlRequestMessage
     | AgentMessageMessage
     | AgentInputRequestMessage
+    | InputClosedMessage
     | FlowCompleteMessage
     | FlowFailedMessage
     | ErrorMessage,

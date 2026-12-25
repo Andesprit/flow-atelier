@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
 /**
- * Copies `getText()` on click and flips its label to "copied" for a moment.
+ * Copies `getText()` on click and flips its label to "Copied" for a moment.
  * `navigator.clipboard` only exists in secure contexts (https or localhost),
  * so a page served over http on a LAN address gets a toast instead of a silent
  * no-op; the text next to the button stays selectable for a manual copy.
@@ -41,11 +41,11 @@ export function CopyButton({
       type="button"
       variant="outline"
       size="sm"
-      className="font-mono text-micro"
+      className="text-label"
       onClick={copy}
       data-testid={testId}
     >
-      {copied ? "copied" : label}
+      {copied ? "Copied" : label}
     </Button>
   );
 }

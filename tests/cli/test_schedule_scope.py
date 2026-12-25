@@ -67,7 +67,8 @@ def test_viewer_serves_without_starting_scheduler(tmp_path, monkeypatch):
     assert f"Project store: {(tmp_path / '.atelier').resolve()}" in result.stdout
     assert "Scheduler disabled" in result.stdout
     assert local.list() == [legacy]
-    assert not shared.exists()
+    # Only where the page answers was noted there, for `atelier flow`.
+    assert [folder.name for folder in shared.iterdir()] == ["chats"]
 
 
 def test_corrupt_legacy_state_is_reported_by_migrate_add_and_serve(tmp_path, monkeypatch):

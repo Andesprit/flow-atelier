@@ -4,9 +4,11 @@ import { useConduit, type LiveRun } from "@/hooks/useConduit";
 import { useRunTitle } from "@/hooks/useRunTitle";
 import { useRunNotifications } from "@/hooks/useRunNotifications";
 import { useTaskStore } from "@/runner";
+import { useConduits } from "@/services/ConduitProvider";
+import type { RunOrigin, WsLiveRun } from "@/types/ws";
 
 /** The screen a run was started from; each keeps its own socket and its own effects. */
-export type RunOrigin = "dashboard" | "kanban";
+export type { RunOrigin };
 
 type Session = ReturnType<typeof useConduit>;
 
@@ -20,6 +22,20 @@ export function openRunState(state: unknown): string | undefined {
   return typeof id === "string" && id ? id : undefined;
 }
 
+
+/** Put each of `names` where its run is: still going, ended, or never started. */
+function settleCards(names: string[], runs: WsLiveRun[]) {
+  for (const name of names) {
+    useTaskStore.getState().updateTask(name, (t) => {
+      if (t.column !== "in_progress" || !t.flow) return t;
+      const { flowId } = t.flow;
+      // A page closed right after a start never learned the run's id.
+      const run = runs.find((r) => (flowId ? r.flowId === flowId : r.conduitName === name));
+      if (run) return { ...t, flow: { ...t.flow, flowId: run.flowId } };
+      return flowId ? { ...t, column: "done" } : { ...t, column: "todo", flow: undefined };
+    });
+  }
+}
 
 /** Effects that only make sense while the dashboard is on screen. */
 export interface DashboardEffects {
@@ -43,14 +59,14 @@ function useLiveRunsContext(): LiveRunsValue {
 
 /**
  * Owns the dashboard's and the kanban board's run sessions for the life of the
- * tab, above the routes. The server cancels every run on a socket the moment it
- * closes, so a session that lived inside its screen stopped the work as soon as
- * the person clicked to another screen. Closing or reloading the tab still
- * closes both sockets, and the leave guard in useConduit asks first.
+ * tab, above the routes, so a run stays on screen while the person moves between
+ * them. The runs belong to the server: closing or reloading the tab leaves them
+ * going, and the next page attaches to them again.
  */
 export function LiveRunsProvider({ children }: { children: ReactNode }) {
   const dashboardEffects = useRef<DashboardEffects>({});
   const dashboard = useConduit({
+    origin: "dashboard",
     // Routed through a ref the dashboard fills while mounted: a start or a
     // finish arriving while it is away must not open a drawer on another screen.
     onFlowStarted: (flowId) => dashboardEffects.current.onFlowStarted?.(flowId),
@@ -59,7 +75,16 @@ export function LiveRunsProvider({ children }: { children: ReactNode }) {
   });
   // The board's effects only touch the task store, so they stay here and keep
   // its cards right while the board is not mounted.
+  // Cards an earlier page left in progress, until the server says how they stand.
+  const left = useRef(
+    useTaskStore.getState().tasks.filter((t) => t.column === "in_progress").map((t) => t.name),
+  );
   const kanban = useConduit({
+    origin: "kanban",
+    onAttached: (runs) => {
+      settleCards(left.current, runs);
+      left.current = [];
+    },
     onFlowStarted: (flowId, conduitName) => {
       const task = useTaskStore.getState().tasks.find((t) => t.name === conduitName && t.column === "in_progress");
       if (task) {
@@ -77,6 +102,16 @@ export function LiveRunsProvider({ children }: { children: ReactNode }) {
     },
     onError: (message) => toast.error(message),
   });
+
+  // Once the conduits load, the page is signed in and the server answers.
+  const { loading, error } = useConduits();
+  const { attach: attachDashboard } = dashboard;
+  const { attach: attachKanban } = kanban;
+  useEffect(() => {
+    if (loading || error) return;
+    attachDashboard();
+    attachKanban();
+  }, [loading, error, attachDashboard, attachKanban]);
 
   const allRuns = useMemo(
     () => [...dashboard.liveRuns, ...kanban.liveRuns].sort((a, b) => a.startedAt - b.startedAt),

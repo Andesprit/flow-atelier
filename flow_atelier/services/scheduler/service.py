@@ -1,7 +1,9 @@
-"""Start the scheduler daemon at login with the operating system's service manager.
+"""Start a part of Atelier at login with the operating system's service manager.
+
+The parts are the scheduler daemon, the runner and the server (see :data:`Kind`).
 
 macOS gets a launchd user agent, Linux a systemd user unit and Windows a Task
-Scheduler task. The daemon command names the schedule store it watches. Login
+Scheduler task. A command names the store it works on. Login
 services on macOS and Linux do not read shell profiles, so their definitions
 also record the ``PATH`` of the shell that installed them. Windows tasks get
 the user's environment from the registry. The daemon runs with
@@ -19,13 +21,11 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
+from typing import Literal
 from xml.sax.saxutils import escape
 
-LAUNCHD_LABEL = "com.andesprit.atelier.scheduler"
-SYSTEMD_UNIT = "atelier-scheduler.service"
-TASK_NAME = "Flow Atelier Scheduler"
-
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
+Kind = Literal["scheduler", "runner", "server"]
 
 
 class ServiceError(RuntimeError):
@@ -34,7 +34,7 @@ class ServiceError(RuntimeError):
 
 @dataclass(frozen=True)
 class ServiceStatus:
-    """What the service manager reports for the scheduler service.
+    """What the service manager reports for a login service.
 
     :param definition: path of the launchd plist or systemd unit, or the
         Windows task name.
@@ -76,8 +76,11 @@ def daemon_argv(store_dir: Path) -> list[str]:
 
     :param store_dir: the global Atelier directory the daemon must watch.
     """
+    # The command line imports this module, so not at the top.
+    from flow_atelier.cli.updater import service_executable
+
     launcher = (
-        [sys.executable] if getattr(sys, "frozen", False)
+        [service_executable()] if getattr(sys, "frozen", False)
         else [sys.executable, "-m", "flow_atelier.main"]
     )
     return [
@@ -91,9 +94,18 @@ def service_environment(environ: Mapping[str, str]) -> dict[str, str]:
     return {"PATH": environ["PATH"]} if environ.get("PATH") else {}
 
 
-def _log_path(store_dir: Path) -> Path:
+def _log_path(store_dir: Path, service: str = "scheduler") -> Path:
     """Return the file that receives the daemon's output on macOS and Windows."""
-    return store_dir.resolve() / "scheduler.log"
+    return store_dir.resolve() / f"{service}.log"
+
+
+def _make_log(store_dir: Path, service: str) -> Path:
+    """Return the output file, made so that only this user can read it."""
+    log = _log_path(store_dir, service)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    os.close(os.open(log, os.O_CREAT | os.O_WRONLY, 0o600))
+    log.chmod(0o600)  # One that an earlier version made.
+    return log
 
 
 class Launchd:
@@ -101,24 +113,28 @@ class Launchd:
 
     install_note = "PATH saved from this shell. Run this command again after you change PATH."
 
-    def __init__(self, home: Path, run: Runner = _run, uid: int | None = None) -> None:
+    def __init__(
+        self, home: Path, run: Runner = _run, uid: int | None = None, *, kind: Kind = "scheduler",
+    ) -> None:
+        self.label = f"com.andesprit.atelier.{kind}"
+        self.kind = kind
         self.home = home
-        self.definition = home / "Library" / "LaunchAgents" / f"{LAUNCHD_LABEL}.plist"
+        self.definition = home / "Library" / "LaunchAgents" / f"{self.label}.plist"
         self._run = run
         self._domain = f"gui/{os.getuid() if uid is None else uid}"
-        self._target = f"{self._domain}/{LAUNCHD_LABEL}"
+        self._target = f"{self._domain}/{self.label}"
 
     def log_hint(self, store_dir: Path) -> str:
         """Describe where the daemon's output goes."""
-        return str(_log_path(store_dir))
+        return str(_log_path(store_dir, self.kind))
 
-    def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path) -> None:
-        """Write the agent, then load it so it starts now and at every login."""
-        log = _log_path(store_dir)
-        log.parent.mkdir(parents=True, exist_ok=True)
+    def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path,
+                start: bool = True) -> None:
+        """Write the agent, then load it so it starts now, unless told not to, and at login."""
+        log = _make_log(store_dir, self.kind)
         self.definition.parent.mkdir(parents=True, exist_ok=True)
         self.definition.write_bytes(plistlib.dumps({
-            "Label": LAUNCHD_LABEL,
+            "Label": self.label,
             "ProgramArguments": list(argv),
             "EnvironmentVariables": dict(env),
             "WorkingDirectory": str(self.home),
@@ -127,13 +143,15 @@ class Launchd:
             "StandardOutPath": str(log),
             "StandardErrorPath": str(log),
         }))
-        self._unload()
-        _check(self._run, ["launchctl", "bootstrap", self._domain, str(self.definition)])
+        if start:
+            self._unload()
+            _check(self._run, ["launchctl", "bootstrap", self._domain, str(self.definition)])
 
-    def uninstall(self) -> bool:
-        """Stop and remove the agent. Return whether it was installed."""
+    def uninstall(self, stop: bool = True) -> bool:
+        """Remove the agent, and stop it unless told not to. Return whether it was installed."""
         installed = self.definition.exists()
-        self._unload()
+        if stop:
+            self._unload()
         self.definition.unlink(missing_ok=True)
         return installed
 
@@ -159,7 +177,7 @@ class Launchd:
         deadline = time.monotonic() + 10
         while self._run(["launchctl", "print", self._target]).returncode == 0:
             if time.monotonic() > deadline:
-                raise ServiceError(f"launchd did not unload {LAUNCHD_LABEL} within 10 seconds")
+                raise ServiceError(f"launchd did not unload {self.label} within 10 seconds")
             time.sleep(0.1)
 
 
@@ -176,20 +194,25 @@ class Systemd:
 
     install_note = Launchd.install_note
 
-    def __init__(self, config_home: Path, run: Runner = _run) -> None:
-        self.definition = config_home / "systemd" / "user" / SYSTEMD_UNIT
+    def __init__(
+        self, config_home: Path, run: Runner = _run, *, kind: Kind = "scheduler",
+    ) -> None:
+        self.kind = kind
+        self.unit = f"atelier-{kind}.service"
+        self.definition = config_home / "systemd" / "user" / self.unit
         self._run = run
 
     def log_hint(self, store_dir: Path) -> str:
         """Describe where the daemon's output goes."""
-        return f"journalctl --user -u {SYSTEMD_UNIT}"
+        return f"journalctl --user -u {self.unit}"
 
-    def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path) -> None:
-        """Write the unit, enable it for future sessions and (re)start it now."""
+    def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path,
+                start: bool = True) -> None:
+        """Write the unit, enable it and (re)start it now, unless told not to."""
         self.definition.parent.mkdir(parents=True, exist_ok=True)
         lines = [
             "[Unit]",
-            "Description=Flow Atelier scheduler",
+            f"Description=Flow Atelier {self.kind}",
             "",
             "[Service]",
             "ExecStart=" + " ".join(_systemd_quote(arg, exec_line=True) for arg in argv),
@@ -204,14 +227,16 @@ class Systemd:
         ]
         self.definition.write_text("\n".join(lines), encoding="utf-8")
         _check(self._run, ["systemctl", "--user", "daemon-reload"])
-        _check(self._run, ["systemctl", "--user", "enable", SYSTEMD_UNIT])
-        _check(self._run, ["systemctl", "--user", "restart", SYSTEMD_UNIT])
+        _check(self._run, ["systemctl", "--user", "enable", self.unit])
+        if start:
+            _check(self._run, ["systemctl", "--user", "restart", self.unit])
 
-    def uninstall(self) -> bool:
-        """Stop, disable and remove the unit. Return whether it was installed."""
+    def uninstall(self, stop: bool = True) -> bool:
+        """Remove the unit, and stop it unless told not to. Return whether it was installed."""
         installed = self.definition.exists()
         if installed:
-            self._run(["systemctl", "--user", "disable", "--now", SYSTEMD_UNIT])
+            now = ["--now"] if stop else []
+            self._run(["systemctl", "--user", "disable", *now, self.unit])
             self.definition.unlink()
             _check(self._run, ["systemctl", "--user", "daemon-reload"])
         return installed
@@ -219,7 +244,7 @@ class Systemd:
     def status(self) -> ServiceStatus:
         """Read the unit's state from ``systemctl show``."""
         result = self._run([
-            "systemctl", "--user", "show", SYSTEMD_UNIT, "--property=ActiveState,MainPID",
+            "systemctl", "--user", "show", self.unit, "--property=ActiveState,MainPID",
         ])
         props = dict(line.partition("=")[::2] for line in result.stdout.splitlines())
         running = result.returncode == 0 and props.get("ActiveState") == "active"
@@ -238,16 +263,18 @@ class TaskScheduler:
     install_note = "The task uses your Windows user environment, including PATH."
 
     def __init__(
-        self, home: Path, environ: Mapping[str, str], run: Runner = _run, name: str = TASK_NAME,
+        self, home: Path, environ: Mapping[str, str], run: Runner = _run,
+        name: str | None = None, *, kind: Kind = "scheduler",
     ) -> None:
         self.home = home
-        self.definition = name
+        self.kind = kind
+        self.definition = name or f"Flow Atelier {kind.title()}"
         self._environ = environ
         self._run = run
 
     def log_hint(self, store_dir: Path) -> str:
         """Describe where the daemon's output goes."""
-        return str(_log_path(store_dir))
+        return str(_log_path(store_dir, self.kind))
 
     def task_xml(self, argv: Sequence[str], store_dir: Path) -> str:
         """Return the task definition: one log on trigger for this user, no time limit."""
@@ -256,12 +283,12 @@ class TaskScheduler:
             user = f"{self._environ['USERDOMAIN']}\\{user}"
         root = PureWindowsPath(self._environ.get("SystemRoot") or r"C:\Windows")
         conhost = root / "System32" / "conhost.exe"
-        command = [*argv, "--log-file", str(_log_path(store_dir))]
+        command = [*argv, "--log-file", str(_log_path(store_dir, self.kind))]
         arguments = "--headless " + subprocess.list2cmdline(command)
         return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Flow Atelier scheduler</Description>
+    <Description>Flow Atelier {self.kind}</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
@@ -298,10 +325,12 @@ class TaskScheduler:
 </Task>
 """
 
-    def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path) -> None:
-        """Register the task, replacing an earlier one, and start it now."""
-        _log_path(store_dir).parent.mkdir(parents=True, exist_ok=True)
-        self._stop()
+    def install(self, argv: Sequence[str], env: Mapping[str, str], store_dir: Path,
+                start: bool = True) -> None:
+        """Register the task, replacing an earlier one, and start it now, unless told not to."""
+        _make_log(store_dir, self.kind)
+        if start:
+            self._stop()
         with tempfile.TemporaryDirectory() as tmp:
             definition = Path(tmp) / "task.xml"
             # schtasks reads task XML as UTF-16; Python writes the byte order mark.
@@ -309,13 +338,15 @@ class TaskScheduler:
             _check(self._run, [
                 "schtasks", "/Create", "/TN", self.definition, "/XML", str(definition), "/F",
             ])
-        _check(self._run, ["schtasks", "/Run", "/TN", self.definition])
+        if start:
+            _check(self._run, ["schtasks", "/Run", "/TN", self.definition])
 
-    def uninstall(self) -> bool:
-        """Stop and delete the task. Return whether it was installed."""
+    def uninstall(self, stop: bool = True) -> bool:
+        """Delete the task, and stop it unless told not to. Return whether it was installed."""
         if not self._installed():
             return False
-        self._stop()
+        if stop:
+            self._stop()
         _check(self._run, ["schtasks", "/Delete", "/TN", self.definition, "/F"])
         return True
 
@@ -346,7 +377,8 @@ class TaskScheduler:
         return self._run(["schtasks", "/Query", "/TN", self.definition]).returncode == 0
 
 
-def scheduler_service(
+def login_service(
+    kind: Kind,
     platform: str = sys.platform,
     environ: Mapping[str, str] = os.environ,
     home: Path | None = None,
@@ -358,9 +390,9 @@ def scheduler_service(
     """
     home = home or Path.home()
     if platform == "darwin":
-        return Launchd(home, run)
+        return Launchd(home, run, kind=kind)
     if platform.startswith("linux"):
-        return Systemd(Path(environ.get("XDG_CONFIG_HOME") or home / ".config"), run)
+        return Systemd(Path(environ.get("XDG_CONFIG_HOME") or home / ".config"), run, kind=kind)
     if platform == "win32":
-        return TaskScheduler(home, environ, run)
-    raise ServiceError("starting the scheduler at login is supported on macOS, Linux and Windows")
+        return TaskScheduler(home, environ, run, kind=kind)
+    raise ServiceError("starting a service at login is supported on macOS, Linux and Windows")

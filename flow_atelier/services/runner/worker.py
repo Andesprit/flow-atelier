@@ -5,6 +5,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import threading
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -12,7 +13,7 @@ from pathlib import Path
 from flow_atelier.core.atelier import Atelier
 from flow_atelier.core.settings import AtelierSettings
 from flow_atelier.schemas.flow import new_flow_id
-from flow_atelier.schemas.runner import Job, Result
+from flow_atelier.schemas.runner import Job, ManagedResult, Result
 from flow_atelier.services.runner.client import RunnerResponseError
 from flow_atelier.services.runner.local import Local, PolicyError
 from flow_atelier.services.runner.records import Events
@@ -26,6 +27,9 @@ class Worker:
         self.client = client
         self.active: asyncio.Task | None = None
         self.events = Events(local)
+        self._guard = threading.Lock()
+        self._current: tuple[str, asyncio.AbstractEventLoop, asyncio.Event] | None = None
+        self._pending_stop: str | None = None
         self.cleanup_days = AtelierSettings(global_atelier_dir=local.user_dir).cleanup_period_days
         self.next_cleanup = 0.0
 
@@ -58,8 +62,21 @@ class Worker:
                         shutil.rmtree(bundle)
             self.next_cleanup = time.monotonic() + DAY_SECONDS
 
-    def report(self, job: Job, status: str) -> None:
+    def report(self, job: Job, status: str) -> bool:
+        if getattr(self.client, "protocol", 1) == 2:
+            receipt = self.local.send(
+                self.client, "result2", ManagedResult(job=job.id, status=status),
+            )
+            return receipt.stop
         self.local.send(self.client, "result", Result(job=job.id, status=status))
+        return False
+
+    def request_stop(self, jid: str) -> None:
+        with self._guard:
+            self._pending_stop = jid
+            if self._current and self._current[0] == jid:
+                _, loop, event = self._current
+                loop.call_soon_threadsafe(event.set)
 
     def _refuse(self, job: Job, run: str, error: Exception) -> None:
         reason = str(error) if isinstance(error, PolicyError) else (
@@ -90,7 +107,11 @@ class Worker:
             run = row["run"] if row else new_flow_id(job.conduit)
             with ExitStack() as files:
                 try:
-                    bundle = self.local.snapshot(job.folder, job.conduit)
+                    grant = getattr(job, "grant", None)
+                    name = self.local.approved_name(job.folder, job.conduit, grant)
+                    if row is None:
+                        run = new_flow_id(name)
+                    bundle = self.local.snapshot(job.folder, name)
                     project, copy = files.enter_context(bundle)
                 except (ValueError, OSError) as error:
                     self._refuse(job, run, error)
@@ -98,9 +119,14 @@ class Worker:
                 if row is None:
                     self._save(job, run, "prepared")
                 # A lost acknowledgement leaves the mapping prepared for retry.
-                self.report(job, "started")
+                if self.report(job, "started"):
+                    self._save(job, run, "cancelled")
+                    self.report(job, "cancelled")
+                    return
                 try:
                     self.local.folder_path(job.folder)
+                    if self.local.approved_name(job.folder, job.conduit, grant) != name:
+                        raise PolicyError("approval changed before start")
                 except (ValueError, OSError) as error:
                     self._refuse(job, run, error)
                     return
@@ -109,25 +135,51 @@ class Worker:
                 base.mkdir(parents=True, exist_ok=True)
                 (copy / "conduits").rename(base / "conduits")
 
-            state = self._execute(base, project, job, run)
+            state = self._execute(base, project, job, run, name)
             self._save(job, run, state)
             print(f"Job {job.id} finished: {state}", file=sys.stderr, flush=True)
             self.report(job, state)
 
-    def _execute(self, base: Path, project: Path, job: Job, run: str) -> str:
+    def _execute(self, base: Path, project: Path, job: Job, run: str, name: str) -> str:
         try:
             settings = AtelierSettings(atelier_dir=project / ".atelier",
                                        global_atelier_dir=self.local.user_dir,
                                        _env_file=project / ".env")
-            atelier = Atelier(settings=settings.model_copy(update={"atelier_dir": base}))
-            recipe = atelier.store.read_conduit(job.conduit)
+            # Pairing and approval use this terminal. A remote shell task
+            # must never wait on it or consume the user's next line.
+            atelier = Atelier(
+                settings=settings.model_copy(update={"atelier_dir": base}),
+                inherit_shell_stdin=False,
+            )
+            recipe = atelier.store.read_conduit(name)
 
             def task_finished(event):
                 self.events.append(job, "log", {"task": event.task, "status": event.status.value})
 
-            asyncio.run(atelier.engine.run(recipe, {}, working_dir=project, flow_id=run,
-                                           on_task_event=task_finished,
-                                           show_steps=False))
+            async def execute():
+                stop = asyncio.Event()
+                with self._guard:
+                    self._current = job.id, asyncio.get_running_loop(), stop
+                    if self._pending_stop == job.id:
+                        stop.set()
+                try:
+                    await atelier.engine.run(
+                        recipe, {}, working_dir=project, flow_id=run, on_task_event=task_finished,
+                        show_steps=False, stop_event=stop,
+                    )
+                except asyncio.CancelledError:
+                    if not stop.is_set():
+                        raise
+                    # The engine has finished cleaning up its tasks and child processes.
+                    return "cancelled"
+                finally:
+                    with self._guard:
+                        self._current = None
+                        self._pending_stop = None
+                return None
+
+            if asyncio.run(execute()) == "cancelled":
+                return "cancelled"
             status = atelier.store.read_progress(run).status.value
             return status if status in ("completed", "failed") else "unknown"
         except Exception:
@@ -139,7 +191,7 @@ class Worker:
             db.execute("INSERT OR REPLACE INTO jobs(job,folder,conduit,run,state,reason) "
                        "VALUES (?,?,?,?,?,?)",
                        (job.id, job.folder, job.conduit, run, state, reason))
-            if state in ("started", "completed", "failed"):
+            if state in ("started", "completed", "failed", "cancelled"):
                 self.events.store(db, job, "event", {"status": state})
 
     async def tick(self) -> None:
@@ -147,6 +199,8 @@ class Worker:
             finished, self.active = self.active, None
             finished.result()
         reply = await asyncio.to_thread(self.local.poll, self.client, claim=self.active is None)
+        if stop := getattr(reply, "stop", None):
+            self.request_stop(stop)
         if self.cleanup_days is not None and time.monotonic() >= self.next_cleanup:
             try:
                 await asyncio.to_thread(self._cleanup, reply.after, self.cleanup_days)
@@ -171,6 +225,6 @@ class Worker:
                     await asyncio.sleep(10)
                     continue
                 if self.active:
-                    await asyncio.wait({self.active}, timeout=10)
+                    await asyncio.wait({self.active}, timeout=3)
                 else:
                     await asyncio.sleep(10)

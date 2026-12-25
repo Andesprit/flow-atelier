@@ -17,13 +17,18 @@ def register_routes(app: FastAPI) -> None:
     """
     from flow_atelier.routes import (
         chat,
+        computers,
         conduits,
+        flow_tools,
         flows,
         flows_ws,
         mobile,
+        outside,
+        phone,
         push,
         schedules,
         tasks,
+        work,
         ws,
     )
     from flow_atelier.services.api.base import require_token
@@ -37,6 +42,14 @@ def register_routes(app: FastAPI) -> None:
     app.include_router(tasks.router, dependencies=deps)
     app.include_router(flows.router, dependencies=deps)
     app.include_router(mobile.router, dependencies=deps)
+    app.include_router(phone.router, dependencies=deps)
+    app.include_router(computers.router, dependencies=deps)
     app.include_router(push.router, dependencies=deps)
+    app.include_router(work.router, dependencies=deps)
+    app.include_router(outside.router, dependencies=deps)
+    app.include_router(work.sockets)
+    app.include_router(work.previews)
+    # Its callers are the agents this server started, each with its own key.
+    app.include_router(flow_tools.router)
     app.include_router(ws.router)
     app.include_router(flows_ws.router)

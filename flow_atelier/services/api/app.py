@@ -6,9 +6,14 @@ facade; routes do at most: validate → call facade → serialize.
 """
 from __future__ import annotations
 
+import gzip
+import hashlib
+import mimetypes
+import re
 import secrets
 from collections.abc import Iterable
 from contextlib import asynccontextmanager, nullcontext
+from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -16,24 +21,37 @@ from urllib.parse import urlsplit
 from anyio import Lock, create_task_group
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from flow_atelier import __version__
 from flow_atelier.core.atelier import Atelier
+from flow_atelier.services.api.awake import can_stay_awake, stay_awake
 from flow_atelier.services.api.base import (
     SESSION_COOKIE,
     ApiServerBase,
     origin_permitted,
     require_token,
 )
+from flow_atelier.services.api.computers import Computers
+from flow_atelier.services.api.phone import DEVICE, Phone, from_elsewhere
 from flow_atelier.services.api.run_inputs import RunInputs
+from flow_atelier.services.api.server_runs import ServerRuns
+from flow_atelier.services.api.sites import Sites
+from flow_atelier.services.api.ws_manager import WebSocketBroker
+from flow_atelier.services.at_login import AtLogin
 from flow_atelier.services.store.events import AmbiguousFlowId, RunRecordError
 from flow_atelier.services.store.retention import daily_cleanup
 from flow_atelier.services.web_push import WebPush
+from flow_atelier.services.workspace.hub import Workspace
+from flow_atelier.services.workspace.shown import PAGE
+
+# Windows reads the type from its registry, where another program may have changed it.
+mimetypes.add_type("text/javascript", ".js")
 
 # Bundled SPA assets. Lives inside the package (flow_atelier/dist/) so it ships
 # in the wheel and is found both from a source checkout and an installed wheel.
@@ -97,7 +115,8 @@ class HostHeaderMiddleware:
         :param receive: ASGI receive channel.
         :param send: ASGI send channel.
         """
-        if scope["type"] not in ("http", "websocket"):
+        # A paired phone was checked at the door, and uses names this server cannot list.
+        if scope["type"] not in ("http", "websocket") or scope.get(DEVICE):
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
@@ -113,6 +132,39 @@ class HostHeaderMiddleware:
             await send({"type": "websocket.close", "code": 1008})
             return
         await PlainTextResponse(error, status_code=status)(scope, receive, send)
+
+
+@cache
+def _zipped(path: str) -> bytes:
+    """A file of the bundled page, compressed once for as long as the server runs."""
+    return gzip.compress(Path(path).read_bytes(), 6)
+
+
+class Assets(StaticFiles):
+    """The page's scripts, styles and fonts.
+
+    A file's name changes with its content, so a browser never has to ask for it again.
+    """
+
+    def file_response(self, full_path, stat_result, scope, status_code=200) -> Response:
+        headers = {"Cache-Control": "public, max-age=31536000, immutable",
+                   "Vary": "Accept-Encoding"}
+        if str(full_path).endswith((".js", ".css")) and "gzip" in Headers(scope=scope).get(
+                "accept-encoding", ""):
+            return Response(_zipped(str(full_path)), media_type=mimetypes.guess_type(full_path)[0],
+                            headers={**headers, "Content-Encoding": "gzip"})
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers.update(headers)
+        return response
+
+
+class Zipped(GZipMiddleware):
+    """Compress answers, but not files: pictures are small already, and videos come in parts."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"].startswith(("/work/raw", "/work/kept/", PAGE)):
+            return await self.app(scope, receive, send)
+        await super().__call__(scope, receive, send)
 
 
 class NoStoreMiddleware:
@@ -157,11 +209,13 @@ class OriginGuardMiddleware:
         :param receive: ASGI receive channel.
         :param send: ASGI send channel.
         """
-        if scope["type"] != "http":
+        if scope["type"] != "http" or scope.get(DEVICE):
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
-        if origin_permitted(headers.get("origin"), headers.get("host", ""), self.cors_origins):
+        # A page in a sandbox has no origin. The key in its address is what lets it in.
+        if scope["path"].startswith(PAGE) or not from_elsewhere(headers) and origin_permitted(
+                headers.get("origin"), headers.get("host", ""), self.cors_origins):
             await self.app(scope, receive, send)
             return
         await PlainTextResponse(
@@ -200,17 +254,27 @@ class FastApiServer(ApiServerBase):
                 atelier.settings.global_atelier_dir, atelier.settings.cleanup_period_days
             )
             try:
-                async with cleanup, create_task_group() as runs:
-                    app.state.mobile_runs = runs
+                async with cleanup, create_task_group() as background:
                     app.state.launch_lock = Lock()
                     app.state.launches = {}
+                    if can_stay_awake():
+                        background.start_soon(stay_awake, lambda: app.state.workspace.awake(
+                            app.state.phone.listening))
                     if find_spec("pywebpush") is not None:
-                        runs.start_soon(WebPush(atelier.settings.global_atelier_dir).watch, atelier)
+                        push = WebPush(atelier.settings.global_atelier_dir)
+                        push.told_elsewhere = app.state.workspace.runs.claimed
+                        background.start_soon(push.watch, atelier)
                     try:
                         yield
                     finally:
-                        runs.cancel_scope.cancel()
+                        app.state.workspace.closing = True  # No flow hears of what ends now.
+                        await app.state.server_runs.stop()
+                        background.cancel_scope.cancel()
             finally:
+                app.state.computers.stop()
+                await app.state.phone.stop()
+                await app.state.sites.stop()
+                await app.state.workspace.stop()
                 for chat in list(app.state.chats.values()):
                     await chat.close()
 
@@ -231,9 +295,22 @@ class FastApiServer(ApiServerBase):
         app.state.local_history = set(allowed_hosts).issubset(LOOPBACK_HOSTS)
         app.state.chats = {}
         app.state.run_inputs = RunInputs()
+        app.state.server_runs = ServerRuns(atelier, app.state.run_inputs)
+        app.state.live_runs = WebSocketBroker(app.state.run_inputs)
         app.state.atelier = atelier
+        app.state.workspace = Workspace(atelier, app.state.server_runs)
         app.state.api_token = api_token or ""
+        app.state.stopping = lambda: False
         app.state.session_key = secrets.token_hex(32).encode()
+        app.state.phone = phone = Phone(atelier.settings.global_atelier_dir / "phone.json")
+        # Over the air, unlike on this computer, a smaller answer is a faster one.
+        phone.app = Zipped(app, minimum_size=1000, compresslevel=5)
+        phone.previewed = app.state.workspace.previews.device
+        phone.forgotten = WebPush(atelier.settings.global_atelier_dir).forget
+        app.state.sites = Sites(phone)
+        app.state.computers = Computers(
+            atelier.settings.global_atelier_dir / "computers.json", phone)
+        app.state.at_login = AtLogin(atelier.settings.global_atelier_dir, Path.cwd())
 
         @app.post("/session", dependencies=[Depends(require_token)])
         def start_session() -> Response:
@@ -289,7 +366,7 @@ class FastApiServer(ApiServerBase):
 
             app.mount(
                 "/assets",
-                StaticFiles(directory=_STATIC_DIR / "assets"),
+                Assets(directory=_STATIC_DIR / "assets"),
                 name="spa-assets",
             )
 
@@ -298,18 +375,36 @@ class FastApiServer(ApiServerBase):
                 return FileResponse(_STATIC_DIR / "favicon.svg")
 
             @app.get("/{full_path:path}")
-            async def _spa_fallback(full_path: str):
+            async def _spa_fallback(full_path: str, request: Request):
                 if full_path in {"sw.js", "manifest.webmanifest", "pwa/icon-192.png",
                                  "pwa/icon-512.png"}:
                     return FileResponse(_STATIC_DIR / full_path,
                                         headers={"Cache-Control": "no-cache"})
-                return FileResponse(_STATIC_DIR / "index.html", headers={
+                workspace = hashlib.sha256(
+                    f"{atelier.settings.atelier_dir.resolve()}\\0{atelier.settings.global_atelier_dir.resolve()}".encode()
+                ).hexdigest()
+                html = (_STATIC_DIR / "index.html").read_text(encoding="utf-8")
+                meta = f'<meta name="atelier-workspace" content="{workspace}">'
+                html = html.replace("<head>", f"<head>{meta}", 1)
+                # Not every browser counts its own server's sockets as 'self'.
+                host = request.headers.get("host", "")
+                named = re.fullmatch(r"[\w.:\[\]-]+", host)
+                own = f"ws://{host} wss://{host}; " if named else "; "
+                # A phone gets the sites of this computer from other ports of the same name.
+                beside = (f" http://{urlsplit(f'//{host}').hostname}:*"
+                          if named and request.scope.get(DEVICE) else "")
+                return HTMLResponse(html, headers={
+                    "Cache-Control": "no-store",
                     # The only inline script applies the saved theme before first paint.
                     "Content-Security-Policy": (
                         "default-src 'self'; "
-                        "script-src 'self' 'sha256-1G9wfX3SAFuNp6c2D3ARazNfC3dmtFF+vHXOqfWilLc='; "
+                        "script-src 'self' 'sha256-JNTlmzrbyyW4v/QwdsSEArMpuUjLsuKlZbAHaDnWnHU='; "
                         "style-src 'self' 'unsafe-inline'; "
-                        "connect-src 'self' ws://127.0.0.1:*; frame-ancestors 'none'; "
+                        f"connect-src 'self' ws://127.0.0.1:* ws://localhost:* {own}"
+                        # Pictures added to a chat, and the person's own local site in a pane.
+                        "img-src 'self' data:; "
+                        f"frame-src 'self' http://localhost:* http://127.0.0.1:*{beside}; "
+                        "frame-ancestors 'none'; "
                         "object-src 'none'; base-uri 'self'"
                     ),
                 })

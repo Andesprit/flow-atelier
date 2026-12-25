@@ -49,7 +49,14 @@ The `.atelier` directory lives in the working directory where
 │       └── outputs/<task>/<sequence>       # output text over 100,000 UTF-8 bytes
 ├── schedules/
 │   └── <slug>-<hash>.yaml                  # one YAML file per shared schedule
-└── scheduler_state.json                    # fired-once markers and run history
+├── scheduler_state.json                    # fired-once markers and run history
+├── chats/                                  # the flows of the workspace and their files
+├── worktrees/                              # worktrees that the workspace made
+├── workspace.json                          # its folders, saved commands and settings
+├── later.json                              # its planned messages
+├── tools.json                              # tool servers for every agent, with their keys
+├── phone.json                              # paired devices, with a hash of each key
+└── computers.json                          # your other computers, with their keys
 ```
 
 Set `ATELIER_GLOBAL_ATELIER_DIR` in the process environment to relocate the

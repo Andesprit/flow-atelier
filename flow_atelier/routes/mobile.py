@@ -1,47 +1,35 @@
 """Project-scoped, server-owned launches for the local mobile dashboard."""
 from __future__ import annotations
 
-import logging
-from pathlib import Path
+from collections.abc import Awaitable
 from time import monotonic
 from uuid import UUID
 
 from anyio import CancelScope
-from anyio.abc import TaskStatus
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from flow_atelier.core.atelier import Atelier
-from flow_atelier.core.settings import AtelierSettings
-from flow_atelier.modules.engine import check_unknown_inputs
-from flow_atelier.routes.conduits import list_conduits
-from flow_atelier.schemas.api import ConduitDTO, InputAnswer, InputRequest
+from flow_atelier.routes.conduits import list_conduits, preview_launch
+from flow_atelier.schemas.api import (
+    ConduitDTO,
+    InputAnswer,
+    InputRequest,
+    LaunchPreview,
+    PreviewRequest,
+)
+from flow_atelier.schemas.progress import Progress
 from flow_atelier.schemas.ws import RunMessage
 from flow_atelier.services.api.base import get_atelier
-from flow_atelier.services.api.run_inputs import RunScope, ServerHitlExecutor, ServerPromptSink
-from flow_atelier.services.executor.prompt_sink import AskTurnSink
+from flow_atelier.services.api.server_runs import project_atelier
 
 router = APIRouter(prefix="/mobile", tags=["mobile"])
-logger = logging.getLogger(__name__)
 
 
-def _project(base: Atelier, path: str, scope: RunScope | None = None) -> Atelier:
-    folder = Path(path)
-    if not folder.is_absolute() or not folder.is_dir():
-        raise HTTPException(422, "Choose an existing absolute folder on the Atelier server.")
-    folder = folder.resolve()
-    settings = AtelierSettings(
-        atelier_dir=folder / ".atelier", global_atelier_dir=base.settings.global_atelier_dir,
-        _env_file=folder / ".env",
-    )
-    if scope is not None:
-        # People answer through /mobile/runs/{flow_id}/inputs, in child conduits too.
-        runner = Atelier(settings=settings, prompt_sink=ServerPromptSink(scope))
-        runner.executors["tool:hitl"] = ServerHitlExecutor(scope)
-        return runner
-    runner = Atelier(settings=settings, prompt_sink=AskTurnSink())
-    # A detached run has no terminal to read from, including in child conduits.
-    runner.executors.pop("tool:hitl")
-    return runner
+def _project(base: Atelier, path: str) -> Atelier:
+    try:
+        return project_atelier(base, path)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/projects")
@@ -53,7 +41,15 @@ def projects(atelier: Atelier = Depends(get_atelier)) -> list[str]:
 async def project_conduits(
     project: str, atelier: Atelier = Depends(get_atelier),
 ) -> list[ConduitDTO]:
-    return await list_conduits(_project(atelier, project))
+    return await list_conduits(atelier=_project(atelier, project))
+
+
+@router.post("/conduits/{name}/preview", response_model=LaunchPreview)
+def mobile_preview(
+    name: str, payload: PreviewRequest, atelier: Atelier = Depends(get_atelier),
+) -> LaunchPreview:
+    """Preview the same project that the mobile launch will open."""
+    return preview_launch(name, payload, _project(atelier, payload.run_path))
 
 
 class MobileLaunch(RunMessage):
@@ -76,53 +72,66 @@ async def launch(
             if previous[1] != payload:
                 raise HTTPException(409, "This launch ID was already used for another request.")
             return {"flow_id": previous[2]}
-        scope = RunScope(state.run_inputs) if payload.interactive else None
-        runner = _project(atelier, payload.run_path, scope)
-        folder = str(runner.settings.atelier_dir.parent)
+        folder = str(_project(atelier, payload.run_path).settings.atelier_dir.parent)
         if payload.confirmed_folder != payload.run_path and folder not in projects(atelier):
             raise HTTPException(422, "Confirm this folder to run its own recipes.")
         with CancelScope(shield=True):
-            flow_id = await _start(payload, runner, request, scope)
+            flow_id = await _started(state.server_runs.launch(
+                payload.run_path, payload.conduit_name, payload.inputs, payload.launch_digest,
+                payload.interactive,
+            ))
             if payload.launch_id:
                 state.launches[payload.launch_id] = (monotonic() + 300, payload, flow_id)
         return {"flow_id": flow_id}
 
 
-async def _start(
-    payload: MobileLaunch, runner: Atelier, request: Request, scope: RunScope | None,
-) -> str:
-
-    async def execute(*, task_status: TaskStatus[str]) -> None:
-        started = False
-
-        def on_start(flow_id: str) -> None:
-            nonlocal started
-            if not started:  # Child runs share this callback.
-                started = True
-                if scope is not None:
-                    scope.root = flow_id
-                task_status.started(flow_id)
-
-        try:
-            conduit = runner.store.read_conduit(payload.conduit_name)
-            check_unknown_inputs(conduit, payload.inputs, subject="mobile launch")
-            if scope is None and any(task.tool == "tool:hitl" for task in conduit.tasks):
-                raise ValueError("Use the interactive dashboard for human-input steps.")
-            await runner.engine.run(
-                conduit, payload.inputs, on_flow_started=on_start, show_steps=False,
-                working_dir=runner.settings.atelier_dir.parent,
-            )
-        except Exception:
-            if not started:
-                raise
-            logger.exception("Mobile run failed after launch")
-
+async def _started(launch: Awaitable[str]) -> str:
+    """Wait for a run's id, and say in HTTP terms why there is none."""
     try:
-        return await request.app.state.mobile_runs.start(execute)
+        return await launch
     except FileNotFoundError as exc:
         raise HTTPException(404, "Conduit not found in the selected project") from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+def _saved(atelier: Atelier, flow_id: str) -> Progress:
+    try:
+        return atelier.store.read_progress(flow_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, f"There is no run {flow_id}.") from exc
+
+
+@router.get("/runs/{flow_id}/launch")
+def launched_with(
+    flow_id: str, atelier: Atelier = Depends(get_atelier),
+) -> dict[str, dict[str, str]]:
+    """The inputs a run was given, to start it again."""
+    _saved(atelier, flow_id)
+    given = atelier.store.read_input(flow_id)
+    return {"inputs": {name: str(value) for name, value in given.items()}}
+
+
+@router.post("/runs/{flow_id}/resume", status_code=202)
+async def resume_run(
+    flow_id: str, request: Request, atelier: Atelier = Depends(get_atelier),
+) -> dict[str, str]:
+    """Continue a failed or crashed run here, keeping the steps that are done."""
+    _saved(atelier, flow_id)
+    async with request.app.state.launch_lock:
+        with CancelScope(shield=True):
+            return {"flow_id": await _started(request.app.state.server_runs.resume(flow_id))}
+
+
+@router.post("/runs/{flow_id}/stop", status_code=204)
+async def stop_run(flow_id: str, request: Request) -> Response:
+    """Stop a run that was launched here."""
+    if not await request.app.state.server_runs.stop_run(flow_id):
+        raise HTTPException(
+            409, f"This server is not running it. Stop it where it was started, "
+                 f"or with: atelier stop {flow_id}",
+        )
+    return Response(status_code=204)
 
 
 @router.get("/inputs")

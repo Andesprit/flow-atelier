@@ -52,6 +52,13 @@ tasks:
     depends_on: [names_itself]
     inputs:
       name: "{{inputs.forwarded}}"
+  - approve:
+      description: a human gate that only a yes passes
+      task: Ship it?
+      tool: tool:hitl
+      approval: true
+      inputs:
+        ok: Ship it?
 interaction:
   questions: supervisor
   permissions: hybrid
@@ -217,7 +224,10 @@ def test_every_authoring_shape_validates_and_loads(workdir):
     assert _errors(schema, yaml.safe_load(EVERY_SHAPE)) == []
 
     conduit = Conduit.model_validate(yaml.safe_load(EVERY_SHAPE))
-    assert [t.name for t in conduit.tasks] == ["wrapped", "names_itself", "normalized"]
+    assert [t.name for t in conduit.tasks] == [
+        "wrapped", "names_itself", "normalized", "approve",
+    ]
+    assert conduit.tasks[3].approval is True
     assert conduit.inputs["shorthand"].description == "Who to greet"
     assert conduit.tasks[0].while_ == "output.match(again)"
 

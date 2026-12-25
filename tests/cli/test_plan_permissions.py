@@ -70,3 +70,19 @@ def test_plan_reflects_the_global_setting(workdir, monkeypatch):
     """ATELIER_AGENT_PERMISSIONS applies to tasks that name no level."""
     monkeypatch.setenv("ATELIER_AGENT_PERMISSIONS", "edits")
     assert _levels() == {"build": "edits", "review": "read-only", "test": None}
+
+
+def test_plan_marks_the_steps_that_wait_for_an_approval(workdir):
+    """A reader of the plan sees where only a yes lets the run go on."""
+    path = workdir / ".atelier" / "conduits" / "perm" / "conduit.yaml"
+    path.write_text(
+        path.read_text()
+        + "  - name: approve\n    description: d\n    task: Ship it?\n    tool: tool:hitl\n"
+        "    approval: true\n    inputs: {ok: release 1.0}\n"
+    )
+    result = CliRunner().invoke(app, ["plan", "perm", "--json"])
+    assert result.exit_code == 0, result.output
+    tasks = [t for wave in json.loads(result.stdout)["waves"] for t in wave]
+    assert {t["name"] for t in tasks if t["approval"]} == {"approve"}
+    text = CliRunner().invoke(app, ["plan", "perm"]).stdout
+    assert text.count("approval: only yes continues") == 1

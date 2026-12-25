@@ -1,26 +1,31 @@
-import { CONDUIT_RUN_PATHS_STORAGE_KEY } from "@/constants/dashboard";
+import { CONDUIT_INPUTS_STORAGE_KEY, CONDUIT_RUN_PATHS_STORAGE_KEY } from "@/constants/dashboard";
 
-function loadAll(): Record<string, string> {
+// Old versions saved arbitrary inputs and paths by conduit name, across projects.
+export function forgetLegacyValues() {
   try {
-    const raw = localStorage.getItem(CONDUIT_RUN_PATHS_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
+    localStorage.removeItem(CONDUIT_INPUTS_STORAGE_KEY);
+    localStorage.removeItem(CONDUIT_RUN_PATHS_STORAGE_KEY);
+  } catch { /* Storage may be disabled. */ }
 }
 
-export function loadRunPath(
-  conduitName: string,
-  fallback: string,
-): string {
-  return loadAll()[conduitName] ?? fallback;
+export function loadRunPath(scope?: string): string | null {
+  if (!scope) return null;
+  try {
+    const raw = sessionStorage.getItem(CONDUIT_RUN_PATHS_STORAGE_KEY);
+    const paths = raw && JSON.parse(raw);
+    return paths && typeof paths[scope] === "string" ? paths[scope] : null;
+  } catch { return null; }
 }
 
-export function saveRunPath(
-  conduitName: string,
-  runPath: string,
-): void {
-  const all = loadAll();
-  all[conduitName] = runPath;
-  localStorage.setItem(CONDUIT_RUN_PATHS_STORAGE_KEY, JSON.stringify(all));
+export function saveRunPath(scope: string, path: string | null): boolean {
+  if (!scope) return false;
+  try {
+    const raw = sessionStorage.getItem(CONDUIT_RUN_PATHS_STORAGE_KEY);
+    const paths = { ...(raw ? JSON.parse(raw) : {}) };
+    if (path === null) delete paths[scope];
+    else paths[scope] = path;
+    if (Object.keys(paths).length) sessionStorage.setItem(CONDUIT_RUN_PATHS_STORAGE_KEY, JSON.stringify(paths));
+    else sessionStorage.removeItem(CONDUIT_RUN_PATHS_STORAGE_KEY);
+    return true;
+  } catch { return false; }
 }

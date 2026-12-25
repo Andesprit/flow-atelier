@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CHOICE, TEXT } from "@/components/ui/field";
 import { BASE_URL, fetchJson } from "@/services/client";
 
 const url = BASE_URL + "/chat";
@@ -104,23 +106,24 @@ export function ChatPanel() {
     });
   }
 
-  return <section className="mx-auto mt-8 max-w-[1280px] border-t border-border pt-4">
-    <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>Orchestrator chat</Button>
-    {open && <div className="mt-4 grid max-w-3xl gap-3">
-      <label className="text-sm">Harness{" "}
-        <select aria-label="Chat harness" className="rounded-sm border border-border bg-background p-2"
+  return <section className="mt-10 border-t border-border pt-5">
+    <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}><MessageSquare className="size-3.5" aria-hidden /> Orchestrator chat</Button>
+    {!open && <p className="mt-1.5 text-label text-muted-foreground">Ask an agent to start and follow workflows for you.</p>}
+    {open && <div className="mt-4 grid max-w-3xl gap-4 text-body">
+      <label className="grid gap-1 text-label font-medium">Agent
+        <select aria-label="Chat agent" className={CHOICE}
           value={chat?.harness || selected} disabled={!!id || pending} onChange={e => setSelected(e.target.value)}>
           {harnesses?.map(h => <option key={h}>{h}</option>)}
         </select>
       </label>
-      {harnesses?.length === 0 && <p className="text-sm">Chat controls require macOS or Linux with bubblewrap.
+      {harnesses?.length === 0 && <p className="text-label text-muted-foreground">Chat controls require macOS or Linux with bubblewrap.
         Install an adapter with <code>atelier harness install claude-acp</code> or <code>atelier harness install codex-acp</code>.</p>}
       <div>
         <Button variant="ghost" disabled={pending} onClick={() => void action(async () => {
           setSources(await fetchJson(url + "/history", undefined, { method: "GET" }));
         })}>Browse local history</Button>
-        {sources && <label className="mt-2 grid gap-1 text-sm">Session to include with this message
-          <select className="max-w-full rounded-sm border border-border bg-background p-2" value={source}
+        {sources && <label className="mt-2 grid gap-1 text-label font-medium">Session to include with this message
+          <select className={CHOICE} value={source}
             onChange={e => { setSource(e.target.value); setTranscript(""); setRequestId(newRequestId()); }}>
             <option value="">No session</option>
             {sources.map(s => <option value={s.id} key={s.id} disabled={!!s.error}>
@@ -133,17 +136,17 @@ export function ChatPanel() {
             url + "/history?source=" + encodeURIComponent(source), undefined, { method: "GET" });
           setTranscript([data.error, data.warning, JSON.stringify(data.messages, null, 2)].filter(Boolean).join("\n"));
         })}>Read session</Button>}
-        {transcript && <pre className="max-h-64 overflow-auto whitespace-pre-wrap">{transcript}</pre>}
+        {transcript && <pre className="max-h-64 overflow-auto whitespace-pre-wrap font-mono text-label">{transcript}</pre>}
       </div>
-      {chat?.turns.map(t => <div key={t.requestId} className="grid gap-1 border-l border-border pl-3">
+      {chat?.turns.map(t => <div key={t.requestId} className="grid gap-1 border-l-[5px] border-flow pl-4">
         <p className="whitespace-pre-wrap break-words"><strong>You</strong> {t.text}</p>
         <p className="whitespace-pre-wrap break-words"><strong>Agent</strong> {t.answer}</p>
-        {t.result && <pre className="max-h-64 overflow-auto whitespace-pre-wrap">{t.result}</pre>}
+        {t.result && <pre className="max-h-64 overflow-auto whitespace-pre-wrap font-mono text-label">{t.result}</pre>}
         {t.status === "cancelled" && <span>Turn cancelled</span>}
       </div>)}
-      {chat?.pending && <section aria-label="Review action" className="rounded-sm border border-border p-3">
-        <h3>Review action</h3>
-        <pre className="my-2 max-h-72 overflow-auto whitespace-pre-wrap">{chat.pending.details}</pre>
+      {chat?.pending && <section aria-label="Review action" className="rounded-md bg-ask p-3">
+        <h3 className="font-semibold">Review action</h3>
+        <pre className="my-2 max-h-72 overflow-auto whitespace-pre-wrap font-mono text-label">{chat.pending.details}</pre>
         <Button disabled={pending || chat.busy} onClick={() => void action(async () => {
           update(await fetchJson<Chat>(url + "/" + id + "/confirm/" + chat.pending!.id, {}));
         })}>Confirm action</Button>
@@ -151,8 +154,8 @@ export function ChatPanel() {
       {(error || chat?.error) && <div role="alert">{error || chat?.error}{" "}
         {error && <Button variant="link" onClick={() => { setError(""); setRetry(n => n + 1); }}>Reconnect</Button>}
       </div>}
-      <label className="grid gap-1 text-sm">Message
-        <textarea className="rounded-sm border border-border bg-background p-2" value={draft} maxLength={64000}
+      <label className="grid gap-1 text-label font-medium">Message
+        <textarea className={TEXT} value={draft} maxLength={64000}
           onChange={e => { setDraft(e.target.value); setRequestId(newRequestId()); }} />
       </label>
       <div className="flex flex-wrap gap-2">

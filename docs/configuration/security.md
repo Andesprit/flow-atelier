@@ -13,9 +13,11 @@ no token. Three guards keep a web page you happen to visit from driving it:
 - **Origin.** Only pages this server served may call the API, plus origins you
   name with `--cors-origin`, such as the Vite dev server. A page on any other
   site or local port, such as another tool's local UI, gets `403`, whether or
-  not its request would need a CORS preflight. A client that sends no `Origin`,
-  such as the CLI or `curl`, is not a page and is let through. With
-  `ATELIER_API_TOKEN` set, the token does this job instead.
+  not its request would need a CORS preflight. A picture or a form in a page of
+  another site sends no `Origin`, but the browser marks it as cross-site, and it
+  gets `403` too. A client that sends neither, such as the CLI or `curl`, is not
+  a page and is let through. With `ATELIER_API_TOKEN` set, the token does this
+  job instead.
 - **Host.** Only `localhost`, `127.0.0.1`, and `::1` are accepted as the `Host`
 header. This is what stops DNS rebinding, where an attacker's page resolves
 its own hostname to `127.0.0.1` so the browser treats the request as
@@ -68,6 +70,56 @@ See [Settings and environment variables](settings.md) for which sources can set 
 
 See [Receive signed application errors](../error-webhooks.md) to set up the separate error receiver and HTTPS relay.
 
+## Paired phones
+
+Phone access is off until you turn it on in the workspace. It opens a second
+port, the first free one from 8470, to every network the computer is on. Only a
+paired device gets past it, and `127.0.0.1:8000` stays closed to the network.
+
+- A code of eight characters pairs one device. It works once, for ten minutes
+  and five tries.
+- The device gets a key in a cookie that scripts cannot read. The computer saves
+  only a hash of it, in a file that only your user can read. After 30 days
+  without use the key is no longer accepted.
+- Unpairing ends what the device has open, and its notifications.
+- **On plain Wi-Fi nothing is encrypted.** Someone who can read the traffic of
+  that network can read the pages and the key. Turn phone access on only in a
+  network you trust, or use Tailscale, which encrypts it.
+- A paired device can do everything you can do at the computer.
+
+**Connect another computer** pairs this computer with another one in the same way.
+The key of the other computer is saved here, in a file that only your user can
+read. A phone does not see your other computers: it pairs with each by itself.
+
+A local site that you open on the phone gets a port from 8500 to 8519. It has a
+key of its own, and lets only paired devices in. Pointing at something in a
+local site on the computer uses a port from 8520 to 8539, open to this computer
+only.
+
+## Code from other people
+
+- A pull request from somebody else's copy of a repository can change the files
+  that agents take instructions from, and the commands that prepare a worktree.
+  The workspace lists such files before you start a flow with it, and does not
+  run the commands.
+- A flow that looks after a pull request hears only from people who may write to
+  the repository. Comments of others are shown to you and not given to the agent.
+- An HTML page that an agent shows, or that you open from a folder, runs in a
+  sandbox. It cannot reach Atelier or your files, but can load things from the
+  web.
+- A key you give to an agent is a file that the agent can read. It is deleted
+  after 24 hours. An agent that can run commands can also send it somewhere, so
+  give only keys you can replace.
+
+## Keys in workflows
+
+A workflow is a file that people share, so give it keys as environment variables.
+`atelier check` warns when a key or a password seems to be written out in one. An
+agent that makes a workflow of a flow does not get the keys that were used in it,
+and cannot save one through Atelier's tool. These checks know the usual shapes of
+keys. They can miss one, and an agent that may write files can write a workflow
+without the tool.
+
 ## Agent and shell processes
 
 Each agent and each shell step runs in its own
@@ -76,6 +128,14 @@ ends the whole group, so the tools, servers and shells it started do not keep
 running; after an agent turn that failed, it also ends what the agent left
 behind. On Windows a shell step's process tree is ended, and for an agent only
 the agent itself. Steps inherit your environment, without `ATELIER_API_TOKEN`.
+
+A step can start another Atelier run, for example an agent that calls
+`atelier ask`. Runs started this way can be at most five deep, so an agent that
+keeps calling itself stops before the next agent starts. With `--json` the error
+code is `delegation_limit`. Steps receive the current depth in
+`ATELIER_DELEGATION_DEPTH`; unset it for a command that has to go deeper. This
+guards against accidents: a step can change its own environment, and a run it
+starts through the dashboard's API is not counted.
 
 ## Secrets in terminal output and logs
 

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useCallback } from "react";
+import { Square } from "lucide-react";
 import type { Task } from "@/types/task";
 import { useConduits, getConduitSync } from "@/services/ConduitProvider";
 import { useTaskStore } from "@/runner";
-import { toolColor } from "@/constants/tools";
-import { cn } from "@/lib/cn";
+import { NeedsYou } from "@/components/NeedsYou";
+import { IconButton, StateIcon } from "@/features/work/ui";
+import { BoardCard } from "./BoardCard";
 
 interface Props {
   task: Task;
@@ -13,128 +15,40 @@ interface Props {
   onCancel?: () => void;
 }
 
+/** More steps than this are a line without marks. */
+const MANY = 14;
+
 export function TaskCardRunning({ task: initialTask, selected, onClick, onCancel }: Props) {
   const selectThisTask = useCallback((s: { tasks: Task[] }) => s.tasks.find((t) => t.name === initialTask.name), [initialTask.name]);
-  const liveTask = useTaskStore(selectThisTask);
-  const task = liveTask ?? initialTask;
-
+  const task = useTaskStore(selectThisTask) ?? initialTask;
   const { conduits } = useConduits();
   const conduit = getConduitSync(task.name, conduits);
-  const isConduit = !!conduit;
-  const desc = task.description ?? conduit?.description;
   const flow = task.flow!;
-  const order = conduit?.tasks ?? [];
-  const doneCount = order.filter(
-    (t) => flow.taskStatuses[t.name] === "done",
-  ).length;
-  const pct = order.length ? (doneCount / order.length) * 100 : 0;
-  const hitl = flow.hitlRequest;
-
-  const logsRef = useRef<HTMLDivElement>(null);
-  const tail = flow.logLines.slice(-4);
-  // Absolute index of the first visible line, so keys stay stable as the
-  // window slides (avoids React reusing rows for different content).
-  const tailBase = flow.logLines.length - tail.length;
-
-  useEffect(() => {
-    if (logsRef.current) {
-      logsRef.current.scrollTop = logsRef.current.scrollHeight;
-    }
-  }, [tail.length]);
+  const steps = conduit?.tasks ?? [];
+  const asks = !!flow.hitlRequest;
+  const done = steps.filter((t) => flow.taskStatuses[t.name] === "done").length;
+  const now = steps.filter((t) => flow.taskStatuses[t.name] === "running").map((t) => t.name);
+  const last = flow.logLines[flow.logLines.length - 1];
 
   return (
-    <article
-      data-testid="task-card-running"
-      data-task-id={task.name}
-      data-selected={selected || undefined}
-      onClick={onClick}
-      className={cn(
-        "group min-w-0 overflow-hidden cursor-pointer border bg-card px-3 py-2.5",
-        hitl ? "border-warning border-2 bg-warning/5" : "border-border",
-        selected && "border-primary shadow-[0_0_0_1px_var(--color-primary)]",
-      )}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 font-mono text-data leading-snug text-foreground truncate">
-          {task.name}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {onCancel && (
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onCancel(); }}
-              data-testid="cancel-button"
-              aria-label="Cancel task"
-              className="flex h-6 items-center px-1 font-mono text-micro uppercase tracking-[0.12em] text-muted-foreground hover:text-destructive focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              cancel
-            </button>
-          )}
-          {hitl ? (
-            <span className="shrink-0 font-mono text-micro uppercase tracking-[0.12em] text-warning">
-              waiting for review
-            </span>
-          ) : (
-            <span
-              className="shrink-0 font-mono text-micro uppercase tracking-[0.12em]"
-              style={{ color: `var(--color-type-${isConduit ? "conduit" : "task"})` }}
-            >
-              {isConduit ? "conduit" : "task"}
-            </span>
-          )}
-        </div>
-      </div>
-      {desc && (
-        <div className="mt-0.5 text-body leading-snug text-muted-foreground truncate">
-          {desc}
-        </div>
-      )}
-      {!isConduit && task.tool && (
-        <div className="mt-0.5 flex items-center gap-1.5">
-          <span
-            className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
-            style={{ backgroundColor: toolColor(task.tool) }}
-          />
-          <span className="font-mono text-micro text-muted-foreground truncate">{task.tool}</span>
-        </div>
-      )}
-
-      <div className="mt-2 h-[2px] bg-border/60">
-        <div
-          className="h-full bg-primary transition-[width] duration-500 ease-out"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      <div className="mt-1 flex justify-between font-mono text-micro text-muted-foreground">
-        <span>{doneCount}/{order.length}</span>
-        <span className="flex items-center gap-1">
-          <span className="relative flex h-1.5 w-1.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/50 motion-reduce:hidden" />
-            <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-primary" />
-          </span>
-          live
-        </span>
-      </div>
-
-      <div
-        ref={logsRef}
-        className="relative mt-2 max-h-[68px] overflow-hidden border border-border/60 bg-background px-2 py-1.5 font-mono text-micro leading-[1.5] text-muted-foreground"
-      >
-        {tail.map((line, i) => (
-          <div
-            key={tailBase + i}
-            className={cn(
-              "truncate",
-              line.level === "ok" && "text-[color:var(--color-ok)]",
-              line.level === "acc" && "text-primary",
-              line.level === "err" && "text-destructive",
-            )}
-          >
-            {line.text}
+    <BoardCard data-testid="task-card-running" task={task} conduit={conduit} selected={selected} onOpen={onClick}
+      tools={onCancel && <IconButton label="Stop" data-testid="cancel-button" onClick={onCancel}><Square className="fill-current !size-3" /></IconButton>}>
+      <div className="mt-2.5 grid gap-1.5 pl-[46px]">
+        {steps.length > 0 && (
+          <div aria-hidden className="flow-beads" style={{ "--done": steps.length > 1 ? done / steps.length : done } as React.CSSProperties}>
+            {steps.length > 1 && steps.length <= MANY && steps.map((t) => {
+              const status = flow.taskStatuses[t.name] ?? "pending";
+              return <span key={t.name} data-bead={status === "running" && asks ? "asks" : status} />;
+            })}
           </div>
-        ))}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-card to-transparent" />
+        )}
+        <p className="flex min-w-0 items-center gap-1.5 text-label">
+          {asks ? <NeedsYou /> : <StateIcon state="working" />}
+          <span className="min-w-0 truncate">{now.join(", ") || (asks ? "" : "Running")}</span>
+          {steps.length > 0 && <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">{done} of {steps.length}</span>}
+        </p>
+        {last && !asks && <p className={`truncate text-label ${last.level === "err" ? "text-destructive" : "text-muted-foreground"}`}>{last.text}</p>}
       </div>
-    </article>
+    </BoardCard>
   );
 }

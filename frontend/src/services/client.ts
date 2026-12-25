@@ -1,12 +1,16 @@
+import { forgetLegacyValues } from "./api/conduit-run-path";
 import { BASE_URL, USE_MOCK, getApiToken, setApiToken } from "@/config/env";
 import {
   CONDUIT_INPUTS_STORAGE_KEY,
   CONDUIT_RUN_PATHS_STORAGE_KEY,
   DRAFT_CONDUIT_STORAGE_KEY,
+  SELECTED_CONDUIT_STORAGE_KEY,
+  NOTIFY_STORAGE_KEY,
 } from "@/constants/dashboard";
-import { TASKS_KEY } from "@/constants/kanban";
+import { TASKS_KEY, ACTIVE_PROJECT_KEY, PROJECTS_KEY } from "@/constants/kanban";
 import { toCamelCase, toSnakeCase } from "./transforms";
 
+forgetLegacyValues();
 let login: Promise<boolean> | undefined;
 let generation = 0;
 
@@ -37,13 +41,26 @@ export function authenticate(): Promise<boolean> {
 export async function forgetToken(): Promise<void> {
   await fetchJson(BASE_URL + "/session", undefined, { method: "DELETE" });
   setApiToken("");
+  try { window.sessionStorage.removeItem(CONDUIT_RUN_PATHS_STORAGE_KEY); } catch { /* disabled */ }
   try {
     window.localStorage.removeItem(CONDUIT_INPUTS_STORAGE_KEY);
     window.localStorage.removeItem(CONDUIT_RUN_PATHS_STORAGE_KEY);
     window.localStorage.removeItem(DRAFT_CONDUIT_STORAGE_KEY);
-    window.localStorage.removeItem(TASKS_KEY);
+    for (const key of [TASKS_KEY, ACTIVE_PROJECT_KEY, PROJECTS_KEY, SELECTED_CONDUIT_STORAGE_KEY, NOTIFY_STORAGE_KEY]) {
+      window.localStorage.removeItem(key);
+    }
   } catch { /* Storage may be disabled. */ }
+  forgetWork();
   window.location.reload();
+}
+
+/** Take the flows and folders this browser remembers away with its right to see them. */
+function forgetWork() {
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith("atelier.work.")) window.localStorage.removeItem(key);
+    }
+  } catch { /* Storage may be disabled. */ }
 }
 
 // Set once the user dismisses the dialog. Without it a dismissal is re-asked
@@ -81,6 +98,13 @@ export class ApiError extends Error {
   }
 }
 
+/** The server gave no answer, so what was asked may have been done or not. */
+export class Unreachable extends Error {
+  constructor() {
+    super(`Can't reach the flow-atelier API at ${BASE_URL}`);
+  }
+}
+
 export async function fetchJson<TResponse>(
   url: string,
   body?: unknown,
@@ -90,9 +114,10 @@ export async function fetchJson<TResponse>(
   },
 ): Promise<TResponse> {
   const { method = "POST", headers } = options ?? {};
+  const file = body instanceof Blob;
   const payload =
     method !== "GET" && body !== undefined
-      ? JSON.stringify(toSnakeCase(body))
+      ? file ? body : JSON.stringify(toSnakeCase(body))
       : undefined;
 
   // Token read per call, not captured at module load: it may not exist yet on
@@ -102,7 +127,7 @@ export async function fetchJson<TResponse>(
       method,
       cache: "no-store",
       headers: {
-        "Content-Type": "application/json",
+        "Content-Type": file ? "application/octet-stream" : "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...headers,
       },
@@ -117,11 +142,17 @@ export async function fetchJson<TResponse>(
   } catch {
     // A transport failure (server down, DNS, CORS) surfaces as a bare
     // "Failed to fetch", which tells the user nothing actionable.
-    throw new Error(`Can't reach the flow-atelier API at ${BASE_URL}`);
+    throw new Unreachable();
+  }
+  // This phone is no longer paired. The server shows how to pair it again.
+  const unpaired = res.status === 401 && res.headers.has("x-atelier-pair");
+  if (unpaired) {
+    forgetWork();
+    window.location.assign("/");
   }
   // Retried once, never in a loop: a second 401 means the entered token is
   // wrong, and re-prompting on every rejection traps the user in a dialog.
-  if (res.status === 401) {
+  if (res.status === 401 && !unpaired) {
     // A sibling request may have prompted while this one was in flight — the
     // dashboard fires several fetches on mount and they all 401 together. Reuse
     // whatever it stored instead of asking the same question once per request.
@@ -129,7 +160,7 @@ export async function fetchJson<TResponse>(
       try {
         res = await send(getApiToken());
       } catch {
-        throw new Error(`Can't reach the flow-atelier API at ${BASE_URL}`);
+        throw new Unreachable();
       }
     }
   }

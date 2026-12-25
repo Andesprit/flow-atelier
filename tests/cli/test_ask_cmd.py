@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -153,9 +154,9 @@ def test_ask_permissions_flag_sets_the_level(tmp_path, monkeypatch) -> None:
 
 
 @pytest.fixture
-def machine_ask(tmp_path):
-    """Run each turn in a fresh CLI process with stdin closed and a scripted ACP adapter."""
-    def invoke(*args, script=None, success=True):
+def ask_process(tmp_path):
+    """Run one ask in a fresh CLI process with a scripted ACP adapter."""
+    def invoke(*args, script=None, **stdin):
         env = {
             **os.environ,
             "ATELIER_ATELIER_DIR": str(tmp_path / ".atelier"),
@@ -163,11 +164,19 @@ def machine_ask(tmp_path):
                 sys.executable, str(FAKE_AGENT), "--script", json.dumps(script or {}),
             ]}),
         }
-        proc = subprocess.run(
-            [sys.executable, "-m", "flow_atelier.main", "ask", *args, "--json"],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, cwd=tmp_path,
-            env=env, timeout=15,
+        return subprocess.run(
+            [sys.executable, "-m", "flow_atelier.main", "ask", *args],
+            capture_output=True, encoding="utf-8", errors="replace", cwd=tmp_path,
+            env=env, timeout=15, **stdin,
         )
+    return invoke
+
+
+@pytest.fixture
+def machine_ask(ask_process):
+    """Run each turn with ``--json`` and stdin closed."""
+    def invoke(*args, script=None, success=True):
+        proc = ask_process(*args, "--json", script=script, stdin=subprocess.DEVNULL)
         if success:
             assert proc.returncode == 0, proc.stderr
             return json.loads(proc.stdout)
@@ -201,7 +210,8 @@ def test_read_and_answer_pending_session(machine_ask, tmp_path, reload):
     if reload == "load":
         reply += ["--request-id", first["request_id"]]
     result = machine_ask(*reply, script=script)
-    assert result == {"flow_id": flow_id, "status": "completed", "answer": "Blue it is."}
+    assert result["flow_id"] == flow_id
+    assert result["status"] == "completed" and result["answer"] == "Blue it is."
     assert machine_ask(flow_id) == result
     assert machine_ask(*reply, script=script, success=False)["code"] == "no_pending_question"
     progress = store.read_progress(flow_id)
@@ -217,6 +227,19 @@ def test_read_and_answer_pending_session(machine_ask, tmp_path, reload):
     assert len(prompts) == 2 and any(p.startswith("blue {{inputs.literal}}") for p in prompts)
 
 
+def test_an_agent_error_fails_the_ask_instead_of_waiting(machine_ask, tmp_path):
+    """The agent's own error is a failure, not a question for the person."""
+    error = "The 'gpt-x' model is not supported when using Codex with a ChatGPT account."
+    failure = machine_ask(
+        "Explain this", "--path", ".", "--harness", "fake",
+        script={"turns": [{"chunks": [error]}]}, success=False,
+    )
+    assert "gpt-x" in failure["message"] and "atelier harness sync" in failure["message"]
+    store = project_store(tmp_path)
+    [flow_id] = store.list_project_flows(tmp_path)
+    assert store.read_progress(flow_id).pending_ask is None
+
+
 @pytest.mark.parametrize(("args", "expected"), [([], 20), (["--timeout", "30"], 30)])
 def test_ask_uses_project_timeout_unless_explicit(machine_ask, tmp_path, args, expected):
     store = project_store(tmp_path)
@@ -225,6 +248,25 @@ def test_ask_uses_project_timeout_unless_explicit(machine_ask, tmp_path, args, e
     result = machine_ask("Help", "--path", ".", "--harness", "fake", *args,
                          script={"reload": "resume", "turns": [{"chunks": ["Where?"]}]})
     assert store.read_progress(result["flow_id"]).pending_ask.timeout == expected
+
+
+def test_machine_ask_reports_what_the_flow_recorded(machine_ask, tmp_path):
+    usage = {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10}
+    script = {
+        "reload": "resume", "turns": [{"chunks": ["Where?"], "usage": usage}],
+        "resumed_turns": [{"chunks": ["Here. [ATELIER_DONE]"]}],
+    }
+    first = machine_ask(
+        "Help", "--path", ".", "--harness", "fake", "--permissions", "full", script=script,
+    )
+    assert first["harness"] == "fake" and first["permissions"] == "full"
+    assert first["usage"] == usage
+    [entry] = project_store(tmp_path).read_logs(first["flow_id"])
+    assert first["duration_seconds"] == entry.duration_seconds > 0
+    # The level is saved only with a pending question, and this agent reports no usage.
+    last = machine_ask(first["flow_id"], "--answer", "here", script=script)
+    assert last["harness"] == "fake" and last["duration_seconds"] > 0
+    assert "permissions" not in last and "usage" not in last
 
 
 def test_direct_answer_and_legacy_progress(machine_ask, tmp_path):
@@ -307,7 +349,7 @@ def test_ask_can_cancel_a_pending_turn(machine_ask, tmp_path):
     assert machine_ask(*reply, success=False)["code"] == "no_pending_question"
     assert machine_ask(flow_id, "--answer", "here", success=False)["code"] == "no_pending_question"
     assert machine_ask(flow_id) == second
-    assert machine_ask(flow_id, "--cancel") == {"flow_id": flow_id, "status": "stopped"}
+    assert machine_ask(flow_id, "--cancel")["status"] == "stopped"
     assert machine_ask(flow_id, "--answer", "here", "--request-id", first["request_id"], success=False)["code"] == "no_pending_question"
 
 
@@ -320,3 +362,117 @@ def test_machine_ask_bounds_active_execution(machine_ask, turn, timeout, message
                         script={"turns": [turn]}, success=False)
     assert message in error["message"]
     assert machine_ask(error["flow_id"])["status"] == "failed"
+
+
+def _closed_stdin():
+    os.close(0)
+
+
+def _write_only_stdin():
+    """The stdin ``nohup`` leaves behind on Linux."""
+    os.dup2(os.open(os.devnull, os.O_WRONLY), 0)
+
+
+_UNIX = pytest.mark.skipif(os.name == "nt", reason="Windows reports NUL as a terminal")
+
+
+@pytest.mark.parametrize("stdin", [
+    {"input": ""},
+    pytest.param({"stdin": subprocess.DEVNULL}, marks=_UNIX),
+    pytest.param({"preexec_fn": _closed_stdin}, marks=_UNIX),
+    pytest.param({"preexec_fn": _write_only_stdin}, marks=_UNIX),
+])
+def test_no_terminal_saves_the_question_and_says_how_to_answer(ask_process, tmp_path, stdin):
+    script = {
+        "reload": "resume", "turns": [{"chunks": ["Which {{colour}}?"]}],
+        "resumed_turns": [{"chunks": ["And the shade?"]}],
+    }
+    proc = ask_process("Pick {{one}}", "--path", ".", "--harness", "fake", script=script, **stdin)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "Which {{colour}}?" in proc.stdout
+    store = project_store(tmp_path)
+    [flow_id] = store.list_project_flows(tmp_path)
+    progress = store.read_progress(flow_id)
+    assert progress.status.value == "running" and progress.runner_pid is None
+    pending = progress.pending_ask
+    assert f"\nflow_id: {flow_id}\n" in proc.stdout
+    assert f"\nrequest_id: {pending.request_id}\n" in proc.stdout
+    reply = f'atelier ask {flow_id} --answer "TEXT" --request-id {pending.request_id}'
+    assert reply in proc.stdout
+
+    # The printed command works as it is, and its own follow-up says the same.
+    proc = ask_process(*shlex.split(reply)[2:], script=script, **stdin)
+    assert proc.returncode == 0, proc.stderr
+    pending = store.read_progress(flow_id).pending_ask
+    assert "And the shade?" in proc.stdout
+    assert f"\nflow_id: {flow_id}\n" in proc.stdout
+    assert f"\nrequest_id: {pending.request_id}\n" in proc.stdout
+    reply = f'atelier ask {flow_id} --answer "TEXT" --request-id {pending.request_id}'
+    assert reply in proc.stdout
+
+    script["resumed_turns"] = [{"chunks": ["Blue it is. [ATELIER_DONE]"]}]
+    proc = ask_process(*shlex.split(reply)[2:], script=script, **stdin)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "Blue it is.\n"
+
+
+def test_piped_answers_are_used_before_a_question_is_saved(ask_process, tmp_path):
+    records = tmp_path / "protocol"
+    records.mkdir()
+    script = {
+        "reload": "resume", "record_path": str(records),
+        "turns": [{"chunks": ["Which colour?"]}, {"chunks": ["Which shade?"]}],
+        "resumed_turns": [{"chunks": ["Dark blue it is. [ATELIER_DONE]"]}],
+    }
+    start = ["Pick a colour", "--path", ".", "--harness", "fake"]
+    proc = ask_process(*start, script=script, input="blue\n")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    store = project_store(tmp_path)
+    [flow_id] = store.list_project_flows(tmp_path)
+    assert store.read_progress(flow_id).pending_ask.question == "Which shade?"
+    proc = ask_process(flow_id, "--answer", "dark", script=script, input="")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "Dark blue it is.\n"
+    prompts = [
+        json.loads(line)[0]["text"]
+        for f in records.glob("*.jsonl") for line in f.read_text().splitlines()
+    ]
+    assert sorted(p.split("\n")[0] for p in prompts) == ["Pick a colour", "blue", "dark"]
+
+
+@pytest.mark.parametrize(("script", "args", "message"), [
+    ({"turns": [{"chunks": ["Which colour?"]}]}, [], "cannot resume or load sessions"),
+    ({"turns": [{"delay_before": 5}]}, ["--timeout", "1"], "timeout"),
+    ({"turns": [{"usage_limit": {"data": {"errorKind": "rate_limit"}}}]}, [], "usage limit"),
+])
+def test_no_terminal_turn_is_bounded(ask_process, tmp_path, script, args, message):
+    proc = ask_process("Help", "--path", ".", "--harness", "fake", *args, script=script, input="")
+    assert proc.returncode == 1
+    assert message in proc.stdout
+    store = project_store(tmp_path)
+    [flow_id] = store.list_project_flows(tmp_path)
+    assert f"flow_id: {flow_id}" in proc.stdout
+    assert store.read_progress(flow_id).status.value == "failed"
+
+
+@_UNIX
+def test_end_of_input_on_a_terminal_still_ends_the_conversation(ask_process, tmp_path):
+    import pty
+    import tty
+
+    script = {"reload": "resume", "turns": [{"chunks": ["Which colour?"]}]}
+    master, terminal = pty.openpty()
+    try:
+        tty.setraw(terminal)  # so Ctrl-D waits as a key, not as an end of file
+        os.write(master, b"\x04")
+        proc = ask_process(
+            "Pick", "--path", ".", "--harness", "fake", script=script, stdin=terminal,
+        )
+    finally:
+        os.close(master)
+        os.close(terminal)
+    assert proc.returncode == 1
+    assert "interactive input unavailable: EOFError" in proc.stdout
+    store = project_store(tmp_path)
+    [flow_id] = store.list_project_flows(tmp_path)
+    assert store.read_progress(flow_id).pending_ask is None

@@ -18,6 +18,7 @@ nav = [
   { "Getting started" = [
     { "Install" = "getting-started/install.md" },
     { "Quickstart" = "getting-started/quickstart.md" },
+    { "Remote and integrations" = "getting-started/remote.md" },
     { "How a conduit runs" = "getting-started/how-a-conduit-runs.md" },
     { "Your first workflow" = "first-workflow.md" },
   ] },
@@ -36,6 +37,8 @@ nav = [
     { "Run on a schedule" = "guides/schedules.md" },
     { "Run unattended on Cloud Run" = "running-unattended.md" },
     { "Packages and platform recipes" = "guides/packages.md" },
+    { "The workspace" = "guides/workspace.md" },
+    { "Use Atelier on your phone" = "guides/phone.md" },
     { "Dashboard and run pages" = "guides/dashboard.md" },
     { "Integrations and deployment" = [
       { "Dictaria meetings" = "meetings-to-tasks.md" },

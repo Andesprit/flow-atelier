@@ -368,6 +368,7 @@ def _entry_lines(
     elif tool == "tool:hitl":
         if entry.output.strip():
             lines.append(TaskLogLine(kind="answer", text=_redact(entry.output.strip())))
+        lines.extend(_output_lines(entry.stderr, "err", "error"))
     else:
         err_level = "error" if failed else "warn"
         saved = [

@@ -255,6 +255,7 @@ class SchedulerDaemon:
         payload = {
             "conduit_name": job.conduit_name,
             "run_path": job.run_path,
+            "launch_digest": job.launch_digest,
             "inputs": job.inputs,
             "schedule": job.schedule.model_dump(mode="json"),
         }
@@ -341,6 +342,13 @@ class SchedulerDaemon:
         assert task is not None
         self._active_fires.add(task)
         try:
+            if job.launch_digest is not None:
+                from flow_atelier.core.atelier import Atelier
+                from flow_atelier.services.api.launch import validate_launch
+
+                target = Atelier(base_dir=working_dir / ".atelier")
+                recipe = target.store.read_conduit(job.conduit_name)
+                validate_launch(target, recipe, str(working_dir), job.launch_digest)
             await self.executor(job, working_dir, on_started)
             succeeded = True
             logger.info(

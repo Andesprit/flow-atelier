@@ -45,16 +45,34 @@ export interface ConduitTask {
   conditions?: Record<string, TaskCondition>;
   interactive?: boolean;
   denyCloudConfig?: boolean;
+  approval?: boolean;
   permissions?: "full" | "edits" | "read-only";
   differentHarnessFrom?: string;
   repeat?: number;
   until?: string | null;
   while?: string | null;
   onExhaust?: "complete" | "fail";
+  onFailedTry?: "retry" | "fail";
+  stagnationLimit?: number | null;
+  retries?: number;
+  retryBackoff?: number;
+  timeout?: number | null;
+  session?: string | null;
   inputs?: Record<string, string>;
   /** Inline body of a tool:conduit task. */
   tasks?: ConduitTask[] | null;
   position?: { x: number; y: number };
+}
+
+/** A conduit whose file does not load, with what `atelier check` says about it. */
+export interface BrokenConduit {
+  name: string;
+  error: string;
+}
+
+export interface ConduitList {
+  conduits: Conduit[];
+  broken: BrokenConduit[];
 }
 
 export interface CreateConduitRequest {
@@ -118,6 +136,8 @@ export interface Conduit {
   maxConcurrency?: number;
   interaction?: InteractionPolicy | null;
   runPath?: string;
+  /** Project + resolved definition. Opaque and absent from older servers. */
+  recipeScope?: string;
   inputs: Record<string, string | InputSpec>;
   tasks: ConduitTask[];
 }

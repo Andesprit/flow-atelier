@@ -1,4 +1,8 @@
-# Outbound runner protocol v1
+# Outbound runner protocol
+
+For the hosted preview, start with [guided setup](../getting-started/remote.md).
+These commands and wire details are for the runner preview. The public 0.14.1 CLI
+does not include them.
 
 Pair from the machine that will execute the work. The runner has no listening port.
 The local user chooses the folder, its public label, and the recipes allowed in it.
@@ -58,6 +62,24 @@ Retain ownership across connection loss. A stale heartbeat after start means an 
 requiring an explicit recovery decision. The reference peer uses 10-second beats and a 60-second
 online window. Compute liveness from the server's receipt time.
 
+## Negotiated controls
+
+The v1 request bodies remain unchanged. A current runner includes
+`X-Atelier-Runner-Version` and `X-Atelier-Supports-Control: 2`.
+A compatible server advertises `X-Atelier-Control: 2` in its successful response.
+The runner then uses `/runner/v2/poll` and `/runner/v2/result`. Pairing and
+record delivery stay on v1. See the [v2 JSON Schema](v2/messages.schema.json){ download }
+and [examples](v2/samples.json){ download }.
+
+Each public workflow name in a managed poll has a random local approval ID.
+Changing an approval rotates its ID. The runner checks the job's ID against its
+current grant and rechecks the file digest before starting. The service can
+suppress one approval across syncs. Approve locally again to reconnect.
+Previously accepted jobs may lack an ID during an upgrade. Only authenticated
+protocol peers can return a stop signal for the matching job. Once started, a
+stop remains a request until the local worker confirms cancellation or a final
+outcome. The hosted service coalesces unchanged heartbeats for up to 30 seconds.
+
 ## Approval scope
 
 Review executable code locally. Bundle recipe-owned helpers alongside `conduit.yaml` and reference
@@ -68,8 +90,9 @@ remain local execution dependencies. Conduits execute with their ordinary local 
 For a shell task, v1 accepts a literal `true`, `false`, `pwd`, `echo` or `printf` command, or a
 bundled executable entry point such as `bash "{{conduit_dir}}/scripts/build.sh"`. The supported
 interpreters are bash, sh, python, python3 and node. A helper may take simple literal arguments.
-Use a bundled helper for shell redirection. The runner refuses `tool:hitl` steps, including in
-child conduits, because it runs unattended. Package complex shell programs and their helper
+Use a bundled helper for shell redirection. The runner refuses interactive tasks, interaction policies and
+`tool:hitl` steps, including in child conduits. Every unattended agent needs an
+explicit permission mode. Required inputs must be bound by defaults or a parent. Package complex shell programs and their helper
 dependencies in the bundle and resolve them relative to the script. Locally approved helpers and agents are trusted code with access to
 the working tree and installed tools.
 V1 launches with locally defined recipe defaults. Remote input and tool overrides are outside this
@@ -95,8 +118,9 @@ status. A task may include its name. Location comes from the job's local folder 
 projection discards environment fields, paths, hostnames, session contents, shell output, chat
 text, error details and other unmapped fields. The runner never opens a transcript for upload.
 
-The runner omits names containing the bearer, a string value from user settings, a known token
-pattern or the local hostname. It also omits names containing environment values at least eight
+The runner omits names containing the bearer, a string value from user settings
+(except known values of the agent permission setting), a known token
+pattern or the local hostname. Short hostnames match whole label segments. It also omits names containing environment values at least eight
 characters long. For variable names containing TOKEN, KEY, SECRET, PASS, AUTH or CRED
 (case-insensitive), it filters every nonempty value. Add private values as a JSON array of strings in
 `~/.atelier/runner/redact.json` (relative to the configured global store). A filtered public folder

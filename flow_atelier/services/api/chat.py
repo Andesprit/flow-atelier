@@ -14,7 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 import acp
-from acp.schema import TextContentBlock
+from acp.schema import AgentMessageChunk, TextContentBlock
 
 from flow_atelier.services.api import chat_profile
 from flow_atelier.services.api.chat_actions import INSTRUCTIONS, ChatActions
@@ -83,6 +83,12 @@ class ChatSession(_ProbeClient):
         )
 
     async def session_update(self, session_id, update, **kwargs):
+        # codex-acp sends its own warnings (a feature we turned off, say) as one
+        # message without an id. In the answer it would hide a JSON action.
+        if isinstance(update, AgentMessageChunk) and not update.message_id:
+            text = getattr(update.content, "text", "")
+            if text.startswith("Warning: ") and text.endswith("\n\n"):
+                return
         await super().session_update(session_id, update, **kwargs)
         if self.text:
             if self.receiving and session_id == self.session_id:

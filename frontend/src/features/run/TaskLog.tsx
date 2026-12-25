@@ -2,8 +2,12 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
 import { fmtClock } from "@/utils/format";
-import { toolColor } from "@/constants/tools";
-import type { ToolType } from "@/types/conduit";
+import { ChevronRight } from "lucide-react";
+import { toolLabel } from "@/constants/tools";
+import { StepMark } from "@/features/flow/FlowMap";
+import { StateIcon } from "@/features/work/ui";
+import type { SessionState } from "@/features/work/types";
+import { Input } from "@/components/ui/input";
 import type { RunTask, TaskLog as TaskLogData, TaskLogLine, TaskLogRound } from "@/types/run";
 import { statusLabel } from "./RunMap";
 
@@ -14,6 +18,8 @@ interface Props {
   error?: string;
   /** The run is still going, so new lines keep arriving. */
   live: boolean;
+  /** It waits for the person. */
+  asks?: boolean;
 }
 
 // Shown in the narrow kind column. Output lines leave it blank so a command's
@@ -34,7 +40,7 @@ function roundSummary(round: TaskLogRound): string {
   return round.status;
 }
 
-export function TaskLog({ task, log, error, live }: Props) {
+export function TaskLog({ task, log, error, live, asks }: Props) {
   const [query, setQuery] = useState("");
   const [problemsOnly, setProblemsOnly] = useState(false);
   const [showThoughts, setShowThoughts] = useState(false);
@@ -97,16 +103,12 @@ export function TaskLog({ task, log, error, live }: Props) {
                 type="button"
                 aria-expanded={open}
                 onClick={() => toggle(round.iteration)}
-                className="flex flex-1 items-center gap-3 px-4 py-1.5 text-left font-mono text-data"
+                className="flex min-h-9 flex-1 items-center gap-2 px-4 py-1 text-left text-body pointer-coarse:min-h-11"
               >
-                <span className="w-3 text-muted-foreground">{open ? "▾" : "▸"}</span>
-                <span className={cn("w-20", isLast && "font-semibold")}>Round {round.iteration}</span>
-                <RoundMarker status={round.status} />
-                <span
-                  className={cn(
-                    round.status === "running" ? "text-primary" : "text-muted-foreground",
-                  )}
-                >
+                <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} aria-hidden />
+                <StateIcon state={ROUND[round.status] ?? "ended"} />
+                <span className={cn(isLast && "font-semibold")}>Round {round.iteration}</span>
+                <span className="text-muted-foreground">
                   {roundSummary(round)}
                   {problems > 0 && round.status !== "failed"
                     ? ` · ${problems} ${problems === 1 ? "warning" : "warnings"}`
@@ -124,10 +126,12 @@ export function TaskLog({ task, log, error, live }: Props) {
               ))}
               {round.status === "running" && lines.length === 0 && (
                 <p className="px-4 py-1.5 text-body text-muted-foreground">
-                  {task.tool === "tool:bash"
+                  {task.tool === "tool:hitl"
+                    ? "It waits for your answer, in the place where the run was started."
+                    : task.tool === "tool:bash"
                     ? "Running. Nothing printed yet."
                     : task.tool === "tool:conduit"
-                      ? "Running as a sub-run. Open it to follow each step."
+                      ? "Running as a run of its own. Open it to follow each step."
                       : "Working. Actions show here as they happen."}
                 </p>
               )}
@@ -141,32 +145,31 @@ export function TaskLog({ task, log, error, live }: Props) {
   return (
     <section
       aria-label={`${task.name} log`}
-      className="rounded-sm border border-border bg-card"
+      className="overflow-hidden rounded-md border border-border bg-card"
       data-testid="task-log"
     >
-      <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
-        <span className="font-mono text-data font-semibold">{task.name}</span>
-        {task.tool && (
-          <span className="font-mono text-label" style={{ color: toolColor(task.tool as ToolType) }}>
-            {task.tool}
-          </span>
-        )}
-        <span className="text-body text-muted-foreground">{statusLabel(task)}</span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2.5">
+        <StepMark tool={task.tool} />
+        <div className="min-w-0 flex-1 basis-40">
+          <h2 className="truncate text-item font-semibold leading-tight">{task.name}</h2>
+          <p className="truncate text-label leading-tight text-muted-foreground">
+            {[task.tool && toolLabel(task.tool), asks && task.tool === "tool:hitl" && task.status === "running" ? "Needs you" : statusLabel(task)].filter(Boolean).join(" · ")}
+          </p>
+        </div>
         {live && task.status === "running" && (
-          <span className="flex items-center gap-1.5 font-mono text-mini tracking-[0.12em] text-primary">
-            <span className="h-2 w-2 rounded-full bg-primary motion-safe:animate-pulse" />
-            LIVE
+          <span className="flex items-center gap-1.5 text-label font-medium text-flow">
+            <span className="size-2 rounded-full bg-flow motion-safe:animate-pulse" />
+            Live
           </span>
         )}
-        <span className="flex-1" />
-        <input
+        <Input
           aria-label="Search this log"
           placeholder="Search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="h-8 w-52 rounded-sm border border-border-strong bg-background px-2.5 text-body text-foreground"
+          className="h-8 w-40 text-body"
         />
-        <label className="flex items-center gap-1.5 text-body text-muted-foreground">
+        <label className="flex min-h-8 cursor-pointer items-center gap-1.5 text-body text-muted-foreground">
           <input
             type="checkbox"
             checked={problemsOnly}
@@ -197,24 +200,14 @@ function SubRunLink({ flowId }: { flowId: string }) {
     <Link
       to={`/runs/${encodeURIComponent(flowId)}`}
       title={flowId}
-      className="shrink-0 px-4 py-1.5 font-mono text-data text-primary underline-offset-2 hover:underline"
+      className="inline-block shrink-0 px-4 py-1.5 text-body text-primary underline-offset-2 hover:underline"
     >
-      Open sub-run →
+      Open this run →
     </Link>
   );
 }
 
-function RoundMarker({ status }: { status: string }) {
-  const color =
-    status === "completed"
-      ? "bg-ok"
-      : status === "failed"
-        ? "bg-destructive"
-        : status === "running"
-          ? "bg-primary"
-          : "bg-muted-foreground";
-  return <span className={cn("h-2 w-2 shrink-0 rounded-[2px]", color)} aria-hidden="true" />;
-}
+const ROUND: Record<string, SessionState> = { completed: "done", failed: "failed", running: "working" };
 
 function LogLine({ line }: { line: TaskLogLine }) {
   const at = line.at ? Date.parse(line.at) : NaN;
@@ -222,10 +215,10 @@ function LogLine({ line }: { line: TaskLogLine }) {
   return (
     <div
       className={cn(
-        "grid grid-cols-[8px_64px_56px_minmax(0,1fr)] items-baseline gap-x-3 px-4 py-1 font-mono",
+        "grid grid-cols-[8px_64px_40px_minmax(0,1fr)] items-baseline gap-x-2 px-4 py-0.5 font-mono",
         line.level === "error" && "bg-destructive/10",
         line.level === "warn" && "bg-warning/10",
-      ) + " text-body"}
+      ) + " text-label leading-relaxed"}
     >
       <span
         aria-hidden="true"
@@ -240,7 +233,7 @@ function LogLine({ line }: { line: TaskLogLine }) {
       <span
         className={cn(
           "min-w-0 whitespace-pre-wrap break-words",
-          said && "font-sans text-data",
+          said && "font-sans text-body",
           (line.kind === "done" || line.kind === "prompt") && "text-muted-foreground",
           line.kind === "thought" && "italic text-muted-foreground",
         )}

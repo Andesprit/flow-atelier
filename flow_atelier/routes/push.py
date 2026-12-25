@@ -11,6 +11,7 @@ from pydantic import AnyHttpUrl, BaseModel, Field, ValidationError, field_valida
 
 from flow_atelier.core.atelier import Atelier
 from flow_atelier.services.api.base import get_atelier
+from flow_atelier.services.api.phone import DEVICE
 from flow_atelier.services.web_push import WebPush
 
 router = APIRouter(prefix="/push", tags=["push"])
@@ -83,7 +84,8 @@ def subscribe(payload: Subscription, request: Request, push: WebPush = Depends(s
     subject = str(origin).rstrip("/") if origin.scheme == "https" else None
     if not subject and not request.app.state.atelier.settings.vapid_subject:
         raise HTTPException(422, "Subscribe over HTTPS or configure vapidSubject in user settings.")
-    push.subscribe(payload.endpoint, payload.keys.model_dump(), subject)
+    push.subscribe(payload.endpoint, payload.keys.model_dump(), subject,
+                   request.scope.get(DEVICE))
     return Response(status_code=204)
 
 

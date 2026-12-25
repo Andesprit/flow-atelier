@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useConduits, getConduitSync } from "@/services/ConduitProvider";
 import { createConduit, updateConduit } from "@/services/api/conduits";
@@ -8,7 +8,7 @@ import {
   saveDraftConduit,
   clearDraftConduit,
 } from "@/services/storage/draft-conduit";
-import type { Conduit, ConduitTask } from "@/types/conduit";
+import type { Conduit, ConduitTask, ToolType } from "@/types/conduit";
 import { escapeRegExp } from "@/utils/regex";
 import { Canvas } from "./components/Canvas";
 import { ToolPanel } from "./components/ToolPanel";
@@ -34,18 +34,17 @@ import {
   SheetDescription,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { IconButton, Menu } from "@/features/work/ui";
+import { plural } from "@/features/work/Steps";
+import { FlowThumb } from "@/features/flow/FlowMap";
 import { renderConduitYaml } from "@/utils/yaml";
 import { useUndoState } from "@/hooks/useUndoState";
-import { useIsMobile } from "@/hooks/useIsMobile";
+import { TIGHT, useIsMobile } from "@/hooks/useIsMobile";
 import { renameConditionSource, toWireTasks } from "@/utils/conditions";
-import { Menu, Undo2, Redo2, Play } from "lucide-react";
+import { ChevronDown, Ellipsis, FilePlus2, FileCode2, Plus, Redo2, Undo2 } from "lucide-react";
 
 import { interactionError } from "./interaction-policy";
-
-const MENU_ITEM =
-  "flex h-11 w-full items-center rounded-sm px-3 text-left font-mono text-label text-foreground hover:bg-muted";
 
 function initConduit(conduits: Conduit[]): Conduit {
   return (
@@ -63,6 +62,8 @@ export function Designer() {
   const { conduits: allConduits, refresh } = useConduits();
   const [conduit, setConduit, undo, redo] = useUndoState<Conduit>(() => initConduit(allConduits));
   const [saving, setSaving] = useState(false);
+  const conduitName = useRef(conduit.name);
+  conduitName.current = conduit.name;
 
   // Single place the browser draft is written. Persisting inside the setter
   // instead missed Undo and Redo, which change the canvas without going
@@ -110,12 +111,10 @@ export function Designer() {
   const [createDesc, setCreateDesc] = useState("");
   const [createTimeout, setCreateTimeout] = useState("3600");
   const [createMaxConcurrency, setCreateMaxConcurrency] = useState("1");
-  const positionRef = useRef<((tool: string) => { x: number; y: number }) | null>(null);
   const navigate = useNavigate();
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobile(TIGHT);
   const [toolPanelOpen, setToolPanelOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
 
   const updateTask = useCallback(
     (name: string, partial: Partial<ConduitTask>) => {
@@ -150,23 +149,23 @@ export function Designer() {
     setSelectedName((prev) => (prev === name ? undefined : prev));
   }, [setConduit]);
 
-  const addTask = useCallback((task: ConduitTask) => {
-    const pos = positionRef.current?.(task.tool) ?? task.position ?? { x: 80, y: 140 };
-    setConduit((prev) => {
-      // Generate a unique temp name if empty to avoid id collisions in ReactFlow
-      const name = task.name || (() => {
-        const existing = new Set(prev.tasks.map((t) => t.name));
-        let n = 1;
-        while (existing.has(`task_${n}`)) n++;
-        return `task_${n}`;
-      })();
-      const positioned = { ...task, name, position: pos };
-      setSelectedName(name);
-      return {
-        ...prev,
-        tasks: [...prev.tasks, positioned],
-      };
-    });
+  const addTask = useCallback((tool: ToolType, after?: string) => {
+    // A name of its own at once, for the canvas tells steps apart by it.
+    const taken = new Set(conduit.tasks.map((t) => t.name));
+    let n = 1;
+    while (taken.has(`step_${n}`)) n++;
+    const name = `step_${n}`;
+    setConduit((prev) => ({
+      ...prev,
+      tasks: [...prev.tasks, { name, tool, description: "", task: "", dependsOn: after ? [after] : [] }],
+    }));
+    setSelectedName(name);
+    if (isMobile) setInspectorOpen(true);
+  }, [conduit.tasks, setConduit, isMobile]);
+
+  const tidy = useCallback(() => {
+    setConduit((prev) => prev.tasks.some((t) => t.position)
+      ? { ...prev, tasks: prev.tasks.map(({ position: _, ...task }) => task) } : prev);
   }, [setConduit]);
 
   const addInput = useCallback(
@@ -209,8 +208,11 @@ export function Designer() {
   const selectedTask = conduit.tasks.find((t) => t.name === selectedName);
 
   const handleSelect = useCallback(
-    (task: ConduitTask | undefined) => setSelectedName(task?.name),
-    [],
+    (task: ConduitTask | undefined) => {
+      setSelectedName(task?.name);
+      if (task && isMobile) setInspectorOpen(true);
+    },
+    [isMobile],
   );
 
   const handleSelectConduit = useCallback((name: string) => {
@@ -221,14 +223,19 @@ export function Designer() {
     }
   }, [setConduit, allConduits]);
 
+  // The Dashboard asks for one of its workflows, or for a new one. Undo brings back what was here.
+  const { state: wanted } = useLocation() as { state?: { open?: string; create?: boolean } | null };
+  useEffect(() => {
+    if (!wanted?.create && !(wanted?.open && getConduitSync(wanted.open, allConduits))) return;
+    if (wanted.create) setCreateOpen(true);
+    else if (wanted.open !== conduitName.current) handleSelectConduit(wanted.open!);
+    navigate(".", { replace: true, state: null });
+  }, [wanted, allConduits, handleSelectConduit, navigate]);
+
   const handlePickerSelect = useCallback((name: string) => {
     handleSelectConduit(name);
     setPickerOpen(false);
   }, [handleSelectConduit]);
-
-  const handleShowTools = useCallback(() => {
-    setSelectedName(undefined);
-  }, []);
 
   const handleCreate = () => {
     const name = createName.trim();
@@ -252,11 +259,12 @@ export function Designer() {
     setCreateMaxConcurrency("1");
   };
 
-  const canSave =
-    conduit.name.trim() !== "" &&
-    conduit.description.trim() !== "" &&
-    conduit.tasks.length > 0 &&
-    !interactionError(conduit.interaction);
+  const isNew = !allConduits.some((c) => c.name === conduit.name);
+  /** What it still needs before it can be saved. */
+  const lacks = !conduit.name.trim() ? "Give it a name first"
+    : !conduit.tasks.length ? "Add a step first"
+    : !conduit.description.trim() ? "Say what it does first"
+    : interactionError(conduit.interaction);
 
   const handleSave = async () => {
     const policyError = interactionError(conduit.interaction);
@@ -277,239 +285,130 @@ export function Designer() {
       // turning every gate the designer drew into a plain dependency.
       tasks: toWireTasks(conduit.tasks),
     };
-    const isExisting = allConduits.some((c) => c.name === conduit.name);
     try {
-      if (isExisting) {
-        await updateConduit(payload);
+      if (!isNew) {
+        await updateConduit({ ...payload, ...(conduit.recipeScope && { recipeScope: conduit.recipeScope }) });
       } else {
         await createConduit(payload);
       }
       refresh();
       clearDraftConduit();
-      toast.success(`Saved conduit ${conduit.name}`);
+      toast.success(`Saved ${conduit.name}`);
       // Navigate straight away rather than on a timer: the toast outlives the
       // route change, and the old setTimeout could fire after unmount.
       navigate("/dashboard");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to save conduit");
+      toast.error(e instanceof Error ? e.message : "Could not save it");
     } finally {
       setSaving(false);
     }
   };
 
-  const handleInspect = useCallback(
-    (task: ConduitTask) => {
-      setSelectedName(task.name);
-      if (isMobile) setInspectorOpen(true);
-    },
-    [isMobile],
+  const panel = (
+    <ToolPanel conduit={conduit} isNew={isNew}
+      onChange={(patch) => setConduit((prev) => ({ ...prev, ...patch }))}
+      onAddTask={(tool) => { setToolPanelOpen(false); addTask(tool); }}
+      onAddInput={addInput} onRemoveInput={removeInput} />
+  );
+  const inspector = selectedTask && (
+    <Inspector task={selectedTask} conduit={conduit} conduits={allConduits} onUpdateTask={updateTask}
+      conduitInputs={conduit.inputs} onAddInput={addInput}
+      onDelete={() => { deleteTask(selectedTask.name); setInspectorOpen(false); }}
+      onClose={isMobile ? undefined : () => setSelectedName(undefined)} />
   );
 
   return (
-    <div
-      data-route="designer"
-      className="flex h-[calc(100dvh-3.5rem)] w-full border-b border-border"
-    >
-      <section className="relative flex-1">
-        <Canvas
-          conduit={conduit}
-          onSelect={handleSelect}
-          onInspect={handleInspect}
-          onUpdateTask={updateTask}
-          onDeleteTask={deleteTask}
-          onShowTools={handleShowTools}
-          positionRef={positionRef}
-        />
+    <div data-route="designer" className="flex h-full w-full flex-col">
+      <header data-testid="designer-actions" className="flow-sky flex shrink-0 items-center gap-1 border-b px-2 lg:pl-3 lg:pr-3">
+        <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+          <DialogTrigger asChild>
+            <button type="button" data-testid="open-conduit" aria-label={`${conduit.name || "No name yet"}, open another workflow`}
+              className="flex h-10 min-w-0 shrink-0 items-center gap-2 rounded-sm pl-2 pr-1.5 transition-colors hover:bg-muted max-lg:shrink">
+              <h1 className="truncate text-panel font-semibold">{conduit.name || "No name yet"}</h1>
+              <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            </button>
+          </DialogTrigger>
+          <OpenConduitDialogContent
+            allConduits={allConduits}
+            currentName={conduit.name}
+            onSelect={handlePickerSelect}
+          />
+        </Dialog>
+        <p className="min-w-0 flex-1 truncate text-body text-muted-foreground max-lg:invisible" title={conduit.description}>{conduit.description}</p>
 
-        {/* Desktop: inline action buttons */}
-        <div
-          data-testid="designer-actions"
-          className="pointer-events-none absolute inset-x-0 top-4 z-10 hidden justify-center lg:flex"
-        >
-          <div className="pointer-events-auto flex gap-2 rounded-sm border border-border bg-card/80 px-2 py-1 backdrop-blur">
-            <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
-              <DialogTrigger asChild>
-                <Button variant="outline" size="sm" data-testid="open-conduit">
-                  open conduit
-                </Button>
-              </DialogTrigger>
-              <OpenConduitDialogContent
-                allConduits={allConduits}
-                currentName={conduit.name}
-                onSelect={handlePickerSelect}
-              />
-            </Dialog>
+        <IconButton label="Undo (Ctrl+Z)" onClick={() => undo()} className="size-9"><Undo2 /></IconButton>
+        <IconButton label="Redo (Ctrl+Shift+Z / Ctrl+Y)" onClick={() => redo()} className="size-9"><Redo2 /></IconButton>
+        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+          <DialogTrigger asChild>
+            <Button variant="ghost" size="sm" data-testid="new-conduit" className="max-lg:hidden">New</Button>
+          </DialogTrigger>
+          <CreateConduitDialogContent
+            name={createName}
+            setName={setCreateName}
+            desc={createDesc}
+            setDesc={setCreateDesc}
+            timeout={createTimeout}
+            setTimeout={setCreateTimeout}
+            maxConcurrency={createMaxConcurrency}
+            setMaxConcurrency={setCreateMaxConcurrency}
+            onCreate={handleCreate}
+          />
+        </Dialog>
+        <Sheet open={yamlOpen} onOpenChange={setYamlOpen}>
+          <SheetTrigger asChild>
+            <Button variant="ghost" size="sm" data-testid="preview-yaml" className="max-lg:hidden">Workflow file</Button>
+          </SheetTrigger>
+          <PreviewYamlSheetContent conduit={conduit} />
+        </Sheet>
+        <Menu label="Workflow actions" align="end" items={[
+          { label: "New workflow", icon: <FilePlus2 />, onSelect: () => setCreateOpen(true) },
+          { label: "Workflow file", icon: <FileCode2 />, onSelect: () => setYamlOpen(true) },
+        ]}>
+          <IconButton label="Workflow actions" className="size-9 lg:hidden"><Ellipsis /></IconButton>
+        </Menu>
+        {/* The reason is in the title of what holds the button, for a button that is off shows none. */}
+        <span title={lacks ?? undefined} className="ml-1 shrink-0">
+          <Button size="sm" onClick={handleSave} disabled={!!lacks || saving} data-testid="designer-save">
+            {saving ? "Saving…" : <span>Save<span className="max-lg:sr-only"> workflow</span></span>}
+          </Button>
+        </span>
+      </header>
 
-            <div className="mx-1 h-5 w-px bg-border" />
-            <Button variant="outline" size="sm" onClick={() => undo()} title="Undo (Ctrl+Z)">
-              <Undo2 className="size-3.5" />
+      <div className="flex min-h-0 flex-1">
+        <section aria-label="Canvas" className="relative min-w-0 flex-1">
+          <Canvas
+            conduit={conduit}
+            onSelect={handleSelect}
+            onUpdateTask={updateTask}
+            onDeleteTask={deleteTask}
+            onAddTask={addTask}
+            onTidy={tidy}
+          />
+          {isMobile && (
+            <Button type="button" variant="outline" onClick={() => setToolPanelOpen(true)} className="absolute top-3 right-3 z-dropdown shadow-md">
+              <Plus className="size-4" aria-hidden /> Steps and inputs
             </Button>
-            <Button variant="outline" size="sm" onClick={() => redo()} title="Redo (Ctrl+Shift+Z / Ctrl+Y)">
-              <Redo2 className="size-3.5" />
-            </Button>
-            <div className="mx-1 h-5 w-px bg-border" />
-
-            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-              <DialogTrigger asChild>
-                <Button variant="outline" size="sm" data-testid="new-conduit">
-                  new conduit
-                </Button>
-              </DialogTrigger>
-              <CreateConduitDialogContent
-                name={createName}
-                setName={setCreateName}
-                desc={createDesc}
-                setDesc={setCreateDesc}
-                timeout={createTimeout}
-                setTimeout={setCreateTimeout}
-                maxConcurrency={createMaxConcurrency}
-                setMaxConcurrency={setCreateMaxConcurrency}
-                onCreate={handleCreate}
-              />
-            </Dialog>
-
-            <Sheet open={yamlOpen} onOpenChange={setYamlOpen}>
-              <SheetTrigger asChild>
-                <Button variant="outline" size="sm" data-testid="preview-yaml">
-                  preview yaml
-                </Button>
-              </SheetTrigger>
-              <PreviewYamlSheetContent conduit={conduit} />
-            </Sheet>
-            <Button
-              size="sm"
-              onClick={handleSave}
-              disabled={!canSave || saving}
-              data-testid="designer-save"
-            >
-              <Play className="size-3.5" aria-hidden />
-              save conduit
-            </Button>
-          </div>
-        </div>
-
-        {/* Mobile: menu at top-left. Radix Popover rather than a hand-rolled
-            dropdown, which had no accessible name on the trigger, no
-            aria-expanded, no Escape handling, no focus trap, and dismissed
-            only via a pointer-only backdrop div. */}
-        <div className="absolute left-3 top-3 z-dropdown lg:hidden">
-          <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                aria-label="Conduit actions"
-                className="flex size-11 items-center justify-center rounded-sm border border-border bg-card/90 backdrop-blur hover:bg-muted"
-              >
-                <Menu className="size-4 text-foreground" />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="flex w-[200px] flex-col gap-1 p-2">
-              <Dialog open={pickerOpen} onOpenChange={(open) => { setPickerOpen(open); if (!open) setMenuOpen(false); }}>
-                <DialogTrigger asChild>
-                  <button type="button" className={MENU_ITEM}>
-                    open conduit
-                  </button>
-                </DialogTrigger>
-                <OpenConduitDialogContent
-                  allConduits={allConduits}
-                  currentName={conduit.name}
-                  onSelect={(name) => { handlePickerSelect(name); setMenuOpen(false); }}
-                />
-              </Dialog>
-
-              <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open) setMenuOpen(false); }}>
-                <DialogTrigger asChild>
-                  <button type="button" className={MENU_ITEM}>
-                    new conduit
-                  </button>
-                </DialogTrigger>
-                <CreateConduitDialogContent
-                  name={createName}
-                  setName={setCreateName}
-                  desc={createDesc}
-                  setDesc={setCreateDesc}
-                  timeout={createTimeout}
-                  setTimeout={setCreateTimeout}
-                  maxConcurrency={createMaxConcurrency}
-                  setMaxConcurrency={setCreateMaxConcurrency}
-                  onCreate={handleCreate}
-                />
-              </Dialog>
-
-              <Sheet open={yamlOpen} onOpenChange={(open) => { setYamlOpen(open); if (!open) setMenuOpen(false); }}>
-                <SheetTrigger asChild>
-                  <button type="button" className={MENU_ITEM}>
-                    preview yaml
-                  </button>
-                </SheetTrigger>
-                <PreviewYamlSheetContent conduit={conduit} />
-              </Sheet>
-
-              <button
-                type="button"
-                onClick={() => { setMenuOpen(false); handleSave(); }}
-                disabled={!canSave || saving}
-                className={`${MENU_ITEM} gap-2 text-primary disabled:pointer-events-none disabled:opacity-40`}
-              >
-                <Play className="size-3.5" aria-hidden />
-                save conduit
-              </button>
-            </PopoverContent>
-          </Popover>
-        </div>
-      </section>
-
-      {/* Desktop: inline sidebars */}
-      {!isMobile && (
-        selectedTask ? (
-          <aside className="w-[304px] shrink-0 overflow-auto border-l border-border">
-            <Inspector task={selectedTask} conduit={conduit} conduits={allConduits} onUpdateTask={updateTask} conduitInputs={conduit.inputs} onAddInput={addInput} />
-          </aside>
-        ) : (
-          <aside className="w-[280px] shrink-0 overflow-auto border-l border-border">
-            <ToolPanel conduit={conduit} conduitInputs={conduit.inputs} onAddTask={addTask} onAddInput={addInput} onRemoveInput={removeInput} onInteractionChange={(interaction) => setConduit((prev) => ({ ...prev, interaction }))} />
-          </aside>
-        )
-      )}
-
-      {/* Mobile: tool panel sheet — full screen from right */}
-      <Sheet open={toolPanelOpen} onOpenChange={setToolPanelOpen}>
-        <SheetContent side="right" className="w-full overflow-auto sm:max-w-full">
-          <SheetHeader>
-            <SheetTitle>tools</SheetTitle>
-          </SheetHeader>
-          <ToolPanel conduit={conduit} conduitInputs={conduit.inputs} onAddTask={(task) => { addTask(task); setToolPanelOpen(false); }} onAddInput={addInput} onRemoveInput={removeInput} onInteractionChange={(interaction) => setConduit((prev) => ({ ...prev, interaction }))} />
-        </SheetContent>
-      </Sheet>
-
-      {/* Mobile: inspector sheet — full screen from right */}
-      <Sheet open={inspectorOpen} onOpenChange={setInspectorOpen}>
-        <SheetContent side="right" className="w-full overflow-auto sm:max-w-full">
-          <SheetHeader>
-            <SheetTitle>inspector</SheetTitle>
-          </SheetHeader>
-          {selectedTask && (
-            <Inspector task={selectedTask} conduit={conduit} conduits={allConduits} onUpdateTask={updateTask} conduitInputs={conduit.inputs} onAddInput={addInput} />
           )}
+        </section>
+        {/* As wide with a step as without one, so that the canvas stays where it is. */}
+        {!isMobile && <aside className="w-[332px] shrink-0 overflow-y-auto border-l border-border">{inspector || panel}</aside>}
+      </div>
+
+      <Sheet open={toolPanelOpen} onOpenChange={setToolPanelOpen}>
+        <SheetContent side="right" className="w-full overflow-auto sm:max-w-md" aria-describedby={undefined}>
+          <SheetTitle className="sr-only">Steps and inputs</SheetTitle>
+          {panel}
         </SheetContent>
       </Sheet>
-
-      {/* Mobile: floating tools tab */}
-      {isMobile && (
-        <button
-          type="button"
-          onClick={() => setToolPanelOpen(true)}
-          className="fixed right-0 top-1/2 z-dropdown flex min-h-11 w-11 -translate-y-1/2 items-center justify-center rounded-l-md border border-r-0 border-border bg-card/90 py-3 font-mono text-mini uppercase tracking-[0.1em] text-foreground shadow-sm backdrop-blur hover:bg-muted"
-        >
-          tools
-        </button>
-      )}
+      <Sheet open={isMobile && inspectorOpen && !!selectedTask} onOpenChange={setInspectorOpen}>
+        <SheetContent side="right" className="w-full overflow-auto sm:max-w-md" aria-describedby={undefined}>
+          <SheetTitle className="sr-only">Step</SheetTitle>
+          {inspector}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
-
-// Shared dialog/sheet bodies, used by both the desktop toolbar and the mobile
-// burger menu so the two never drift out of sync.
 
 function OpenConduitDialogContent({
   allConduits,
@@ -523,47 +422,28 @@ function OpenConduitDialogContent({
   return (
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>
-          Open a <em className="text-primary not-italic">conduit</em>
-        </DialogTitle>
-        <DialogDescription>
-          Select an existing conduit to edit in the designer.
-        </DialogDescription>
+        <DialogTitle>Open a workflow</DialogTitle>
+        <DialogDescription>What is on the canvas now is replaced. Undo brings it back.</DialogDescription>
       </DialogHeader>
-      <div className="max-h-[360px] overflow-auto">
-        <div className="flex flex-col gap-1.5">
-          {allConduits.map((c) => (
-            <button
-              key={c.name}
-              type="button"
-              onClick={() => onSelect(c.name)}
-              className={`w-full rounded-md border px-3 py-2.5 text-left transition-colors ${
-                c.name === currentName
-                  ? "border-primary/50 bg-primary/8"
-                  : "border-border/50 hover:border-border hover:bg-muted/40"
-              }`}
-            >
-              <div
-                className={`font-mono text-label leading-tight ${
-                  c.name === currentName ? "text-primary" : "text-foreground"
-                }`}
-              >
-                {c.name}
-              </div>
-              {c.description && (
-                <div className="mt-1 truncate text-mini leading-snug text-muted-foreground">
-                  {c.description}
-                </div>
-              )}
-            </button>
-          ))}
-        </div>
+      <div className="-mx-2 max-h-[min(26rem,60dvh)] overflow-auto">
+        {allConduits.map((c) => (
+          <button
+            key={c.name}
+            type="button"
+            aria-current={c.name === currentName || undefined}
+            onClick={() => onSelect(c.name)}
+            className="flex w-full items-center gap-3 rounded-sm px-2 py-2 text-left transition-colors hover:bg-muted aria-current:bg-muted"
+          >
+            <FlowThumb steps={c.tasks} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-item font-semibold leading-tight">{c.name}</span>
+              {c.description && <span className="line-clamp-2 text-label leading-snug text-muted-foreground">{c.description}</span>}
+            </span>
+            <span className="shrink-0 text-label tabular-nums text-muted-foreground">{plural(c.tasks.length, "step")}</span>
+          </button>
+        ))}
+        {allConduits.length === 0 && <p className="px-2 py-4 text-body text-muted-foreground">No workflows are saved yet.</p>}
       </div>
-      <DialogFooter>
-        <DialogClose asChild>
-          <Button variant="outline" size="sm">cancel</Button>
-        </DialogClose>
-      </DialogFooter>
     </DialogContent>
   );
 }
@@ -592,16 +472,12 @@ function CreateConduitDialogContent({
   return (
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>
-          Create a new <em className="text-primary not-italic">conduit</em>
-        </DialogTitle>
-        <DialogDescription>
-          Name and describe the conduit. Add tasks in the canvas, then save when ready.
-        </DialogDescription>
+        <DialogTitle>New workflow</DialogTitle>
+        <DialogDescription>You add its steps on the canvas after this.</DialogDescription>
       </DialogHeader>
       <div className="grid gap-4 py-2">
         <div className="grid gap-2">
-          <Label htmlFor="conduit-name">name</Label>
+          <Label htmlFor="conduit-name">Name</Label>
           <Input
             id="conduit-name"
             placeholder="e.g. my_pipeline"
@@ -613,10 +489,10 @@ function CreateConduitDialogContent({
           />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="conduit-desc">description</Label>
+          <Label htmlFor="conduit-desc">Description</Label>
           <Input
             id="conduit-desc"
-            placeholder="What this conduit does"
+            placeholder="What it does"
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
             onKeyDown={(e) => {
@@ -626,7 +502,7 @@ function CreateConduitDialogContent({
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div className="grid gap-2">
-            <Label htmlFor="conduit-timeout">timeout (seconds)</Label>
+            <Label htmlFor="conduit-timeout">Time limit in seconds</Label>
             <Input
               id="conduit-timeout"
               type="number"
@@ -637,7 +513,7 @@ function CreateConduitDialogContent({
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="conduit-max-concurrency">max concurrency</Label>
+            <Label htmlFor="conduit-max-concurrency">Steps at the same time</Label>
             <Input
               id="conduit-max-concurrency"
               type="number"
@@ -651,10 +527,10 @@ function CreateConduitDialogContent({
       </div>
       <DialogFooter>
         <DialogClose asChild>
-          <Button variant="outline" size="sm">cancel</Button>
+          <Button variant="outline" size="sm">Cancel</Button>
         </DialogClose>
         <Button size="sm" onClick={onCreate} data-testid="create-conduit-submit">
-          create
+          Create
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -669,12 +545,8 @@ function PreviewYamlSheetContent({ conduit }: { conduit: Conduit }) {
       data-testid="yaml-sheet"
     >
       <SheetHeader>
-        <SheetTitle>
-          <em className="text-primary not-italic">preview</em> yaml
-        </SheetTitle>
-        <SheetDescription>
-          read-only · rendered from current canvas state
-        </SheetDescription>
+        <SheetTitle>Workflow file</SheetTitle>
+        <SheetDescription>What the canvas is as a file. It is written when you save.</SheetDescription>
       </SheetHeader>
       <ScrollArea className="flex-1 px-6 py-4">
         <pre

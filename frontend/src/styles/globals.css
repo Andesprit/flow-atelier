@@ -1,54 +1,59 @@
 @import "tailwindcss";
 @import "@/assets/styles/index.css";
+@import "./flow.css" layer(components);
+@import "./pictures.css" layer(components);
+
+/* The same as PHONE in useIsMobile.ts. */
+@custom-variant phone {
+  @media (max-width: 767px) { @slot; }
+  @media (min-width: 768px) and (max-width: 1023px) and (pointer: coarse) { @slot; }
+}
 
 :root {
   color-scheme: dark;
-  --color-type-conduit: oklch(0.80 0.16 70);
-  --color-type-task: oklch(0.76 0.17 300);
-  --color-type-schedule: oklch(0.75 0.12 190);
+  --shade-near: 0.28;
+  --shade-far: 0.55;
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 6.5 2.3 2.3 4.7-5.3'/%3E%3C/svg%3E");
+}
+/* Before the app is there, on a computer that is dark. */
+:where(html[data-theme="dark"]) {
+  --color-background: #151b19;
+  --color-muted-foreground: #9fa5a2;
+  --color-foreground: #e6ece8;
 }
 
+/* A page is dark or light by the colour of its paper, whatever theme it wears. */
 html[data-theme="light"] {
   color-scheme: light;
-  --color-background: oklch(0.985 0.004 80);
-  --color-foreground: oklch(0.22 0.010 60);
-  --color-muted: oklch(0.94 0.004 80);
-  --color-muted-foreground: oklch(0.42 0.010 60);
-  --color-border: oklch(0.86 0.006 70);
-  --color-border-strong: oklch(0.62 0.010 70);
-  /* L 0.48, not 0.62: at 0.62 every piece of `text-primary` in the app landed
-     at 3.64:1 on this background, under the 4.5:1 floor for small text. */
-  --color-primary: oklch(0.48 0.16 55);
-  --color-primary-foreground: oklch(0.985 0.004 80);
-  --color-ok: oklch(0.48 0.11 145);
-  --color-warning: oklch(0.50 0.13 55);
-  --color-destructive: oklch(0.50 0.18 30);
-  --color-card: oklch(0.97 0.004 80);
-  --color-accent: oklch(0.90 0.018 70);
-  --color-edge: oklch(0.58 0.012 60);
+  --shade-near: 0.06;
+  --shade-far: 0.16;
+}
 
-  --color-type-conduit: oklch(0.47 0.16 70);
-  --color-type-task: oklch(0.46 0.20 300);
-  --color-type-schedule: oklch(0.44 0.14 190);
+/* A phone's own bar at the bottom. Nothing is needed for it while the keyboard is open. */
+:root {
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
 
-  /* Same hues as dark, dropped to L 0.47 so they clear 4.5:1 on a near-white
-     surface. The dark values (L 0.78-0.80) measured 1.1-2.2:1 here. */
-  --color-tool-bash: oklch(0.47 0.11 200);
-  --color-tool-hitl: oklch(0.47 0.11 60);
-  --color-tool-conduit: oklch(0.47 0.11 145);
-  --color-tool-claude-code: oklch(0.47 0.13 42);
-  --color-tool-codex: oklch(0.47 0.15 265);
-  --color-tool-opencode: oklch(0.47 0.11 170);
-  --color-tool-copilot: oklch(0.47 0.14 240);
-  --color-tool-cursor: oklch(0.47 0.16 310);
-  --color-tool-gemini: oklch(0.47 0.13 285);
-  --color-tool-qwen-code: oklch(0.47 0.13 330);
-  --color-tool-goose: oklch(0.47 0.13 120);
-  --color-tool-amp-acp: oklch(0.47 0.13 20);
-  --color-tool-cline: oklch(0.47 0.13 185);
-  --color-tool-auggie: oklch(0.47 0.13 90);
-  /* Any ACP agent outside the default palette. */
-  --color-tool-harness-other: oklch(0.47 0.04 60);
+/* The browser's own arrow lies against the border. Not in a layer, for the padding of the field is a utility. */
+select {
+  appearance: none;
+  padding-right: 2rem;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23828c87' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 0.625rem center / 1rem var(--color-background);
+}
+
+/* Safari zooms the page in when a field with smaller text gets the focus. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 1rem !important;
+  }
+  /* A press held a little too long would select the words on the button. */
+  button {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 
 /* -----------------------------------------------------------------------
@@ -64,10 +69,6 @@ html[data-theme="light"] {
     background: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
-    font-feature-settings:
-      "ss01",
-      "ss02",
-      "cv11";
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -75,8 +76,59 @@ html[data-theme="light"] {
   h2,
   h3 {
     font-family: var(--font-display);
-    font-weight: 400;
-    letter-spacing: -0.01em;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    text-wrap: balance;
+  }
+  /* What the browser draws itself, in the colours of the page. */
+  html {
+    accent-color: var(--color-primary);
+    caret-color: var(--color-primary);
+    scrollbar-color: var(--color-border-strong) transparent;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-primary) 30%, transparent);
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    appearance: none;
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0.25rem;
+    background: var(--color-background) center / 0.75rem no-repeat;
+    transition: background-color 120ms, border-color 120ms;
+  }
+  input[type="radio"] {
+    border-radius: 50%;
+  }
+  input:is([type="checkbox"], [type="radio"]):not(:disabled) {
+    cursor: pointer;
+  }
+  input:is([type="checkbox"], [type="radio"]):disabled {
+    opacity: 0.5;
+  }
+  input:is([type="checkbox"], [type="radio"]):checked,
+  input[type="checkbox"]:indeterminate {
+    border-color: var(--color-primary);
+    background-color: var(--color-primary);
+  }
+  input[type="checkbox"]:checked {
+    background-image: var(--tick);
+  }
+  input[type="checkbox"]:indeterminate {
+    background-image: linear-gradient(var(--color-primary-foreground), var(--color-primary-foreground));
+    background-size: 0.5rem 2px;
+  }
+  input[type="radio"]:checked {
+    box-shadow: inset 0 0 0 3px var(--color-background);
+  }
+  @media (forced-colors: active) {
+    input[type="checkbox"],
+    input[type="radio"] {
+      appearance: auto;
+    }
   }
   code,
   kbd,
@@ -180,6 +232,12 @@ html[data-theme="light"] {
   }
 }
 
+/* The words a person looked for in a flow. */
+::highlight(found) {
+  background-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+}
+
 @layer components {
   .anim-overlay[data-state="open"] {
     animation: overlay-in 150ms ease-out;
@@ -237,40 +295,90 @@ html[data-theme="light"] {
   left: 12px !important;
   right: auto !important;
   border: 1px solid var(--color-border) !important;
-  border-radius: 4px !important;
+  border-radius: var(--radius-md) !important;
 }
 .react-flow__background {
   display: none !important;
 }
-.react-flow__edges .react-flow__edge-path {
-  stroke: var(--color-edge);
+/* Not in a layer: the styles that come with React Flow are in none, so they would win. */
+.react-flow .react-flow__handle.step-port {
+  top: 11px;
+  left: 0;
+  width: 26px;
+  height: 26px;
+  min-width: 0;
+  transform: none;
+  border: none;
+  background: none;
+  pointer-events: none;
 }
-.react-flow__edge.selected .react-flow__edge-path,
-.react-flow__edge:focus .react-flow__edge-path {
-  stroke: var(--color-primary) !important;
-  stroke-width: 2.5 !important;
-  filter: drop-shadow(0 0 3px color-mix(in oklch, var(--color-primary) 40%, transparent));
+.react-flow .react-flow__handle.step-port.connectingto {
+  border-radius: 50%;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-flow) 35%, transparent);
 }
-.react-flow__connection-path {
-  stroke: var(--color-primary) !important;
-  stroke-width: 2 !important;
+.react-flow .react-flow__handle.step-next {
+  top: 43px;
+  bottom: auto;
+  left: 2px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  transform: none;
+  border: 2px solid var(--color-flow);
+  border-radius: 50%;
+  background: var(--color-background);
+  color: var(--color-flow);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 120ms, background-color 120ms, color 120ms;
 }
-/* react-flow ships its own handle styles, so these need !important to land.
-   Handles are styled only here — TaskNode used to restate the same properties
-   with Tailwind's `!` prefix, and which one won came down to source order. */
-.react-flow__handle {
-  border-radius: 50% !important;
-  background: var(--color-background) !important;
-  border: 2px solid var(--color-muted-foreground) !important;
-  width: 12px !important;
-  height: 12px !important;
+.react-flow .step-next svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+  pointer-events: none;
 }
-.react-flow__handle:hover {
-  border-color: var(--color-primary) !important;
-  background: var(--color-primary) !important;
+.react-flow .react-flow__handle.step-next:is([data-end], :focus-visible),
+.react-flow .step-node:is(:hover, [data-chosen]) .step-next {
+  opacity: 1;
 }
-.react-flow__node {
-  font-family: var(--font-mono);
+.react-flow .react-flow__handle.step-next:is(:hover, .connectingfrom) {
+  background: var(--color-flow);
+  color: var(--color-flow-foreground);
+}
+/* A finger needs more to hit than the eye needs to see. */
+@media (pointer: coarse) {
+  .step-next::after {
+    content: "";
+    position: absolute;
+    inset: -11px;
+  }
+}
+
+.react-flow .react-flow__edge .react-flow__edge-path {
+  stroke: var(--color-flow);
+  stroke-width: 5;
+}
+.react-flow .react-flow__edge .react-flow__edge-path[data-whole] {
+  stroke-width: 9;
+}
+.react-flow .react-flow__edge .react-flow__edge-path[data-gate] {
+  stroke-width: 6;
+  stroke-dasharray: 0.01 11;
+  stroke-linecap: round;
+}
+.react-flow .react-flow__edge:is(:hover, .selected, :focus-visible) .react-flow__edge-path {
+  stroke: var(--color-primary);
+}
+.react-flow .react-flow__connection-path {
+  stroke: var(--color-flow);
+  stroke-width: 5;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+.react-flow .react-flow__node {
+  font-family: inherit;
 }
 .react-flow__pane {
   cursor: default;
@@ -300,4 +408,60 @@ html[data-theme="light"] {
   .anim-dialog {
     transform: translate(-50%, -50%);
   }
+}
+
+/* -----------------------------------------------------------------------
+   Workspace: colours of code, and text written by agents.
+----------------------------------------------------------------------- */
+:root {
+  --code-keyword: oklch(0.78 0.12 45);
+  --code-string: oklch(0.80 0.10 135);
+  --code-name: oklch(0.80 0.09 235);
+  --code-type: oklch(0.82 0.09 195);
+  --code-number: oklch(0.80 0.10 320);
+}
+html[data-theme="light"] {
+  --code-keyword: oklch(0.47 0.15 40);
+  --code-string: oklch(0.45 0.11 140);
+  --code-name: oklch(0.46 0.13 250);
+  --code-type: oklch(0.45 0.09 200);
+  --code-number: oklch(0.47 0.15 325);
+}
+.tok-keyword, .tok-operatorKeyword, .tok-bool, .tok-atom { color: var(--code-keyword); }
+.tok-string, .tok-string2, .tok-link, .tok-url { color: var(--code-string); }
+.tok-number, .tok-literal { color: var(--code-number); }
+.tok-typeName, .tok-className, .tok-namespace, .tok-labelName { color: var(--code-type); }
+.tok-variableName.tok-definition, .tok-propertyName, .tok-macroName, .tok-heading { color: var(--code-name); }
+.tok-comment, .tok-meta { color: var(--color-muted-foreground); }
+.tok-comment, .tok-emphasis { font-style: italic; }
+.tok-heading, .tok-strong { font-weight: 600; }
+.tok-deleted, .tok-invalid { color: var(--color-destructive); }
+.tok-inserted { color: var(--color-ok); }
+
+@layer components {
+  .work-prose {
+    overflow-wrap: break-word;
+  }
+  .work-prose > :first-child { margin-top: 0; }
+  .work-prose > :last-child { margin-bottom: 0; }
+  .work-prose p { margin: 0.6em 0; }
+  .work-prose :is(h1, h2, h3, h4) {
+    margin: 1.2em 0 0.4em;
+    font-family: var(--font-sans);
+    font-size: 1em;
+    font-weight: 600;
+  }
+  .work-prose :is(h1, h2) { font-size: 1.1em; }
+  .work-prose ul { list-style: disc; }
+  .work-prose ol { list-style: decimal; }
+  .work-prose :is(ul, ol) { margin: 0.5em 0; padding-left: 1.4em; }
+  .work-prose li { margin: 0.2em 0; }
+  .work-prose li::marker { color: var(--color-muted-foreground); }
+  .work-prose blockquote {
+    margin: 0.6em 0;
+    padding-left: 0.9em;
+    border-left: 2px solid var(--color-border-strong);
+    color: var(--color-muted-foreground);
+  }
+  .work-prose hr { margin: 1em 0; border-color: var(--color-border); }
 }

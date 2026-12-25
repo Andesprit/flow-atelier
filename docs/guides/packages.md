@@ -7,8 +7,14 @@ installs them from a git repo or a local path:
 atelier install owner/repo                  # GitHub shorthand
 atelier install https://github.com/owner/repo.git
 atelier install ./some/local/package
-atelier install owner/repo --ref v1.2.0     # pin a branch, tag, or commit
+atelier install owner/repo --ref v1.2.0     # select a tag
 ```
+
+For repeatable installs in the 0.15.0 preview, pass a full commit ID
+to `--ref`. Branch names can move. On 0.14.1, use a branch or tag
+or check out the exact revision with Git and install its local path.
+The [examples catalog](https://github.com/Andesprit/atelier-examples)
+lists each package's prerequisites and effects.
 
 You are asked whether to install globally (`~/.atelier`) or into the
 current project (`./.atelier`); `--project` / `--no-project` answers that
@@ -39,7 +45,9 @@ are never installed — they hold machine-specific state.
 `atelier update <package>` re-fetches from the recorded source and
 re-installs. `atelier uninstall <package>` deletes only the conduits that
 install actually wrote, so a conduit that was skipped on collision is
-left alone.
+left alone. Both act on this project's install of the package, or on the
+global one when this project has none. They never touch an install made in
+another project; run them from that project.
 
 ## Install the platform recipe bundle
 
@@ -89,8 +97,8 @@ atelier run idea-to-product --input-file idea=/path/to/prd.md --input 'test_comm
 
 Codex drafts a spec with observable acceptance criteria and a test command.
 An explicit `test_command` overrides the proposal. Review the spec and the
-effective command, then type `APPROVE` to allow edits and test execution.
-Declining ends the run. In a new project, the builder creates the test entry
+effective command, then answer `yes` to allow edits and test execution.
+Any other answer ends the run. In a new project, the builder creates the test entry
 point named in the approved spec.
 
 Each of the three allowed attempts runs Claude Code as builder. A passing

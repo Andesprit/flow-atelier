@@ -236,16 +236,15 @@ tasks:
       depends_on:
         - run_tests
         - code_review.output.match(VERDICT:\s*APPROVE)
+      approval: true                     # only yes continues
       inputs:
-        confirm: "Type 'yes' to approve deploy"
-        reason: "Short reason for the decision"
+        confirm: "Deploy now?"
 
   - deploy:
       description: Run deploy sub-conduit
       task: deploy_to_env
       tool: tool:conduit
-      depends_on:
-        - "approve.output.match((?m)^confirm: 'yes'$)"
+      depends_on: [approve]
       inputs:
         target_env: "{{inputs.env}}"
         build_path: /tmp/build
@@ -269,11 +268,11 @@ nothing is deployed after red tests.
 - `code_review` asks Claude Code to review the code and end with
 either `VERDICT: APPROVE` or `VERDICT: REJECT`.
 - `approve` only runs if Claude approved (`...match(VERDICT:\s*APPROVE)`).
-It asks the human two typed questions on the terminal.
-- `deploy` only runs when the human types `yes` at `confirm`, and calls
-another conduit (`deploy_to_env`) as a nested run. Any other answer, even an
-empty one, skips it. A plain `depends_on: [approve]` would not wait for a
-yes: a gate finishes once it has an answer, whatever the answer is.
+It asks the human on the terminal. With `approval: true`, any answer but `y`
+or `yes`, even an empty one, fails the gate and ends the run. Without it, a
+gate finishes once it has an answer, whatever the answer is.
+- `deploy` only runs when the human approved, and calls another conduit
+(`deploy_to_env`) as a nested run.
 - `rollback` only runs if Claude rejected. The two branches are
 mutually exclusive — the unmet branch is silently skipped, not
 failed.

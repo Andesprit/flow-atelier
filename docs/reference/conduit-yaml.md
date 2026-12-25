@@ -29,6 +29,7 @@ Use a `name:` field or the single-key shorthand shown in the examples.
 | `tool` | Required | The executor. Common choices are `tool:bash`, `tool:hitl`, `tool:conduit`, and `harness:<name>[:<model>[:<effort>]]`. |
 | `depends_on` | Empty list | Task names or [conditions](#conditional-dependencies) that must be satisfied before this task runs. |
 | `inputs` | Empty map | Named answers for `tool:hitl` or input bindings for `tool:conduit`. |
+| `approval` | `false` | For `tool:hitl`: only `y` or `yes` continues. See [Asking for approval](#asking-for-approval). |
 | `tasks` | Unset | An inline body for `tool:conduit`. |
 | `repeat` | `1` | Maximum loop iterations. |
 | `until`, `while` | Unset | One condition that checks loop output. Requires `repeat > 1`. |
@@ -227,8 +228,9 @@ default, `on_failed_try: retry`, is the rule above.
 
 Some failures still end the loop. With a plain `repeat` and no `until` or
 `while`, the first failure fails the task. A `tool:hitl` step that gets no
-answer fails at once, also inside a `tool:conduit` body, so the steps after
-the loop never run without that answer. A `tool:conduit` body that cannot
+answer, or an approval that is rejected, fails at once, also inside a
+`tool:conduit` body, so the steps after the loop never run without that
+answer. A `tool:conduit` body that cannot
 start, for example because it misses a required input, also fails at once.
 An agent that runs out of usage waits for the reset, as described below, and
 never spends a try. `stagnation_limit` counts failed tries too, so the same
@@ -392,9 +394,48 @@ by name on the terminal, and saves the answers so downstream tasks
 can use them as `{{inputs.<name>}}`.
 
 A gate finishes once it has its answers, whatever they are, so a step with a
-plain `depends_on: [approve]` runs after `no` or an empty answer too. To
-make it an approval, depend on the answer. The gate's output lists each
-answer as YAML, `confirm: 'yes'`:
+plain `depends_on: [approve]` runs after `no` or an empty answer too.
+
+### Asking for approval
+
+Set `approval: true` on a gate to stop the run unless a person says yes:
+
+```yaml
+  - approve:
+      task: "Ready to deploy {{inputs.env}}"
+      tool: tool:hitl
+      approval: true
+      inputs:
+        confirm: "Deploy now?"
+
+  - deploy:
+      task: make deploy
+      tool: tool:bash
+      depends_on: [approve]
+```
+
+`y` or `yes`, in any case and with spaces around it, approves. Anything else
+rejects: `no`, an empty answer, or no one to answer, as in a run started by the
+scheduler service or by a script with no input. The gate needs exactly one
+input, the question. To also collect values, add a second gate.
+
+A rejection fails the gate like any other failed task: nothing that depends
+on it runs, tasks still running are stopped, and the run ends as `failed`.
+The message says `approval rejected`, `atelier run --json` adds
+`"reason":"approval_rejected"`, and `atelier diagnose` says that a person did
+not approve the step. The rejected answer is not saved as an input.
+
+- `atelier run --resume <flow-id>` asks again. A yes that was already given is
+  kept.
+- A loop or `retries` around the gate does not ask again by itself. The
+  rejection ends the loop, whatever `on_failed_try` says, and a resume goes on
+  in the same try.
+- In a nested conduit, the rejection ends the parent run too.
+
+An approved gate saves `yes`, so a condition on its output still works. To
+skip some steps after a `no` and still complete the run, leave `approval` out
+and depend on the answer. The gate's output lists each answer as YAML,
+`confirm: 'yes'`:
 
 ```yaml
   - deploy:
@@ -404,9 +445,9 @@ answer as YAML, `confirm: 'yes'`:
         - "approve.output.match((?m)^confirm: 'yes'$)"
 ```
 
-Any other answer skips `deploy`. `atelier check` warns about a step that
+Here any other answer skips `deploy`. `atelier check` warns about a step that
 depends on a gate named for an approval (its name or an input mentions
-approve or confirm) without such a condition.
+approve or confirm) with neither.
 
 ### Approving an exact patch
 
@@ -420,8 +461,8 @@ digest=$(git hash-object -w --no-filters release.patch) && printf '%s' "$digest"
 
 Make `approve` depend on `preview`. Set its prompt to
 `Review git cat-file -p {{preview.output}} before answering.` Run that
-command in the worktree to inspect the exact patch. Keep the affirmative
-dependency on `deploy` shown above. For this local deployment, use the
+command in the worktree to inspect the exact patch. Keep `approval: true`
+on the gate as shown above. For this local deployment, use the
 following shell command in the same worktree.
 
 ```bash
@@ -447,8 +488,9 @@ service's idempotency key so the service can recognize a repeated request.
 When a harness task sets `interactive: true`, flow-atelier appends
 this line to every message it sends to the AI:
 
-> When — and only when — you are completely finished, output the exact
-> token `[ATELIER_DONE]` to signal completion.
+> If you cannot go on without an answer from the user, ask for it and end
+> your turn. Otherwise finish, then end your final message with
+> `[ATELIER_DONE]`.
 
 Then it keeps the conversation open: the AI replies, flow-atelier
 streams the reply to your terminal, and if the AI didn't write
@@ -459,8 +501,9 @@ How that next message reaches flow-atelier depends on where the run
 started. On the terminal it reads one line from stdin — typed at the
 `› ` cursor, or piped in for scripted runs. Under `atelier serve` the
 same conversation travels over `/ws/run-conduit`: the agent's prose is
-streamed to the client as it is written, and the client sends the reply
-back on the same socket.
+streamed to the client as it is written, and a client sends the reply
+back. The question waits if the page closes, and the page that opens next
+shows it again.
 
 Tool permission requests are automatically approved by default. Set
 `permissions` to limit them (see [Security](../configuration/security.md)), or add a
@@ -478,6 +521,8 @@ atelier ask "Help me write a specification" --path /absolute/path/to/project
 
 `--path` is required and becomes Claude's working directory. Claude's
 questions are read from stdin just like any other interactive harness task.
+Without a terminal, a question with no piped line left is saved instead of
+failing the turn; see [Ask from a script](../interaction.md#ask-from-a-script).
 Atelier records the conversation in the global history for that working directory. The agent runs with full permissions unless
 `--permissions edits` or `--permissions read-only` sets another level, or
 `ATELIER_AGENT_PERMISSIONS` (in the environment or in `.env`) does; see
@@ -488,7 +533,8 @@ atelier ask "Review the last commit" --path . --harness codex --permissions read
 ```
 
 `atelier run` and `atelier ask` exit with 0 when the run completed, 1 when it
-failed, and 143 when `atelier stop` or another SIGTERM stopped it.
+failed, and 143 when `atelier stop` or another SIGTERM stopped it. An `ask`
+that saved a pending question also exits with 0.
 `atelier stop` exits with 1 when the flow is still running after its 15
 second wait.
 

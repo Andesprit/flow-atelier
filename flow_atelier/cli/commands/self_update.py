@@ -1,6 +1,8 @@
 """`atelier self-update` command — replace the frozen binary with the latest release."""
 from __future__ import annotations
 
+import tarfile
+
 import typer
 from rich.markup import escape
 
@@ -24,7 +26,7 @@ def self_update_cmd() -> None:
     console.print(f"[dim]checking for a release newer than {__version__}…[/dim]")
     try:
         tag = self_update()
-    except (UpdateError, OSError) as exc:
+    except (UpdateError, OSError, tarfile.TarError) as exc:
         console.print(f"[red]update failed:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1)
     if tag is None:

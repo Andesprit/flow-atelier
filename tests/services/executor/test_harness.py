@@ -18,6 +18,7 @@ from acp.schema import (
 )
 
 from flow_atelier.schemas.conduit import TaskDefinition, ToolType
+from flow_atelier.schemas.log import IntermediateStep, StepKind
 from flow_atelier.services.executor.base import FlowContext
 from flow_atelier.services.executor.harness import (
     AGENT_STDERR_LINES,
@@ -1071,7 +1072,7 @@ def test_interactive_suffix_contains_marker() -> None:
     """Verify build_interactive_suffix injects the marker and an instruction."""
     suffix = build_interactive_suffix("[ATELIER_DONE]")
     assert "[ATELIER_DONE]" in suffix
-    assert "do not" in suffix.lower() or "not echo" in suffix.lower()
+    assert "ask for it and end your turn" in suffix
 
 
 class TestLastTurnOutput:
@@ -1327,6 +1328,31 @@ class TestAwaitPendingUpdates:
         started = asyncio.get_running_loop().time()
         await client.await_pending_updates(timeout=0.1)
         assert asyncio.get_running_loop().time() - started < 1.0
+
+
+async def test_what_the_agent_says_is_saved_while_it_works() -> None:
+    """Whoever follows a run's files reads the words as they come, without the done marker."""
+    from flow_atelier.services.executor.harness import _BufferingClient
+
+    saved: list[IntermediateStep] = []
+
+    async def save(step: IntermediateStep) -> None:
+        saved.append(step)
+
+    client = _BufferingClient(RecordingSink(), on_step=save)
+    said = [*("word " * 60).split(" "), DEFAULT_DONE_MARKER[:4], DEFAULT_DONE_MARKER[4:]]
+    for text in said:
+        await client.session_update("s", AgentMessageChunk(
+            session_update="agent_message_chunk",
+            content=TextContentBlock(type="text", text=f"{text} " if text == "word" else text),
+        ))
+    before = len(saved)
+    await client.flush_pending()
+    assert before >= 1  # Some of it was there before the turn ended.
+    assert {step.kind for step in saved} == {StepKind.message}
+    assert "".join(step.text for step in saved) == "word " * 60
+    # The finished entry has the whole text already.
+    assert client.steps == []
 
 
 async def test_relative_working_dir_is_resolved_before_session_new(tmp_path) -> None:

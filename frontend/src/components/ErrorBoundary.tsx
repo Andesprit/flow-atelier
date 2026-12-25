@@ -29,7 +29,7 @@ export class ErrorBoundary extends Component<Props, State> {
         role="alert"
         className="flex min-h-screen flex-col items-center justify-center gap-4 p-8 text-center"
       >
-        <h1 className="text-lg font-mono uppercase tracking-[0.08em]">
+        <h1 className="text-lg font-medium">
           Something went wrong
         </h1>
         <p className="max-w-md text-sm text-muted-foreground break-words">

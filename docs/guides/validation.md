@@ -70,7 +70,9 @@ its report even when a conduit fails validation. Read each row's advisory
 `warnings` when present; a serial agent handoff or a loop marker an agent can
 print may warrant a change even when `ok` is true. An allocated `run --json`
 returns `{"flow_id":"…","status":"failed"}` on failure, so the caller can
-diagnose that exact run. `wait --json` returns the
+diagnose that exact run. A rejected
+[approval](../reference/conduit-yaml.md#asking-for-approval) adds
+`"reason":"approval_rejected"`. `wait --json` returns the
 observed terminal status for failed, stopped and crashed flows. A wait that
 times out exits 124 with a `wait_timeout` error on stderr.
 

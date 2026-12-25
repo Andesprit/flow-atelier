@@ -65,7 +65,8 @@ describe("run form", () => {
     expect(branch.value).toBe("");
     expect(screen.getByText("branch to start from · default: main")).toBeTruthy();
     const ticket = screen.getByLabelText("ticket") as HTMLInputElement;
-    expect(ticket.placeholder).toBe("the ticket to work on");
+    expect(ticket.placeholder).toBe("");
+    expect(screen.getByText("the ticket to work on")).toBeTruthy();
   });
 
   it("requires only the inputs without a default", () => {
@@ -111,7 +112,7 @@ describe("schedule dialog", () => {
     expect(screen.getByText("branch to start from · default: main")).toBeTruthy();
 
     fireEvent.change(screen.getByPlaceholderText("goal_loop"), { target: { value: "nightly" } });
-    fireEvent.click(screen.getByRole("button", { name: "schedule" }));
+    fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     const [, name, inputs, runPath] = onConfirm.mock.calls[0];
     expect(name).toBe("goal_loop");

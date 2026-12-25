@@ -25,7 +25,7 @@ from flow_atelier.services.scheduler.service import (
     ServiceError,
     ServiceStatus,
     daemon_argv,
-    scheduler_service,
+    login_service,
     service_environment,
 )
 
@@ -146,7 +146,7 @@ def service_install_cmd() -> None:
     """
     store_dir = AtelierSettings().global_atelier_dir
     try:
-        service = scheduler_service()
+        service = login_service("scheduler")
         argv = daemon_argv(store_dir)
         service.install(argv, service_environment(os.environ), store_dir)
         state = service.status()
@@ -163,7 +163,7 @@ def service_install_cmd() -> None:
 def service_uninstall_cmd() -> None:
     """Stop the scheduler service and remove it from login items."""
     try:
-        removed = scheduler_service().uninstall()
+        removed = login_service("scheduler").uninstall()
     except ServiceError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
@@ -195,7 +195,7 @@ def _lease_owner(store: ScheduleStore, wait: float = 5.0) -> int | None:
 def service_status_cmd() -> None:
     """Show whether the scheduler service is installed and running."""
     try:
-        service = scheduler_service()
+        service = login_service("scheduler")
         state = service.status()
     except ServiceError as exc:
         typer.echo(str(exc), err=True)

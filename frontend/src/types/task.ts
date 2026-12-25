@@ -16,6 +16,8 @@ export interface HitlRequest {
   comment: string;
   taskName?: string;
   inputs?: HitlInput[];
+  /** The server's id for this question; the answer goes back to it. */
+  requestId?: string;
   /** Identity of one asked question; set for live questions only. */
   key?: string;
 }
@@ -45,6 +47,9 @@ export interface Task {
   prompt?: string;
   tool?: ToolType;
   runPath?: string;
+  recipeScope?: string;
+  launchDigest?: string;
+  needsReview?: boolean;
   createdAt: number;
   column: ColumnId;
   flow?: TaskFlow;

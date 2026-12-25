@@ -1,11 +1,35 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from "vitest/config";
-import { loadEnv } from "vite";
+import { loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 
 const publicEnvPrefixes = ["VITE_BACKEND_URL", "VITE_USE_MOCK_API"];
+
+/**
+ * Names the first screen's files in the page itself. Without it the browser finds them one
+ * after the other: the app, then the workspace, then the font of the text.
+ */
+function startSooner(): Plugin {
+  return {
+    name: "start-sooner",
+    transformIndexHtml: {
+      order: "post",
+      handler(_html, { bundle, chunk }) {
+        const files = Object.values(bundle ?? {});
+        const screen = files.find((f) => f.type === "chunk" && f.facadeModuleId?.endsWith("/work/Workspace.tsx"));
+        if (screen?.type !== "chunk") return;
+        const scripts = [screen.fileName, ...screen.imports].filter((name) => name !== chunk?.fileName);
+        const font = files.find((f) => /barlow-latin-400-normal.*\.woff2$/.test(f.fileName));
+        return [
+          ...scripts.map((name) => ({ tag: "link", attrs: { rel: "modulepreload", crossorigin: true, href: `/${name}` }, injectTo: "head" as const })),
+          ...(font ? [{ tag: "link", attrs: { rel: "preload", as: "font", type: "font/woff2", crossorigin: true, href: `/${font.fileName}` }, injectTo: "head" as const }] : []),
+        ];
+      },
+    },
+  };
+}
 
 export default defineConfig(({ command, mode }) => {
   // Mirror the env resolution in src/config/env.ts. A build warns loudly when it
@@ -38,7 +62,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     // Only expose the public settings in bundles, regardless of the build mode.
     envPrefix: command === "build" ? publicEnvPrefixes : "VITE_",
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), startSooner()],
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),

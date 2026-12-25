@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from flow_atelier.cli import app
@@ -235,3 +236,16 @@ def test_no_init_starter_puts_a_value_straight_into_a_shell_command():
         _yaml_to_json(explain_conduit_yaml(["claude-code", "codex"]))
     )
     assert _shell_value_warnings(explain) == []
+
+
+@pytest.mark.parametrize(("template", "readers"), [
+    ("code-review", {"review"}),
+    ("fix-loop", {"review_correctness", "review_maintainability", "verdict"}),
+])
+def test_template_review_steps_are_read_only(workdir, template, readers):
+    """Every step that only reviews asks its agent for read-only."""
+    assert CliRunner().invoke(app, ["create", "made", "--template", template]).exit_code == 0
+    path = workdir / ".atelier" / "conduits" / "made" / "conduit.yaml"
+    conduit = Conduit.model_validate(yaml.safe_load(path.read_text()))
+    levels = {t.name: t.permissions for t in conduit.tasks if t.tool.startswith("harness:")}
+    assert levels == dict.fromkeys(readers, "read-only")

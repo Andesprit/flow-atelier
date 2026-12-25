@@ -2,61 +2,64 @@
    the engine emit preflight and the utility layer twice. */
 
 @theme {
-  --font-display: "Young Serif", ui-serif, Georgia, serif;
-  /* "Geist Sans" is the family the bundled @fontsource package declares;
-     "Geist" keeps a locally installed copy working. */
-  --font-sans: "Geist Sans", "Geist", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   /* Type scale. rem, not px, so the UI honours the reader's font-size setting.
-     Values match what the app rendered before at a 16px root; the ramp is
-     deliberately tight (~1.1) because this is a dense tool, not prose. */
-  --text-micro: 0.5625rem; /*  9px — dense metadata, log lines */
-  --text-mini: 0.625rem; /* 10px — small caps labels */
-  --text-label: 0.6875rem; /* 11px — the default label size */
-  --text-body: 0.75rem; /* 12px — body copy, descriptions */
-  --text-data: 0.8125rem; /* 13px — field values, task names */
-  --text-panel: 1.125rem; /* 18px — panel headings */
-  --text-head: 1.5rem; /* 24px — section headings */
+     Nothing is under 12px; the ramp stays tight because this is a dense tool,
+     not prose. */
+  --text-micro: 0.75rem; /* 12px: dense metadata, log lines */
+  --text-mini: 0.75rem; /* 12px: small labels */
+  --text-label: 0.8125rem; /* 13px: the default label size */
+  --text-body: 0.875rem; /* 14px: body copy, descriptions */
+  --text-data: 0.875rem; /* 14px: field values, task names */
+  --text-item: 0.9375rem; /* 15px: the names of flows */
+  --text-read: 1rem; /* 16px: conversations, which are read and not scanned */
+  --text-panel: 1.125rem; /* 18px: panel headings */
+  --text-head: 1.5rem; /* 24px: section headings */
 
-  /* --- Dark theme (the default; light overrides live in globals.css) ------ */
-  --color-background: oklch(0.16 0.008 60);
-  --color-foreground: oklch(0.94 0.010 80);
-  --color-muted: oklch(0.24 0.012 60);
-  --color-muted-foreground: oklch(0.72 0.010 70);
-  --color-border: oklch(0.32 0.012 60);
-  /* Decorative hairlines (`--color-border`) measure 1.53:1 here, which is fine
-     for a divider but fails WCAG 1.4.11 (3:1) for anything that *identifies* a
-     control. Inputs whose only affordance is a bottom rule use this instead. */
-  --color-border-strong: oklch(0.55 0.014 60);
-  --color-primary: oklch(0.78 0.155 70);
-  --color-primary-foreground: oklch(0.16 0.008 60);
-  --color-ok: oklch(0.74 0.09 145);
-  --color-warning: oklch(0.79 0.14 65);
-  --color-destructive: oklch(0.62 0.16 30);
-  --color-card: oklch(0.19 0.010 60);
-  --color-accent: oklch(0.30 0.030 70);
-  /* Graph edges. Was hard-coded `black`, which is invisible on this surface. */
-  --color-edge: oklch(0.55 0.012 60);
+  /* Two parts: a close one for the edge and a wide one for the height. The strength is the
+     theme's own, for black on black needs more of it. */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / var(--shade-near));
+  --shadow-md: 0 1px 2px 0 rgb(0 0 0 / var(--shade-near)), 0 6px 16px -6px rgb(0 0 0 / var(--shade-far));
+  --shadow-lg: 0 1px 2px 0 rgb(0 0 0 / var(--shade-near)), 0 12px 28px -10px rgb(0 0 0 / var(--shade-far));
+  --shadow-xl: 0 2px 4px 0 rgb(0 0 0 / var(--shade-near)), 0 24px 56px -16px rgb(0 0 0 / var(--shade-far));
+
+  /* The theme "Flow" in light, until `src/theme/look.ts` puts the chosen one on. A test keeps
+     these the same as the ones in `src/theme/themes.ts`, where every theme gets its colours. */
+  --color-background: #ffffff;
+  --color-foreground: #16211c;
+  --color-card: #ffffff;
+  --color-field: #f5f5f5;
+  --color-muted: #eeeeee;
+  --color-muted-foreground: #656c69;
+  --color-border: #e3e4e4;
+  --color-border-strong: #8a908d;
+  --color-primary: #1d4d3f;
+  --color-primary-foreground: #ffffff;
+  --color-accent: #e0edf3;
+  --color-edge: #8b908e;
+  --color-flow: #1f7fa6;
+  --color-flow-foreground: #ffffff;
+  --color-track: #d5d7d6;
+  --color-ok: #1d6b34;
+  --color-warning: #8a5a00;
+  --color-destructive: #b02f22;
+  --color-frame: #f1f4f1;
+  --color-sign: #f7c948;
+  --color-sign-foreground: #2a2000;
+  --color-ask: #fdf3d7;
+  --color-water: #1f7fa6;
+  --color-land: #c9dccb;
+  --color-hill-far: #dfe9e0;
+  --color-hill-near: #c9dccb;
+  --radius-sm: 6.03px;
+  --radius-md: 8.55px;
+  --radius-lg: 11.25px;
+  --font-sans: "Barlow", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Barlow", ui-sans-serif, system-ui, sans-serif;
 
   /* Tool identity colours. Lightness is theme-specific so every one of these
      clears 4.5:1 as small text on its own surface; hues are the identities. */
-  --color-tool-bash: oklch(0.80 0.12 200);
-  --color-tool-hitl: oklch(0.80 0.13 60);
-  --color-tool-conduit: oklch(0.80 0.12 145);
-  --color-tool-claude-code: oklch(0.78 0.13 42);
-  --color-tool-codex: oklch(0.80 0.11 265);
-  --color-tool-opencode: oklch(0.78 0.12 170);
-  --color-tool-copilot: oklch(0.78 0.12 240);
-  --color-tool-cursor: oklch(0.78 0.13 310);
-  --color-tool-gemini: oklch(0.79 0.12 285);
-  --color-tool-qwen-code: oklch(0.79 0.12 330);
-  --color-tool-goose: oklch(0.79 0.12 120);
-  --color-tool-amp-acp: oklch(0.79 0.12 20);
-  --color-tool-cline: oklch(0.79 0.12 185);
-  --color-tool-auggie: oklch(0.79 0.12 90);
-  /* Any ACP agent outside the default palette. */
-  --color-tool-harness-other: oklch(0.79 0.03 60);
 }
 
 /* Named stacking layers. Anything that overlaps across components picks a name

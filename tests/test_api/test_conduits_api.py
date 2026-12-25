@@ -1,12 +1,16 @@
 """/conduits CRUD round-trip tests."""
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 from pathlib import Path
 
 import httpx
 import pytest
+from typer.testing import CliRunner
 
+from flow_atelier.cli import app as cli
 from flow_atelier.core.atelier import Atelier
 from flow_atelier.core.settings import AtelierSettings
 from flow_atelier.services.api.app import FastApiServer
@@ -130,6 +134,37 @@ async def test_list_skips_a_broken_conduit_and_logs_why(client, tmp_path, caplog
     assert record.levelno == logging.WARNING
     assert broken in record.getMessage()
     assert _BROKEN_CONDUITS[broken][1] in record.getMessage()
+
+
+@pytest.mark.parametrize("broken", [*sorted(_BROKEN_CONDUITS), "is_dir"])
+async def test_list_shows_a_broken_conduit_when_asked(client, tmp_path, monkeypatch, broken):
+    """Verify ?broken=true adds each broken conduit with the text `atelier check` gives.
+
+    Only when asked: other clients read the list as conduits they can run.
+
+    :param client: httpx client fixture.
+    :param tmp_path: pytest temp directory fixture.
+    :param monkeypatch: pytest monkeypatch fixture.
+    :param broken: key of the broken conduit to write.
+    """
+    await client.post("/conduits", json=_payload())
+    if broken == "is_dir":
+        (tmp_path / ".atelier" / "conduits" / "is_dir" / "conduit.yaml").mkdir(parents=True)
+    else:
+        _write_broken(tmp_path, broken)
+    monkeypatch.chdir(tmp_path)
+    checked = await asyncio.to_thread(CliRunner().invoke, cli, ["check", broken, "--json"])
+    [row] = json.loads(checked.stdout)
+
+    plain = (await client.get("/conduits")).json()
+    listed = (await client.get("/conduits?broken=true")).json()
+    by_name = {item["name"]: item for item in listed}
+
+    assert by_name.pop(broken) == {"name": broken, "error": row["error"]}
+    assert list(by_name.values()) == plain
+    assert "error" not in plain[0]
+    project = (await client.get("/mobile/conduits", params={"project": str(tmp_path)})).json()
+    assert [item["name"] for item in project] == ["release_notes"]
 
 
 @pytest.mark.parametrize("broken", sorted(_BROKEN_CONDUITS))
@@ -690,3 +725,47 @@ async def test_a_full_definition_still_round_trips_through_create_and_patch(clie
     )
     assert patched.status_code == 200, patched.text
     assert patched.json()["tasks"][0]["while"] == "output.match(again)"
+
+
+async def test_approval_survives_create_read_list_and_update(client):
+    """The designer saves what it read, so no route may drop the field.
+
+    :param client: httpx client fixture.
+    """
+    gate = {
+        "name": "approve", "description": "d", "task": "Ship it?", "tool": "tool:hitl",
+        "approval": True, "inputs": {"ok": "Ship it?"}, "depends_on": [],
+    }
+    body = {"name": "work", "description": "d", "task": "~inline~gated~work",
+            "tool": "tool:conduit", "depends_on": [], "tasks": [gate]}
+    created = await client.post("/conduits", json={**_payload("gated"), "tasks": [gate, body]})
+    assert created.status_code == 201, created.text
+
+    def approvals(conduit):
+        """Read the field back from the gate and from its inline twin."""
+        return [conduit["tasks"][0]["approval"], conduit["tasks"][1]["tasks"][0]["approval"]]
+
+    assert approvals(created.json()) == [True, True]
+    read = (await client.get("/conduits/gated")).json()
+    assert approvals(read) == [True, True]
+    assert approvals((await client.get("/conduits")).json()[0]) == [True, True]
+    patched = await client.patch("/conduits/gated", json={"tasks": read["tasks"]})
+    assert patched.status_code == 200, patched.text
+    assert approvals((await client.get("/conduits/gated")).json()) == [True, True]
+
+    refused = await client.patch(
+        "/conduits/gated", json={"tasks": [{**_payload()["tasks"][0], "approval": True}]}
+    )
+    assert refused.status_code == 422
+    assert "approval requires tool:hitl" in refused.text
+
+
+async def test_stale_designer_save_cannot_replace_a_new_definition(client):
+    initial = (await client.post("/conduits", json=_payload())).json()
+    original_scope = initial["recipe_scope"]
+    change = {"description": "first edit", "recipe_scope": original_scope}
+    saved = await client.patch("/conduits/release_notes", json=change)
+    assert saved.status_code == 200 and saved.json()["recipe_scope"] != original_scope
+    stale = await client.patch("/conduits/release_notes", json={**change, "description": "lost"})
+    assert stale.status_code == 409
+    assert (await client.get("/conduits/release_notes")).json()["description"] == "first edit"

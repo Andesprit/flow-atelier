@@ -219,3 +219,56 @@ async def test_create_logs_when_daemon_sync_fails(fixture, caplog):
         resp = await client.post("/schedules", json=_payload())
     assert resp.status_code == 201
     assert any("scheduler sync after create failed" in r.message for r in caplog.records)
+
+
+async def test_launch_preview_checks_shadowing_before_creation_and_again_at_fire(fixture):
+    from flow_atelier.services.scheduler import SchedulerDaemon
+
+    client, atelier, project = fixture
+    scope = (await client.get("/conduits/report")).json()["recipe_scope"]
+    other = project / "sibling"
+    other.mkdir()
+    path = project / ".atelier/conduits/report/conduit.yaml"
+    shadow = other / ".atelier/conduits/report/conduit.yaml"
+    shadow.parent.mkdir(parents=True)
+    shadow.write_bytes(path.read_bytes())
+    request = {"recipe_scope": scope, "run_path": str(other), "schedule": True}
+    response = await client.post("/conduits/report/preview", json=request)
+    assert response.status_code == 409 and "different" in response.text
+
+    request["run_path"] = str(project)
+    response = await client.post("/conduits/report/preview", json=request)
+    assert response.status_code == 200
+    preview = response.json()
+    assert preview["source"] == "project" and "Shell" in preview["effects"][0]
+    assert preview["recipe_path"] == str(path.resolve())
+    checked = _payload(run_path=str(project), launch_digest=preview["launch_digest"])
+    wrong = await client.post("/schedules", json={**checked, "run_path": str(other)})
+    assert wrong.status_code == 400
+    created = await client.post("/schedules", json=checked)
+    assert created.status_code == 201, created.text
+    job_id = created.json()["id"]
+    assert atelier.schedule_store.get(job_id).launch_digest == preview["launch_digest"]
+
+    status = (await client.get("/schedules/status")).json()
+    assert status["active"] is False
+    entry, = status["entries"]
+    assert entry["folder"] == str(project.resolve()) and entry["next_fire"] and entry["timezone"]
+    with atelier.schedule_store.acquire_daemon_lease():
+        assert (await client.get("/schedules/status")).json()["active"] is True
+    assert (await client.get("/schedules/status")).json()["active"] is False
+
+    fired = []
+
+    async def execute(job, directory, report):
+        fired.append((job.id, directory))
+        report("one")
+
+    daemon = SchedulerDaemon(atelier.schedule_store, executor=execute)
+    await daemon._fire(job_id)
+    assert fired == [(job_id, project.resolve())]
+    path.write_text(path.read_text().replace("echo", "echo changed"))
+    await daemon._fire(job_id)
+    assert len(fired) == 1
+    assert atelier.schedule_store.last_run(job_id).status == "failed"
+    assert (await client.post("/conduits/report/preview", json=request)).status_code == 409

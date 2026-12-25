@@ -65,10 +65,12 @@ def test_stop_refuses_non_stoppable_flow(workdir, monkeypatch):
 
 def _capture_console(monkeypatch) -> io.StringIO:
     """Replace the stop command's console with a colour-forcing capture sink."""
+    # Rich disables ANSI entirely under TERM=dumb, even with force_terminal.
+    monkeypatch.setenv("TERM", "xterm")
     buf = io.StringIO()
     monkeypatch.setattr(
         "flow_atelier.cli.commands.stop.console",
-        Console(force_terminal=True, no_color=False, file=buf, width=200),
+        Console(force_terminal=True, no_color=False, color_system="standard", file=buf, width=200),
     )
     return buf
 

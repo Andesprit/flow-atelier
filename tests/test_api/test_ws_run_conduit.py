@@ -654,3 +654,90 @@ def test_ws_failed_run_streams_its_logs_before_flow_failed(env, tmp_path):
     assert entry["exit_code"] == 3
     assert "before-the-crash" in entry["stdout"]
     assert "it-broke" in entry["stderr"]
+
+
+@pytest.mark.parametrize(("answer", "ends"), [("Yes", "flow_complete"), ("no", "flow_failed")])
+def test_ws_approval_continues_only_on_yes(env, tmp_path, answer, ends):
+    """A rejected approval ends the run before its dependents, and says so.
+
+    :param env: env fixture providing (atelier, app).
+    :param tmp_path: pytest temp directory fixture.
+    :param answer: what the person types.
+    :param ends: the envelope that ends the run.
+    """
+    atelier, app = env
+    recipe = atelier.store.global_dir / "conduits" / "gated" / "conduit.yaml"
+    recipe.parent.mkdir(parents=True)
+    recipe.write_text(
+        "name: gated\ndescription: g\ntasks:\n"
+        "  - name: approve\n    description: a\n    tool: tool:hitl\n    approval: true\n"
+        "    task: Ship it?\n    inputs: {ok: release 1.0}\n"
+        "  - name: ship\n    description: s\n    tool: tool:bash\n"
+        "    task: echo shipped > result\n    depends_on: [approve]\n"
+    )
+    with TestClient(app, base_url="http://127.0.0.1", headers={"host": "127.0.0.1"}) as client:
+        with client.websocket_connect("/ws/run-conduit") as ws:
+            ws.send_text(json.dumps({
+                "type": "run", "conduit_name": "gated", "inputs": {}, "run_path": str(tmp_path),
+            }))
+            request = _drain_until(ws, lambda e: e["type"] == "hitl_request")[-1]
+            ws.send_text(json.dumps({
+                "type": "hitl_answer", "flow_id": request["flow_id"],
+                "request_id": request["request_id"], "answers": {"ok": answer},
+            }))
+            end = _drain_until(
+                ws, lambda e: e["type"] in ("flow_complete", "flow_failed")
+            )[-1]
+    assert end["type"] == ends
+    assert (tmp_path / "result").exists() is (ends == "flow_complete")
+    if ends == "flow_failed":
+        assert end["error"] == "task 'approve' failed: approval rejected: answered 'no'"
+
+
+def test_run_bound_to_workspace_and_global_override(env, tmp_path):
+    atelier, app = env
+    with TestClient(app, base_url="http://127.0.0.1", headers={"host": "127.0.0.1"}) as client:
+        scope = client.get("/conduits/hello").json()["recipe_scope"]
+        payload = {"recipe_scope": scope, "run_path": str(tmp_path)}
+        preview = client.post("/conduits/hello/preview", json=payload).json()
+        assert preview["source"] == "global"
+        local = tmp_path / ".atelier/conduits/hello/conduit.yaml"
+        local.parent.mkdir(parents=True)
+        local.write_text(HELLO_YAML)
+        assert client.get("/conduits/hello").json()["recipe_scope"] != scope
+        assert client.post("/conduits/hello/preview", json=payload).status_code == 409
+        with client.websocket_connect("/ws/run-conduit") as ws:
+            ws.send_json({
+                "type": "run", "conduit_name": "hello", "inputs": {},
+                "run_path": str(tmp_path), "launch_digest": preview["launch_digest"],
+            })
+            events = _drain_until(ws, lambda e: e["type"] in {"flow_complete", "flow_failed"})
+            assert "review before starting" in events[-1]["error"]
+        assert not atelier.store.list_flows("hello")
+
+
+def test_preview_includes_nested_permissions_and_changes_when_child_is_edited(env, tmp_path):
+    atelier, app = env
+    parent = tmp_path / ".atelier/conduits/outer/conduit.yaml"
+    child = tmp_path / ".atelier/conduits/inner/conduit.yaml"
+    for recipe in (parent, child):
+        recipe.parent.mkdir(parents=True)
+    parent.write_text("""name: outer
+description: entry point
+tasks:
+  - {name: call, description: read, task: inner, tool: 'tool:conduit'}
+""")
+    child.write_text("""name: inner
+description: nested
+tasks:
+  - {name: agent, description: inspect, task: inspect, tool: 'harness:codex'}
+""")
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        scope = client.get("/conduits/outer").json()["recipe_scope"]
+        payload = {"recipe_scope": scope, "run_path": str(tmp_path)}
+        preview = client.post("/conduits/outer/preview", json=payload).json()
+        assert "full (inherited)" in preview["effects"][0]
+        child.write_text(child.read_text().replace("task: inspect", "permissions: read-only, task: inspect"))
+        changed = client.post("/conduits/outer/preview", json=payload).json()
+        assert "read-only" in changed["effects"][0]
+        assert changed["launch_digest"] != preview["launch_digest"]

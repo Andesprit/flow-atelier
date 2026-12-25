@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { cn } from "@lib/cn";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAllLiveRuns, type OpenRunState, type RunOrigin } from "@/context/LiveRunsContext";
+import { StateIcon } from "@/features/work/ui";
 import { waitingFlowIds } from "@/hooks/useConduit";
 
 interface Item {
@@ -29,13 +30,13 @@ function useActiveItems(): Item[] {
   return items.sort((a, b) => Number(b.waiting) - Number(a.waiting));
 }
 
-const describe = (i: Item) =>
-  `${i.conduitName || i.flowId} ${i.waiting ? "is waiting on you" : "is running"} (${i.origin})`;
+const FROM: Record<RunOrigin, string> = { dashboard: "Dashboard", kanban: "Kanban" };
 
-// Below sm it takes the wordmark's place (see TopBar) with a short label: the
-// three nav targets already fill a 390px bar.
+const describe = (i: Item) =>
+  `${i.conduitName || i.flowId} ${i.waiting ? "needs you" : "is running"} (${FROM[i.origin]})`;
+
 const chip =
-  "inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-sm border px-2 font-mono text-mini uppercase tracking-[0.08em] focus-visible:outline-2 focus-visible:outline-primary max-sm:mr-auto sm:px-2.5";
+  "inline-flex h-11 shrink-0 items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary max-sm:min-w-9 max-sm:justify-center lg:h-8";
 
 /**
  * Shown on every screen while work started in this tab is still going: the
@@ -48,15 +49,13 @@ export function ActiveWork() {
   if (items.length === 0) return null;
 
   const waiting = items.filter((i) => i.waiting).length;
+  // Only its number on a phone: the names of the pages fill the bar.
   const text = (
-    <>
-      <span aria-hidden className="sm:hidden">{waiting ? `?${waiting}` : `●${items.length}`}</span>
-      <span aria-hidden className="hidden sm:inline">
-        {waiting ? `? ${waiting} waiting` : `● ${items.length} running`}
-      </span>
-    </>
+    <span aria-hidden className={cn("flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-full px-2.5 text-label font-semibold", waiting ? "bg-sign text-sign-foreground" : "bg-muted text-foreground")}>
+      {!waiting && <StateIcon state="working" />}
+      <span>{waiting || items.length}<span className="max-sm:hidden"> {waiting ? (waiting === 1 ? "needs you" : "need you") : "running"}</span></span>
+    </span>
   );
-  const tone = waiting ? "border-primary text-primary" : "border-border text-muted-foreground hover:text-foreground";
 
   if (items.length === 1) {
     const [only] = items;
@@ -67,7 +66,7 @@ export function ActiveWork() {
         data-testid="active-work"
         aria-label={`${describe(only)}. Open its controls.`}
         title={describe(only)}
-        className={cn(chip, tone)}
+        className={chip}
       >
         {text}
       </Link>
@@ -78,8 +77,8 @@ export function ActiveWork() {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         data-testid="active-work"
-        aria-label={`${items.length} runs going, ${waiting} waiting on you. Choose one to open its controls.`}
-        className={cn(chip, tone, "cursor-pointer")}
+        aria-label={`${items.length} runs going, ${waiting} of them ${waiting === 1 ? "needs" : "need"} you. Choose one to open its controls.`}
+        className={cn(chip, "cursor-pointer")}
       >
         {text}
       </PopoverTrigger>
@@ -92,14 +91,12 @@ export function ActiveWork() {
                 state={{ openFlowId: i.flowId } satisfies OpenRunState}
                 onClick={() => setOpen(false)}
                 aria-label={`${describe(i)}. Open its controls.`}
-                className="flex min-h-11 flex-col justify-center rounded-sm px-2 py-1.5 hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+                className="flex min-h-11 items-center gap-2.5 rounded-sm px-2 py-1.5 hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
               >
-                <span className="truncate font-mono text-data text-foreground">
-                  {i.waiting ? "? " : "● "}
-                  {i.conduitName || i.flowId}
-                </span>
-                <span className="font-mono text-mini uppercase tracking-[0.08em] text-muted-foreground">
-                  {i.waiting ? "waiting on you" : "running"} · {i.origin}
+                <StateIcon state={i.waiting ? "blocked" : "working"} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body font-medium leading-tight">{i.conduitName || i.flowId}</span>
+                  <span className="block text-label leading-tight text-muted-foreground">{i.waiting ? "Needs you" : "Running"} · {FROM[i.origin]}</span>
                 </span>
               </Link>
             </li>

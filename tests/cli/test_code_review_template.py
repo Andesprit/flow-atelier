@@ -73,6 +73,10 @@ def repo(tmp_path, monkeypatch):
                 json.dumps(
                     {
                         "turns": [{"chunks": [REVIEW_TEXT]}],
+                        "modes": {
+                            "current": "default",
+                            "available": [{"id": "default", "name": "Default"}],
+                        },
                         "record_path": str(tmp_path / "prompts.jsonl"),
                     }
                 ),

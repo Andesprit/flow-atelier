@@ -8,6 +8,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 
 interface Props {
   open: boolean;
@@ -34,32 +36,24 @@ export function NewProjectDialog({ open, onOpenChange, onCreate }: Props) {
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>
-            <em className="text-primary not-italic">new project</em>
+            New project
           </DialogTitle>
-          <DialogDescription>create a new project to organize your tasks</DialogDescription>
+          <DialogDescription>A project keeps its own cards on the board.</DialogDescription>
         </DialogHeader>
-        <div className="grid grid-cols-[100px_1fr] items-start gap-4">
-          <div>
-            <div className="font-mono text-label uppercase tracking-[0.12em] text-foreground">
-              name
-            </div>
-            <div className="mt-0.5 text-label text-muted-foreground">project name</div>
-          </div>
-          <input
+        <Field label="Name">
+          <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
-            placeholder="my project"
             autoFocus
-            className="w-full border-0 border-b border-border-strong bg-transparent pb-2 font-mono text-data text-foreground focus:border-primary"
           />
-        </div>
+        </Field>
         <DialogFooter>
           <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-            cancel
+            Cancel
           </Button>
           <Button type="button" size="sm" onClick={submit} disabled={!name.trim()}>
-            create
+            Create
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,0 +1,202 @@
+{
+  "$defs": {
+    "ManagedAck": {
+      "additionalProperties": false,
+      "properties": {
+        "stop": {
+          "default": false,
+          "title": "Stop",
+          "type": "boolean"
+        }
+      },
+      "title": "ManagedAck",
+      "type": "object"
+    },
+    "ManagedDispatch": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "minimum": 0,
+          "title": "After",
+          "type": "integer"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ManagedJob"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stop": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stop"
+        }
+      },
+      "required": [
+        "job",
+        "after"
+      ],
+      "title": "ManagedDispatch",
+      "type": "object"
+    },
+    "ManagedFolder": {
+      "additionalProperties": false,
+      "properties": {
+        "grants": {
+          "patternProperties": {
+            "^[A-Za-z0-9_-]+$": {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "title": "Grants",
+          "type": "object"
+        },
+        "id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9 _-]+$",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "grants"
+      ],
+      "title": "ManagedFolder",
+      "type": "object"
+    },
+    "ManagedJob": {
+      "additionalProperties": false,
+      "properties": {
+        "conduit": {
+          "maxLength": 100,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "title": "Conduit",
+          "type": "string"
+        },
+        "folder": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Folder",
+          "type": "string"
+        },
+        "grant": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grant"
+        },
+        "id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "folder",
+        "conduit"
+      ],
+      "title": "ManagedJob",
+      "type": "object"
+    },
+    "ManagedPoll": {
+      "additionalProperties": false,
+      "properties": {
+        "claim": {
+          "title": "Claim",
+          "type": "boolean"
+        },
+        "folders": {
+          "items": {
+            "$ref": "#/$defs/ManagedFolder"
+          },
+          "title": "Folders",
+          "type": "array"
+        }
+      },
+      "required": [
+        "folders",
+        "claim"
+      ],
+      "title": "ManagedPoll",
+      "type": "object"
+    },
+    "ManagedResult": {
+      "additionalProperties": false,
+      "properties": {
+        "job": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Job",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "started",
+            "completed",
+            "failed",
+            "refused",
+            "unknown",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "job",
+        "status"
+      ],
+      "title": "ManagedResult",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "ManagedAck": {
+      "$ref": "#/$defs/ManagedAck"
+    },
+    "ManagedDispatch": {
+      "$ref": "#/$defs/ManagedDispatch"
+    },
+    "ManagedPoll": {
+      "$ref": "#/$defs/ManagedPoll"
+    },
+    "ManagedResult": {
+      "$ref": "#/$defs/ManagedResult"
+    }
+  },
+  "type": "object"
+}

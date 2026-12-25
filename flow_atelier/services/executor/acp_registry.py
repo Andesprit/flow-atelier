@@ -24,17 +24,20 @@ a shell — so those are used as published. A ``binary`` entry names an
 archive to download per platform; we never download or extract it, so the
 spec becomes "run the CLI the user installed", found on PATH.
 
-``npx`` pays about a second per launch to resolve a package it has already
-cached. ``atelier harness install`` puts the same pinned package in a
-directory of its own (:func:`install_agent`), and every later launch runs
-its executable directly. A registry update that pins a new version falls
+``npx`` pays up to a second per launch to resolve a package it has already
+cached, so a launch runs the cached copy itself when that is complete
+(:func:`without_npx`). ``atelier harness install`` puts the same pinned package in a
+directory of its own (:func:`install_agent`), so that even the first launch
+does not wait for a download. A registry update that pins a new version falls
 back to ``npx`` until that version is installed too.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -311,7 +314,35 @@ def installed_executable(install_root: Path, package: str) -> Path | None:
     :returns: the executable's path, or ``None`` when this exact version is
         not installed or its manifest names no executable.
     """
-    modules = package_install_dir(install_root, package) / "node_modules"
+    return _executable(package_install_dir(install_root, package) / "node_modules", package)
+
+
+def without_npx(argv: list[str]) -> list[str]:
+    """Return the command that ``npx -y <package>`` ends up running, if npx has the package.
+
+    :param argv: an agent's launch command.
+    :returns: the cached executable with the same arguments, or ``argv`` itself when npx
+        is not used, does not have this exact version yet, or keeps it in another way.
+    """
+    package = argv[2] if argv[:2] == ["npx", "-y"] and len(argv) > 2 else ""
+    if not re.search(r".@\d+\.\d+\.\d+[\w.+-]*$", package):
+        return argv
+    # npm reads its settings from names in any case.
+    given = next((v for k, v in os.environ.items() if k.lower() == "npm_config_cache"), "")
+    cache = given or (
+        Path(os.environ.get("LOCALAPPDATA", ""), "npm-cache") if os.name == "nt"
+        else Path.home() / ".npm")
+    # As npx names it, in libnpmexec.
+    folder = hashlib.sha512(package.encode()).hexdigest()[:16]
+    modules = Path(cache, "_npx", folder, "node_modules")
+    # npm writes this file last, so without it a download may be under way.
+    if not (modules / ".package-lock.json").is_file():
+        return argv
+    executable = _executable(modules, package)
+    return argv if executable is None else [str(executable), *argv[3:]]
+
+
+def _executable(modules: Path, package: str) -> Path | None:
     manifest = modules / _package_name(package) / "package.json"
     try:
         bins = json.loads(manifest.read_text(encoding="utf-8")).get("bin")

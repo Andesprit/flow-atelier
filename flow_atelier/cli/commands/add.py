@@ -93,6 +93,7 @@ def _print_remove_report(report: RemoveReport) -> None:
 
     :param report: the :class:`RemoveReport` to render.
     """
+    console.print(f"conduits → {escape(str(report.conduit_root))}")
     for name in report.conduits_removed:
         console.print(f"  [red]-[/red] {escape(name)}")
     console.print(
@@ -109,7 +110,7 @@ def update_cmd(
 ) -> None:
     """Re-fetch and re-install a package from its recorded source.
 
-    :param name: installed package name (lockfile key).
+    :param name: installed package name.
     :param force: overwrite colliding conduits instead of skipping.
     """
     try:
@@ -127,7 +128,7 @@ def uninstall_cmd(
 ) -> None:
     """Delete exactly the conduit dirs a package installed.
 
-    :param name: installed package name (lockfile key).
+    :param name: installed package name.
     """
     try:
         report = Atelier().remove_package(name)

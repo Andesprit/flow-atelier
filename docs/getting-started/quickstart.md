@@ -1,5 +1,54 @@
 # Quickstart
 
+## Public release 0.14.1
+
+[Install the CLI](install.md) and open a new terminal. Bash is required.
+On a Mac or Linux, try this in a fresh temporary directory. It starts no
+scheduler and needs no AI account.
+
+```bash
+dir="$(mktemp -d)" && cd "$dir" &&
+  atelier --version &&
+  atelier init &&
+  atelier run hello --input name=world &&
+  atelier outputs latest
+```
+
+Look for `hello world` and a run ID. On [Windows](install.md#windows), open
+Git Bash after installation and run the same example.
+
+**Before using an agent on 0.14.1**, open the starter YAML. A prompt asking
+for read-only access is a request to the model. Without an explicit
+`permissions: read-only` on each agent task, the default can allow writes.
+A plain dependency on a human question continues even after “no”. Require
+a condition that checks for an affirmative response. Opening `atelier serve`
+can start schedules. The commands below for the demo, runner and disabling
+scheduling belong to the preview.
+
+[Remote guided setup](remote.md) uses a separate pinned runner. The sample in
+that guide is designed for Remote. Keep the local `hello` example here.
+
+## Preview 0.15.0
+
+The rest of this page applies to the release candidate. Confirm the installed
+version first.
+
+See a run first. `atelier demo --open` needs no AI login. Its agents are
+simulated shell scripts, but the loop, the failing test and the parallel reviews
+are real. It works in `~/.atelier/demo`, not in your project.
+Each `atelier demo` rewrites its own recipe. To edit the recipe, copy it into
+your project and run the copy:
+
+```bash
+mkdir -p .atelier/conduits
+cp -R ~/.atelier/demo/.atelier/conduits/demo .atelier/conduits/
+atelier run demo
+```
+
+![The demo's run page with its steps and the result](../img/run.jpg)
+
+Then try it in your own project:
+
 ```bash
 atelier init                                # creates .atelier/conduits/hello/ (and explain/, pair/)
 atelier run hello --input name=world        # runs it
@@ -28,9 +77,9 @@ starter has writable agent tasks, Atelier keeps the file and prints
 `warning .atelier/conduits/<name>/conduit.yaml has writable agent tasks.`
 It follows with `Add or set 'permissions: read-only' on every agent task in this file.`
 
-For the first agent run, start `atelier serve --no-scheduler` in one
-terminal. In another terminal in the same project, run
-`atelier check pair --probe && atelier run pair`. Follow the printed run-page link.
+For the first agent run, use
+`atelier check pair --probe && atelier run pair --open`. `--open` shows the run
+live in your browser.
 
 Give one agent its skills, a goal and one checkable result. Split for clean
 context, parallel work, an independent test or review, or a different permission
@@ -46,16 +95,21 @@ file, use `atelier create ship --template fix-loop` and follow the
 
 ## Your first AI workflow: review what you staged
 
+Use the **0.15.0 preview** and a trusted repository. Check that the review
+step declares `permissions: read-only` and inspect the staged diff first.
+The diff is sent to the selected provider under your existing login and quota.
+The shell step reads the Git index. Your provider may charge for prompts.
+
 `atelier create --template code-review` writes a two-step conduit that
 captures the patch you have staged and hands it to Claude Code for a
 review. Nothing runs at creation time — you get an ordinary YAML file to
 read, run, and edit.
 
 ```bash
-atelier harness check claude-code   # confirms the agent starts and you're logged in
+atelier harness check claude-code   # confirms the agent starts (some agents also check login)
 atelier harness check claude-code --prompt   # also sends a one-line prompt (a few tokens)
 atelier create my-review --template code-review
-atelier check my-review             # validates it and confirms the harness is usable
+atelier check my-review             # validates it and finds a missing launcher
 atelier plan my-review              # prints the two waves, runs nothing
 git add -p                          # stage the changes you want reviewed
 atelier run my-review
@@ -69,9 +123,9 @@ prerequisites). The review covers **only what is staged** — `git diff
 `git add` them, and an empty index skips the review step instead of
 calling the agent.
 
-The workflow only reads your repository: it never stages, commits, or
-edits anything for you. The prompt tells the agent to analyse rather than
-act, which is an instruction to the agent, not a sandbox around it.
+The review step asks the agent for `permissions: read-only`. Use it on a
+repository you trust: the agent enforces that mode and its own settings and
+hooks still apply. See [agent permissions](../configuration/security.md#agent-permissions).
 
 If a run fails, `atelier status latest` and `atelier logs latest` say which
 step broke and what it printed. `latest` means the most recently started
@@ -86,20 +140,19 @@ overlap. To change the prompt, the harness, or the diff range, edit
 no YAML to write. Each `--step` is one agent; by default each hands its
 result to the next.
 
-Every line below gates the next with `|| exit 1`, so a logged-out agent or a
-name already taken stops here instead of running something else:
+Every line below runs only if the line before it worked, so an agent that cannot
+start or a name already taken stops here instead of running something else:
 
 ```bash
-atelier harness check claude-code || exit 1
-atelier harness check codex || exit 1
+atelier harness check claude-code &&
+atelier harness check codex &&
 atelier compose triage --permissions read-only \
   -s "claude-code=Propose one concrete fix. Say what you would change and why." \
-  -s "codex=Review the proposal above. Name what breaks, or say it is sound." \
-  || exit 1
-atelier check triage || exit 1
-atelier run triage --input brief="The nightly billing job is late." --json > triage.json || exit 1
-flow_id=$(python3 -c 'import json; print(json.load(open("triage.json"))["flow_id"])') || exit 1
-atelier outputs "$flow_id" --task step_2 || exit 1
+  -s "codex=Review the proposal above. Name what breaks, or say it is sound." &&
+atelier check triage &&
+atelier run triage --input brief="The nightly billing job is late." --json > triage.json &&
+flow_id=$(python3 -c 'import json; print(json.load(open("triage.json"))["flow_id"])') &&
+atelier outputs "$flow_id" --task step_2
 ```
 
 `harness check` opens a session and closes it without sending a prompt, so it

@@ -1,7 +1,9 @@
 """Facade: wires store + executors + engine and exposes the public API."""
 from __future__ import annotations
 
+import asyncio
 import logging
+import shlex
 import subprocess
 import sys
 from collections.abc import Container, Mapping, Sequence
@@ -62,6 +64,7 @@ from flow_atelier.services.executor.acp_registry import (
     SNAPSHOT_FILENAME,
     load_registry,
 )
+from flow_atelier.services.executor.base import check_delegation_depth
 from flow_atelier.services.executor.bash import BashExecutor
 from flow_atelier.services.executor.conduit import ConduitExecutor
 from flow_atelier.services.executor.deployment import DeploymentExecutor
@@ -77,6 +80,7 @@ from flow_atelier.services.package import (
     delete_lockfile_entry,
     fetch_source,
     install_package,
+    package_key,
     read_lockfile,
     read_package,
     resolve_source,
@@ -107,6 +111,8 @@ class Atelier:
         settings: AtelierSettings | None = None,
         base_dir: Path | str | None = None,
         prompt_sink: PromptSink | None = None,
+        *,
+        inherit_shell_stdin: bool = True,
     ) -> None:
         """Construct the facade, wiring store, executors, engine and schedule store.
 
@@ -116,6 +122,8 @@ class Atelier:
             ignored when ``settings`` is passed explicitly.
         :param prompt_sink: optional :class:`PromptSink` shared by harness
             executors; defaults to :class:`TerminalPromptSink`.
+        :param inherit_shell_stdin: let shell tasks read the caller's stdin.
+            Disable for unattended workers, including nested shell tasks.
         """
         if settings is None and base_dir is not None:
             project_dir = Path(base_dir)
@@ -133,7 +141,7 @@ class Atelier:
         )
         sink: PromptSink = prompt_sink if prompt_sink is not None else TerminalPromptSink()
         self.executors = {
-            "tool:bash": BashExecutor(),
+            "tool:bash": BashExecutor(inherit_stdin=inherit_shell_stdin),
             "tool:hitl": HitlExecutor(),
             "tool:conduit": ConduitExecutor(),
             "tool:error-to-pr": ErrorPrExecutor(self.settings),
@@ -398,6 +406,7 @@ class Atelier:
             because checkouts made for a run that never starts are recorded
             nowhere.
         """
+        check_delegation_depth()
         validate_conduit(conduit)
         missing = [
             k for k, spec in conduit.inputs.items()
@@ -580,6 +589,7 @@ class Atelier:
         working_dir: Path | str | None = None,
         stoppable: bool = False,
         agents: Mapping[str, str] | None = None,
+        stop_event: asyncio.Event | None = None,
     ) -> str:
         """Resume a failed or crashed flow, skipping already-completed tasks.
 
@@ -613,6 +623,7 @@ class Atelier:
             Only a pending or failed task may be re-pointed, and every check —
             including whether the agents this resume would use can actually be
             started — happens before any saved byte is touched.
+        :param stop_event: set it to stop the run on purpose.
         :returns: the flow id (same as input)
         :raises WorkspaceError: a checkout this resume has to continue in is
             missing, is no longer a worktree, or belongs to another repository
@@ -708,6 +719,7 @@ class Atelier:
             stoppable=stoppable,
             task_agents=effective,
             workspaces=prior.workspaces,
+            stop_event=stop_event,
         )
 
     def _check_nested_replacement(
@@ -1003,6 +1015,49 @@ class Atelier:
         """Return the install lockfile path under the global atelier dir."""
         return self.settings.global_atelier_dir / "installed.json"
 
+    def _find_install(self, name: str) -> tuple[str, dict]:
+        """Return the lockfile key and entry of the install to act on here.
+
+        This project's own install comes first, then the global one. A project
+        install made anywhere else is never returned, so acting on it cannot
+        touch this project's conduits.
+
+        :param name: installed package name.
+        :raises PackageError: if the package is not installed here or globally.
+        """
+        lock = read_lockfile(self._lockfile_path())
+        root = str((self.settings.atelier_dir / "conduits").resolve())
+        key = package_key(name, root)
+        if key in lock:
+            return key, lock[key]
+        entry = lock.get(name)
+        # Before 0.15 a project install was recorded under the plain name.
+        if entry is not None and (
+            entry.get("scope", "global") == "global" or entry.get("root") == root
+        ):
+            return name, entry
+        if entry is not None and not entry.get("root"):
+            command = ["atelier", "install", entry["source"], "--project", "--force"]
+            if entry.get("ref"):
+                command += ["--ref", entry["ref"]]
+            raise PackageError(
+                f"package {name} was installed into a project by an earlier version, "
+                "which did not record the project. In that project, first run "
+                f"`{shlex.join(command)}` (it replaces the package's conduits there)"
+            )
+        elsewhere = [
+            e["root"] for k, e in lock.items()
+            if e.get("root") and k in (name, package_key(name, e["root"]))
+        ]
+        if elsewhere:
+            raise PackageError(
+                f"package {name} is not installed here. It is installed in: "
+                f"{', '.join(elsewhere)}. Run this from that project"
+            )
+        raise PackageError(
+            f"package not installed: {name} (install it with `atelier add`)"
+        )
+
     def install_package(
         self,
         source: str,
@@ -1033,28 +1088,41 @@ class Atelier:
             self.settings.atelier_dir if project else self.settings.global_atelier_dir
         )
         conduit_root = conduit_base / "conduits"
+        root = str(conduit_root.resolve())
+        key = package_key(manifest.name, root) if project else manifest.name
+        lock = read_lockfile(self._lockfile_path())
+        plain = lock.get(manifest.name, {})
+        # Before 0.15 a project install was recorded under the plain name, and
+        # before that without its project: then it is this project's record only
+        # if a conduit it lists is here.
+        replaces_plain = project and plain.get("scope") == "project" and (
+            plain["root"] == root if plain.get("root")
+            else any((conduit_root / c).is_dir() for c in plain.get("conduits", []))
+        )
         report = install_package(
             repo_dir, manifest,
             conduit_root=conduit_root,
             scope="project" if project else "global", force=force,
         )
-        previous = read_lockfile(self._lockfile_path()).get(manifest.name, {})
+        previous = lock.get(key) or (plain if replaces_plain else {})
         owned = set(report.conduits_installed)
         if (previous.get("source") == source and previous.get("scope") == report.scope
-                and (not project or previous.get("root") == str(conduit_root.resolve()))):
+                and (not project or previous.get("root") == root)):
             owned.update(set(report.conduits_skipped).intersection(previous.get("conduits", [])))
         write_lockfile(
             self._lockfile_path(),
-            manifest.name,
+            key,
             {
                 "source": source,
                 "version": manifest.version,
-                "root": str(conduit_root.resolve()),
+                "root": root,
                 "ref": ref or "",
                 "conduits": sorted(owned),
                 "scope": report.scope,
             },
         )
+        if replaces_plain:
+            delete_lockfile_entry(self._lockfile_path(), manifest.name)
         return report
 
     def update_package(self, name: str, *, force: bool = False) -> InstallReport:
@@ -1065,15 +1133,11 @@ class Atelier:
         but stay package-owned (their lockfile ownership is preserved across the
         update).
 
-        :param name: installed package name (lockfile key).
+        :param name: installed package name.
         :param force: overwrite existing conduits.
-        :raises PackageError: if no package by that name is installed.
+        :raises PackageError: if the package is not installed here or globally.
         """
-        entry = read_lockfile(self._lockfile_path()).get(name)
-        if entry is None:
-            raise PackageError(
-                f"package not installed: {name} (install it with `atelier add`)"
-            )
+        _, entry = self._find_install(name)
         report = self.install_package(
             entry["source"],
             ref=entry.get("ref") or None,
@@ -1085,9 +1149,9 @@ class Atelier:
         merged_conduits = sorted(
             set(entry.get("conduits", [])) | set(report.conduits_installed)
         )
-        new_entry = read_lockfile(self._lockfile_path()).get(name, {})
+        key, new_entry = self._find_install(name)
         new_entry["conduits"] = merged_conduits
-        write_lockfile(self._lockfile_path(), name, new_entry)
+        write_lockfile(self._lockfile_path(), key, new_entry)
         return report
 
     def remove_package(self, name: str) -> RemoveReport:
@@ -1096,16 +1160,13 @@ class Atelier:
         Only lockfile-owned items are removed: collision-skipped conduits, user
         data, and user schedules are left intact (D6, D7).
 
-        :param name: installed package name (lockfile key).
-        :raises PackageError: if no package by that name is installed.
+        :param name: installed package name.
+        :raises PackageError: if the package is not installed here or globally.
         """
-        entry = read_lockfile(self._lockfile_path()).get(name)
-        if entry is None:
-            raise PackageError(
-                f"package not installed: {name} (see installed packages with `atelier add`)"
-            )
-        report = RemoveReport(name=name)
+        key, entry = self._find_install(name)
         global_scope = entry.get("scope", "global") == "global"
+        base = self.settings.global_atelier_dir if global_scope else self.settings.atelier_dir
+        report = RemoveReport(name=name, conduit_root=base / "conduits")
         for conduit in entry.get("conduits", []):
             removed = (
                 self.store.delete_conduit_global(conduit)
@@ -1114,7 +1175,7 @@ class Atelier:
             )
             if removed:
                 report.conduits_removed.append(conduit)
-        delete_lockfile_entry(self._lockfile_path(), name)
+        delete_lockfile_entry(self._lockfile_path(), key)
         return report
 
     async def run_single_task(self, payload: RunTaskInput) -> RunTaskOutput:
@@ -1199,9 +1260,20 @@ class Atelier:
             schedule supplies an input the conduit cannot use, or the
             schedule omits a required (default-less) conduit input
         """
-        if payload.conduit_name not in self.store.list_conduits():
+        target = self
+        folder = Path(payload.run_path).absolute()
+        if payload.launch_digest is not None:
+            from flow_atelier.services.api.launch import resolve_folder
+
+            folder = resolve_folder(self, payload.run_path)
+            target = Atelier(base_dir=folder / ".atelier")
+        if payload.conduit_name not in target.store.list_conduits():
             raise ValueError(f"unknown conduit: {payload.conduit_name!r}")
-        conduit = self.store.read_conduit(payload.conduit_name)
+        conduit = target.store.read_conduit(payload.conduit_name)
+        if payload.launch_digest is not None:
+            from flow_atelier.services.api.launch import validate_launch
+
+            validate_launch(target, conduit, str(folder), payload.launch_digest)
         check_unknown_inputs(
             conduit, payload.inputs, subject=f"schedule for {payload.conduit_name!r}"
         )
@@ -1215,7 +1287,7 @@ class Atelier:
                 f"inputs: {sorted(missing)}"
             )
         return self.schedule_store.create(
-            payload.model_copy(update={"run_path": str(Path(payload.run_path).absolute())})
+            payload.model_copy(update={"run_path": str(folder)})
         )
 
     def delete_schedule(self, schedule_id: str) -> ScheduledJob:

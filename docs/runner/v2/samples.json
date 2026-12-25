@@ -1,0 +1,31 @@
+{
+  "ManagedPoll": {
+    "folders": [
+      {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "label": "Manuals",
+        "grants": {
+          "build": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    ],
+    "claim": true
+  },
+  "ManagedDispatch": {
+    "job": {
+      "id": "cccccccccccccccccccccccccccccccc",
+      "folder": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "conduit": "build",
+      "grant": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "after": 0,
+    "stop": null
+  },
+  "ManagedResult": {
+    "job": "cccccccccccccccccccccccccccccccc",
+    "status": "started"
+  },
+  "ManagedAck": {
+    "stop": false
+  }
+}

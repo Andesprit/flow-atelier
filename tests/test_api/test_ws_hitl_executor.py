@@ -7,23 +7,22 @@ import pytest
 import yaml
 
 from flow_atelier.schemas.conduit import TaskDefinition, ToolType
+from flow_atelier.services.api.run_inputs import RunInputs
 from flow_atelier.services.api.ws_hitl import WsHitlExecutor
-from flow_atelier.services.api.ws_manager import WebSocketBroker
+from flow_atelier.services.api.ws_manager import LiveRun, WebSocketBroker
 from flow_atelier.services.executor.base import FlowContext
 from flow_atelier.services.store.filesystem import FilesystemStore
 
 
-class _Sink:
-    def __init__(self) -> None:
-        """Initialize the sink with an empty list of captured payloads."""
-        self.sent: list[dict] = []
+def _broker(flow_id: str) -> tuple[WebSocketBroker, list[dict]]:
+    """Build a broker with ``flow_id`` live and the envelopes a page receives.
 
-    async def __call__(self, payload: dict) -> None:
-        """Record an outbound websocket payload.
-
-        :param payload: envelope dict to capture.
-        """
-        self.sent.append(payload)
+    :param flow_id: flow to make live.
+    """
+    sent: list[dict] = []
+    broker = WebSocketBroker(RunInputs())
+    broker.open_run(LiveRun(flow_id, "hello", viewers={sent.append}))
+    return broker, sent
 
 
 @pytest.fixture
@@ -57,10 +56,8 @@ async def test_executor_emits_hitl_request_envelope(store):
 
     :param store: filesystem store fixture.
     """
-    sink = _Sink()
-    broker = WebSocketBroker(send=sink)
     ctx = _ctx(store)
-    broker.register_flow(ctx.flow_id)
+    broker, sent = _broker(ctx.flow_id)
     executor = WsHitlExecutor(broker=broker, flow_id=ctx.flow_id)
 
     task = TaskDefinition.model_validate(
@@ -77,17 +74,17 @@ async def test_executor_emits_hitl_request_envelope(store):
     async def respond_later() -> None:
         """Deliver a hitl answer after a short delay."""
         await asyncio.sleep(0.01)
-        await broker.deliver_hitl_answer(ctx.flow_id, {"confirm": "yes"})
+        broker.answer_form(ctx.flow_id, None, {"confirm": "yes"})
 
     asyncio.create_task(respond_later())
     result = await executor.execute(task, "Please answer", ctx)
 
     assert result.exit_code == 0
-    assert sink.sent[0]["type"] == "hitl_request"
-    assert sink.sent[0]["flow_id"] == ctx.flow_id
-    assert "Please answer" in sink.sent[0]["inputs"][0]["description"]
+    assert sent[0]["type"] == "hitl_request"
+    assert sent[0]["flow_id"] == ctx.flow_id
+    assert "Please answer" in sent[0]["inputs"][0]["description"]
     assert any(
-        item["name"] == "confirm" for item in sink.sent[0].get("inputs", [])
+        item["name"] == "confirm" for item in sent[0].get("inputs", [])
     )
 
 
@@ -96,10 +93,8 @@ async def test_executor_persists_answers_to_input_yaml(store):
 
     :param store: filesystem store fixture.
     """
-    sink = _Sink()
-    broker = WebSocketBroker(send=sink)
     ctx = _ctx(store)
-    broker.register_flow(ctx.flow_id)
+    broker, sent = _broker(ctx.flow_id)
     executor = WsHitlExecutor(broker=broker, flow_id=ctx.flow_id)
 
     task = TaskDefinition.model_validate(
@@ -116,7 +111,7 @@ async def test_executor_persists_answers_to_input_yaml(store):
     async def respond() -> None:
         """Deliver a hitl answer after a short delay."""
         await asyncio.sleep(0.01)
-        await broker.deliver_hitl_answer(ctx.flow_id, {"name": "Alice"})
+        broker.answer_form(ctx.flow_id, None, {"name": "Alice"})
 
     asyncio.create_task(respond())
     await executor.execute(task, "x", ctx)
@@ -131,10 +126,8 @@ async def test_executor_output_is_yaml_dump_of_answers(store):
 
     :param store: filesystem store fixture.
     """
-    sink = _Sink()
-    broker = WebSocketBroker(send=sink)
     ctx = _ctx(store)
-    broker.register_flow(ctx.flow_id)
+    broker, sent = _broker(ctx.flow_id)
     executor = WsHitlExecutor(broker=broker, flow_id=ctx.flow_id)
 
     task = TaskDefinition.model_validate(
@@ -151,7 +144,7 @@ async def test_executor_output_is_yaml_dump_of_answers(store):
     async def respond() -> None:
         """Deliver a hitl answer after a short delay."""
         await asyncio.sleep(0.01)
-        await broker.deliver_hitl_answer(ctx.flow_id, {"choice": "blue"})
+        broker.answer_form(ctx.flow_id, None, {"choice": "blue"})
 
     asyncio.create_task(respond())
     result = await executor.execute(task, "x", ctx)

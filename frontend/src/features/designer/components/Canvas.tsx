@@ -1,12 +1,11 @@
-import { useCallback, useState, useEffect, useRef, useMemo, type ReactNode } from "react";
-import { MousePointer2, Hand, Maximize2, LayoutGrid } from "lucide-react";
+import { useCallback, useState, useEffect, useRef, useMemo } from "react";
+import { MousePointer2, Hand, Maximize, Minus, Plus, WandSparkles } from "lucide-react";
 import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
   applyNodeChanges,
   applyEdgeChanges,
-  MarkerType,
   MiniMap,
   type Node,
   type Edge,
@@ -15,33 +14,37 @@ import {
   type OnEdgesChange,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import type { Conduit, ConduitTask } from "@/types/conduit";
-import { TaskNode, type TaskNodeData } from "./TaskNode";
+import type { Conduit, ConduitTask, ToolType } from "@/types/conduit";
+import { layoutFlow } from "@/features/flow/map";
+import { IconButton, isTouch } from "@/features/work/ui";
+import { TaskNode, NODE, type TaskNodeData } from "./TaskNode";
 import { DepEdge, type DepEdgeData } from "./DepEdge";
-import { CanvasRulers } from "./CanvasRulers";
-import { EdgePopupContext, type PopupInfo } from "../edge-popup-context";
-import { EdgeTypePopup, type EdgeKind } from "./EdgeTypePopup";
-import { layoutPositions } from "../layout";
+import { LineKinds, PointMenu, StepKinds, type EdgeKind } from "./menus";
+import { CanvasActions } from "../canvas-actions";
 import { withoutCondition } from "@/utils/conditions";
 
 const nodeTypes = { task: TaskNode };
 const edgeTypes = { dep: DepEdge };
 
-const DEFAULT_EXTENT: [[number, number], [number, number]] = [[0, 0], [3000, 2000]];
+const DEFAULT_EXTENT: [[number, number], [number, number]] = [[-1500, -1000], [1500, 1000]];
 const EXTENT_PAD = 600;
-const NODE_W = 220;
-const NODE_H = 120;
-const GRID_GAP_X = 60;
-const GRID_GAP_Y = 60;
+/** From one row of steps to the next, and the room for what a step is called. */
+const ROOM = { step: 112, words: NODE.width - NODE.x + 10 };
+/** With fewer steps than this all of them are in sight. */
+const MANY = 12;
+const FIT = { padding: 0.18, maxZoom: 1, duration: 300 };
+
+interface Point { x: number; y: number }
 
 interface CanvasProps {
   conduit: Conduit;
   onSelect: (task: ConduitTask | undefined) => void;
-  onInspect?: (task: ConduitTask) => void;
   onUpdateTask: (name: string, partial: Partial<ConduitTask>) => void;
   onDeleteTask: (name: string) => void;
-  onShowTools?: () => void;
-  positionRef?: React.MutableRefObject<((tool: string) => { x: number; y: number }) | null>;
+  /** Put a step in, after the one named or on its own. */
+  onAddTask: (tool: ToolType, after?: string) => void;
+  /** Forget where steps were dragged to, so that they are laid out again. */
+  onTidy: () => void;
 }
 
 export function Canvas(props: CanvasProps) {
@@ -52,15 +55,16 @@ export function Canvas(props: CanvasProps) {
   );
 }
 
-function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask, onShowTools, positionRef }: CanvasProps) {
+function CanvasInner({ conduit, onSelect, onUpdateTask, onDeleteTask, onAddTask, onTidy }: CanvasProps) {
   const rf = useReactFlow();
   const canvasRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(100);
   const [containerSize, setContainerSize] = useState({ w: 800, h: 600 });
-  const [popup, setPopup] = useState<PopupInfo | null>(null);
-  const [mode, setMode] = useState<"select" | "pan">("select");
+  const [line, setLine] = useState<(Point & { source: string; target: string }) | null>(null);
+  const [adding, setAdding] = useState<(Point & { after?: string }) | null>(null);
+  // One finger moves the canvas.
+  const [mode, setMode] = useState<"select" | "pan">(() => (isTouch() ? "pan" : "select"));
   const [spaceHeld, setSpaceHeld] = useState(false);
-  const pendingConnectionRef = useRef<{ source: string; target: string } | null>(null);
   const dragPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
 
   const conduitRef = useRef(conduit);
@@ -70,7 +74,8 @@ function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask,
 
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
-      if (e.code === "Space" && !e.repeat && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+      // A button that has the focus takes the key itself.
+      if (e.code === "Space" && !e.repeat && !(e.target as Element).closest?.("input, textarea, select, button, summary, [role=button]")) {
         e.preventDefault();
         setSpaceHeld(true);
       }
@@ -86,54 +91,51 @@ function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask,
     };
   }, []);
 
-  // Expose a position helper so the parent can place new nodes relative to the
-  // viewport. Assigned in an effect (not during render) so React can safely
-  // discard/replay renders without capturing stale values.
-  useEffect(() => {
-    if (!positionRef) return;
-    positionRef.current = (_tool: string) => {
-      const { x: vx, y: vy, zoom: z } = rf.getViewport();
-      const rect = canvasRef.current?.getBoundingClientRect();
-      const cw = rect?.width ?? 800;
-      const ch = rect?.height ?? 600;
-      // Center of viewport in flow coordinates
-      const cx = (-vx + cw / 2) / z;
-      const cy = (-vy + ch / 2) / z;
-      // Offset to avoid stacking on existing nodes
-      const existing = conduitRef.current.tasks;
-      const offset = existing.length * 40;
-      return { x: Math.round(cx - NODE_W / 2 + offset), y: Math.round(cy - NODE_H / 2) };
+  const drawn = useMemo(() => {
+    const map = layoutFlow(conduit.tasks, ROOM);
+    const by = new Map(conduit.tasks.map((t) => [t.name, t]));
+    return {
+      // Steps lie where the flow puts them, but for the ones a person dragged.
+      nodes: conduit.tasks.map((t): Node<TaskNodeData> => ({
+        id: t.name,
+        type: "task",
+        position: t.position ?? { x: map.at.get(t.name)!.x - NODE.x, y: map.at.get(t.name)!.y - NODE.y },
+        data: {
+          name: t.name,
+          tool: t.tool,
+          description: t.description,
+          repeat: t.repeat,
+          until: t.until,
+          while: t.while,
+          onExhaust: t.onExhaust,
+          first: map.first.has(t.name),
+          last: map.last.has(t.name),
+          neck: map.necks.has(t.name),
+        },
+      })),
+      edges: map.streams.map(({ from, to, via, whole }): Edge<DepEdgeData> => ({
+        id: `${from}->${to}`,
+        source: from,
+        target: to,
+        type: "dep",
+        data: {
+          condition: by.get(to)!.conditions?.[from],
+          whole,
+          // The way round other steps holds while both ends are where the flow put them.
+          via: by.get(from)!.position || by.get(to)!.position ? [] : via,
+        },
+      })),
     };
-  }, [positionRef, rf]);
+  }, [conduit.tasks]);
 
-  const toNodes = (c: Conduit): Node<TaskNodeData>[] =>
-    c.tasks.map((t, i) => ({
-      id: t.name,
-      type: "task",
-      position: t.position ?? { x: 80 + i * 240, y: 140 },
-      data: {
-        idx: i + 1,
-        name: t.name,
-        tool: t.tool,
-        task: t.task,
-        description: t.description,
-        repeat: t.repeat,
-        until: t.until,
-        while: t.while,
-        onExhaust: t.onExhaust,
-        conditional: Object.values(t.conditions ?? {})[0]?.kind,
-      },
-    }));
-
-  const [nodes, setNodes] = useState<Node<TaskNodeData>[]>(() => toNodes(conduit));
+  const [nodes, setNodes] = useState(drawn.nodes);
   useEffect(() => {
     setNodes((prev) => {
       const selectedIds = new Set(prev.filter((n) => n.selected).map((n) => n.id));
-      const next = toNodes(conduit);
-      if (selectedIds.size === 0) return next;
-      return next.map((n) => (selectedIds.has(n.id) ? { ...n, selected: true } : n));
+      if (selectedIds.size === 0) return drawn.nodes;
+      return drawn.nodes.map((n) => (selectedIds.has(n.id) ? { ...n, selected: true } : n));
     });
-  }, [conduit]);
+  }, [drawn]);
 
   const onNodesChange: OnNodesChange<Node<TaskNodeData>> = useCallback((changes) => {
     // Track position changes during drag for multi-select sync
@@ -145,43 +147,8 @@ function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask,
     setNodes((nds) => applyNodeChanges(changes, nds));
   }, []);
 
-  const toEdges = (c: Conduit): Edge<DepEdgeData>[] => {
-    const taskNames = new Set(c.tasks.map((t) => t.name));
-    const out: Edge<DepEdgeData>[] = [];
-    for (const t of c.tasks) {
-      for (const dep of t.dependsOn) {
-        if (!taskNames.has(dep)) continue;
-        const conditional = t.conditions?.[dep]?.kind;
-        const edgeKind: EdgeKind = conditional ?? "depends_on";
-        // Was "black", which is invisible against the dark theme's background.
-        const color = conditional
-          ? conditional === "match"
-            ? "var(--color-primary)"
-            : "var(--color-destructive)"
-          : "var(--color-edge)";
-        out.push({
-          id: `${dep}->${t.name}`,
-          source: dep,
-          target: t.name,
-          type: "dep",
-          markerEnd: {
-            type: MarkerType.ArrowClosed,
-            width: 18,
-            height: 18,
-            color,
-          },
-          data: {
-            conditional,
-            edgeKind,
-          },
-        });
-      }
-    }
-    return out;
-  };
-
-  const [edges, setEdges] = useState<Edge<DepEdgeData>[]>(() => toEdges(conduit));
-  useEffect(() => setEdges(toEdges(conduit)), [conduit]);
+  const [edges, setEdges] = useState(drawn.edges);
+  useEffect(() => setEdges(drawn.edges), [drawn]);
 
   const onEdgesChange: OnEdgesChange = useCallback((changes) => {
     // Only apply non-structural changes (select). Edge structure (add/remove)
@@ -196,8 +163,8 @@ function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask,
     if (nodes.length === 0) return DEFAULT_EXTENT;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const n of nodes) {
-      const w = n.measured?.width ?? NODE_W;
-      const h = n.measured?.height ?? NODE_H;
+      const w = n.measured?.width ?? NODE.width;
+      const h = n.measured?.height ?? NODE.height;
       minX = Math.min(minX, n.position.x);
       minY = Math.min(minY, n.position.y);
       maxX = Math.max(maxX, n.position.x + w);
@@ -231,29 +198,22 @@ function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask,
     return Math.min(containerSize.w / extentW, containerSize.h / extentH, 1);
   }, [extent, containerSize]);
 
+  // All of it is in sight when it opens, and when there is more of it.
+  const seen = useRef({ name: "", steps: 0 });
   useEffect(() => {
-    if (conduit.tasks.length >= 2) {
-      const id = setTimeout(() => rf.fitView({ padding: 0.2, duration: 300 }), 60);
-      return () => clearTimeout(id);
-    } else {
-      rf.setViewport({ x: 80, y: 60, zoom: 1 }, { duration: 300 });
-    }
-  }, [conduit.name, rf]);
+    const { name, steps } = seen.current;
+    seen.current = { name: conduit.name, steps: conduit.tasks.length };
+    if (!conduit.tasks.length || (name === conduit.name && conduit.tasks.length <= steps)) return;
+    const id = setTimeout(() => void rf.fitView(name === conduit.name ? FIT : { ...FIT, duration: 0 }), 60);
+    return () => clearTimeout(id);
+  }, [conduit.name, conduit.tasks.length, rf]);
 
   const onNodeClick = useCallback(
     (_: React.MouseEvent, node: Node) => {
-      if (activeMode === "pan") return;
+      if (spaceHeld) return;
       onSelect(conduit.tasks.find((t) => t.name === node.id));
     },
-    [conduit, onSelect, activeMode],
-  );
-
-  const onNodeDoubleClick = useCallback(
-    (_: React.MouseEvent, node: Node) => {
-      const task = conduit.tasks.find((t) => t.name === node.id);
-      if (task && onInspect) onInspect(task);
-    },
-    [conduit, onInspect],
+    [conduit, onSelect, spaceHeld],
   );
 
   const onPaneClick = useCallback(() => {
@@ -268,59 +228,43 @@ function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask,
       }
       dragPositionsRef.current.clear();
     },
-    [onSelect, onUpdateTask],
-  );
-
-  const onConnect = useCallback(
-    (connection: Connection) => {
-      if (!connection.source || !connection.target) return;
-      const target = conduitRef.current.tasks.find(
-        (t) => t.name === connection.target,
-      );
-      if (!target) return;
-      if (target.dependsOn.includes(connection.source)) return;
-      pendingConnectionRef.current = {
-        source: connection.source,
-        target: connection.target,
-      };
-      onUpdateTask(connection.target, {
-        dependsOn: [...target.dependsOn, connection.source],
-      });
-    },
     [onUpdateTask],
   );
 
-  const onConnectEnd = useCallback(
-    (event: MouseEvent | TouchEvent) => {
-      if (!pendingConnectionRef.current) return;
-      const { source, target } = pendingConnectionRef.current;
-      pendingConnectionRef.current = null;
-      const clientX = "clientX" in event ? event.clientX : 0;
-      const clientY = "clientY" in event ? event.clientY : 0;
-      setPopup({ source, target, x: clientX, y: clientY, current: "depends_on", isNew: true });
-    },
-    [],
-  );
+  const taskOf = (name: string) => conduitRef.current.tasks.find((t) => t.name === name);
 
-  const handlePopupSelect = useCallback(
-    (kind: EdgeKind) => {
-      if (!popup) return;
-      const { source, target } = popup;
-      const task = conduitRef.current.tasks.find((t) => t.name === target);
-      if (!task) { setPopup(null); return; }
+  /** Water does not flow back: a step cannot wait for one that waits for it. */
+  const canJoin = ({ source, target }: { source: string | null; target: string | null }) => {
+    const seen = new Set<string>();
+    const waitsFor = (name: string): boolean => name === target || (!seen.has(name) && !!seen.add(name) && !!taskOf(name)?.dependsOn.some(waitsFor));
+    return !!source && !!target && !waitsFor(source);
+  };
 
-      if (kind === "depends_on") {
-        onUpdateTask(target, { conditions: withoutCondition(task, source) });
-      } else {
-        const existing = task.conditions?.[source]?.pattern ?? "";
-        onUpdateTask(target, {
-          conditions: { ...task.conditions, [source]: { kind, pattern: existing } },
-        });
-      }
-      setPopup(null);
-    },
-    [popup, onUpdateTask],
-  );
+  const join = ({ source, target }: Connection) => {
+    const task = taskOf(target);
+    if (task && !task.dependsOn.includes(source)) onUpdateTask(target, { dependsOn: [...task.dependsOn, source] });
+  };
+
+  const kindOf = ({ source, target }: { source: string; target: string }): EdgeKind =>
+    taskOf(target)?.conditions?.[source]?.kind ?? "depends_on";
+
+  const pickKind = (kind: EdgeKind) => {
+    const { source, target } = line!;
+    setLine(null);
+    const task = taskOf(target);
+    if (!task) return;
+    if (kind === "depends_on") onUpdateTask(target, { conditions: withoutCondition(task, source) });
+    else {
+      onUpdateTask(target, { conditions: { ...task.conditions, [source]: { ...task.conditions?.[source], kind, pattern: task.conditions?.[source]?.pattern ?? "" } } });
+      // What it has to say is written there.
+      onSelect(task);
+    }
+  };
+
+  const cut = (source: string, target: string) => {
+    const task = taskOf(target);
+    if (task) onUpdateTask(target, { dependsOn: task.dependsOn.filter((d) => d !== source), conditions: withoutCondition(task, source) });
+  };
 
   const onNodesDelete = useCallback(
     (deleted: Node[]) => {
@@ -331,95 +275,29 @@ function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask,
     [onDeleteTask],
   );
 
-  const onEdgesDelete = useCallback(
-    (deleted: Edge[]) => {
-      for (const edge of deleted) {
-        const target = conduitRef.current.tasks.find(
-          (t) => t.name === edge.target,
-        );
-        if (!target) continue;
-        onUpdateTask(edge.target, {
-          dependsOn: target.dependsOn.filter((d) => d !== edge.source),
-          conditions: withoutCondition(target, edge.source),
-        });
-      }
-    },
-    [onUpdateTask],
-  );
+  const onEdgesDelete = (deleted: Edge[]) => deleted.forEach((edge) => cut(edge.source, edge.target));
 
-  const onReconnect = useCallback(
-    (oldEdge: Edge, newConnection: Connection) => {
-      if (!newConnection.source || !newConnection.target) return;
-      const oldTarget = conduitRef.current.tasks.find(
-        (t) => t.name === oldEdge.target,
-      );
-      if (oldTarget) {
-        onUpdateTask(oldEdge.target as string, {
-          dependsOn: oldTarget.dependsOn.filter((d) => d !== oldEdge.source),
-          conditions: withoutCondition(oldTarget, oldEdge.source),
-        });
-      }
-      const newTarget = conduitRef.current.tasks.find(
-        (t) => t.name === newConnection.target,
-      );
-      if (newTarget && !newTarget.dependsOn.includes(newConnection.source)) {
-        onUpdateTask(newConnection.target, {
-          dependsOn: [...newTarget.dependsOn, newConnection.source],
-        });
-      }
-    },
-    [onUpdateTask],
-  );
-
-  const onEdgeClick = useCallback(
-    (_: React.MouseEvent, edge: Edge) => {
-      const task = conduitRef.current.tasks.find((t) => t.name === edge.target);
-      const conditional = task?.conditions?.[edge.source as string]?.kind;
-      const edgeKind: EdgeKind = conditional ?? "depends_on";
-      const rect = document
-        .querySelector(`[data-id="${edge.id}"]`)
-        ?.getBoundingClientRect();
-      setPopup({
-        source: edge.source as string,
-        target: edge.target as string,
-        x: rect ? rect.left + rect.width / 2 : 0,
-        y: rect ? rect.top : 0,
-        current: edgeKind,
-      });
-    },
-    [],
-  );
-
-  const handleOrganize = useCallback(() => {
-    // Lay out by dependency depth, not insertion order: a fixed-width grid
-    // wraps unrelated tasks onto the same row and drops dependents to the far
-    // left, which reads as a scrambled graph rather than a pipeline.
-    const positions = layoutPositions(
-      conduitRef.current.tasks,
-      NODE_W + GRID_GAP_X,
-      NODE_H + GRID_GAP_Y,
-    );
-    const updated = nodes.map((node) => ({
-      ...node,
-      position: positions.get(node.id) ?? node.position,
-    }));
-    setNodes(updated);
-    for (const node of updated) {
-      onUpdateTask(node.id, { position: node.position });
+  const onReconnect = (old: Edge, now: Connection) => {
+    if (old.target !== now.target) {
+      cut(old.source, old.target);
+      return join(now);
     }
-    setTimeout(() => rf.fitView({ padding: 0.2, duration: 300 }), 50);
-  }, [nodes, onUpdateTask, rf]);
+    const task = taskOf(now.target);
+    if (task) onUpdateTask(now.target, { dependsOn: [...task.dependsOn.filter((d) => d !== old.source && d !== now.source), now.source], conditions: withoutCondition(task, old.source) });
+  };
+
+  const actions = useMemo(() => ({
+    addAfter: (after: string, at: Point) => setAdding({ after, ...at }),
+    openLine: setLine,
+  }), []);
 
   return (
-    <EdgePopupContext.Provider
-      value={(info) => setPopup(info)}
-    >
-      <div className="relative h-full w-full overflow-hidden bg-background">
-        <CanvasRulers />
+    <CanvasActions.Provider value={actions}>
+      <div className="relative h-full w-full overflow-hidden">
         <div
           ref={canvasRef}
           data-testid="designer-canvas"
-          className="relative z-[2] h-full w-full"
+          className="relative h-full w-full"
           style={{ "--xy-background-color": "transparent" } as React.CSSProperties}
         >
           <ReactFlow
@@ -428,15 +306,14 @@ function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask,
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             onNodeClick={onNodeClick}
-            onNodeDoubleClick={onNodeDoubleClick}
             onPaneClick={onPaneClick}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            onConnectEnd={onConnectEnd}
+            onConnect={join}
+            isValidConnection={canJoin}
             onNodesDelete={onNodesDelete}
             onEdgesDelete={onEdgesDelete}
-            onEdgeClick={onEdgeClick}
+            onEdgeClick={(event, edge) => setLine({ source: edge.source, target: edge.target, x: event.clientX, y: event.clientY })}
             onReconnect={onReconnect}
             // onMoveEnd, not onMove: onMove fires every frame of a pan or zoom,
             // so re-rendering the whole canvas from it just to refresh a
@@ -444,6 +321,9 @@ function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask,
             onMoveEnd={() => setZoom(Math.round(rf.getZoom() * 100))}
             onNodeDragStop={onNodeDragStop}
             edgesReconnectable
+            // A click on the end of a line adds a step. Only a drag joins two.
+            connectOnClick={false}
+            connectionRadius={48}
             zoomOnDoubleClick={false}
             defaultViewport={{ x: 80, y: 60, zoom: 1 }}
             proOptions={{ hideAttribution: true }}
@@ -458,139 +338,57 @@ function CanvasInner({ conduit, onSelect, onInspect, onUpdateTask, onDeleteTask,
             translateExtent={extent}
             nodeExtent={extent}
           >
-            {/* Hidden below lg: at 200x160 it ate nearly half a phone
-                viewport. `--background` was not a token in this project
-                (`--color-background` is), so the surface fell back to
-                react-flow's own default. */}
-            {/* `--color-border` measures 1.5:1 on the card surface, so the
-                node blocks were nearly invisible and the map read as an empty
-                grey panel taking 220x160 of canvas. Muted-foreground (7.4:1
-                here) makes it legible, and the smaller footprint gives the
-                canvas back the space the map wasn't earning. */}
-            <MiniMap
-              pannable
-              zoomable
-              className="!hidden lg:!block"
-              style={{ backgroundColor: "var(--color-card)", width: 160, height: 110 }}
-              maskColor="color-mix(in oklch, var(--color-background) 55%, transparent)"
-              nodeColor="var(--color-muted-foreground)"
-            />
+            {conduit.tasks.length > MANY && (
+              <MiniMap
+                pannable
+                zoomable
+                className="!hidden lg:!block"
+                style={{ backgroundColor: "var(--color-card)", width: 160, height: 110 }}
+                maskColor="color-mix(in oklch, var(--color-background) 55%, transparent)"
+                nodeColor="var(--color-flow)"
+                nodeBorderRadius={24}
+              />
+            )}
           </ReactFlow>
         </div>
 
         {conduit.tasks.length === 0 && (
-          <div className="absolute inset-0 z-[3] flex items-center justify-center">
-            <button
-              type="button"
-              onClick={onShowTools}
-              className="flex flex-col items-center gap-2 rounded-md border border-border px-8 py-5 text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
-            >
-              <span className="text-head leading-none">+</span>
-              <span className="font-mono text-body">add first task</span>
-            </button>
-          </div>
+          <button type="button" className="step-begin" onClick={(event) => {
+            const { right, top } = event.currentTarget.firstElementChild!.getBoundingClientRect();
+            setAdding({ x: right, y: top });
+          }}>
+            <span className="step-ring"><Plus aria-hidden /></span>
+            <span className="text-panel font-semibold">Add the first step</span>
+            <span className="max-w-[34ch] text-body text-muted-foreground">A command, a question to you, or an agent. The next ones go on from it.</span>
+          </button>
         )}
 
-        {/* Bottom edge, not top: at lg the top strip is occupied by the
-            Designer action bar, and the two overlapped so `fit` and `organize`
-            were unreachable. The minimap holds the bottom-left corner. */}
-        {/* Grouped into one panel so that when the row wraps on a phone it
-            still reads as a single toolbar rather than loose buttons. */}
         <div
           data-testid="canvas-toolbar"
-          className="absolute inset-x-3 bottom-3 z-dropdown flex flex-wrap items-center justify-center gap-1 rounded-sm border border-border bg-card/80 p-1 backdrop-blur lg:inset-x-auto lg:right-4 lg:bottom-4 lg:gap-1.5"
+          className="absolute right-3 bottom-3 z-dropdown flex items-center gap-0.5 rounded-md border border-border bg-card p-1 shadow-md max-lg:left-3 max-lg:justify-center"
         >
-          <ToolbarButton
-            icon={<MousePointer2 className="size-3.5" aria-hidden />}
-            label="select"
-            active={mode === "select"}
-            onClick={() => setMode("select")}
-          />
-          <ToolbarButton
-            icon={<Hand className="size-3.5" aria-hidden />}
-            label="pan"
-            active={mode === "pan"}
-            onClick={() => setMode("pan")}
-          />
-          <ToolbarButton
-            icon={<Maximize2 className="size-3.5" aria-hidden />}
-            label="fit"
-            onClick={() => rf.fitView({ padding: 0.2, duration: 200 })}
-          />
-          <ToolbarButton
-            icon={<LayoutGrid className="size-3.5" aria-hidden />}
-            label="organize"
-            onClick={handleOrganize}
-          />
-          <ToolbarButton label="+" onClick={() => rf.zoomIn({ duration: 150 })} />
-          <ToolbarButton label="−" onClick={() => rf.zoomOut({ duration: 150 })} />
-          <ToolbarButton
-            label={`${zoom}%`}
-            onClick={() => rf.zoomTo(1, { duration: 200 })}
-          />
+          <IconButton label="Select" aria-pressed={mode === "select"} onClick={() => setMode("select")}><MousePointer2 /></IconButton>
+          <IconButton label="Move the canvas" aria-pressed={mode === "pan"} onClick={() => setMode("pan")}><Hand /></IconButton>
+          <span aria-hidden className="mx-1 h-5 w-px bg-border" />
+          <IconButton label="Zoom out" onClick={() => void rf.zoomOut({ duration: 150 })}><Minus /></IconButton>
+          <button type="button" title="Back to full size" onClick={() => void rf.zoomTo(1, { duration: 200 })}
+            className="h-7 min-w-12 rounded-sm text-label tabular-nums text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:h-10">{zoom}%</button>
+          <IconButton label="Zoom in" onClick={() => void rf.zoomIn({ duration: 150 })}><Plus /></IconButton>
+          <IconButton label="Show all of it" onClick={() => void rf.fitView(FIT)}><Maximize /></IconButton>
+          <IconButton label="Tidy up" onClick={() => { onTidy(); setTimeout(() => void rf.fitView(FIT), 50); }}><WandSparkles /></IconButton>
         </div>
       </div>
 
-      {popup && (
-        <EdgeTypePopup
-          x={popup.x}
-          y={popup.y}
-          current={popup.current}
-          onSelect={handlePopupSelect}
-          onRemove={() => {
-            const task = conduitRef.current.tasks.find((t) => t.name === popup.target);
-            if (task) {
-              onUpdateTask(popup.target, {
-                dependsOn: task.dependsOn.filter((d) => d !== popup.source),
-                conditions: withoutCondition(task, popup.source),
-              });
-            }
-            setPopup(null);
-          }}
-          onClose={() => {
-            if (popup.isNew) {
-              const task = conduitRef.current.tasks.find((t) => t.name === popup.target);
-              if (task) {
-                onUpdateTask(popup.target, {
-                  dependsOn: task.dependsOn.filter((d) => d !== popup.source),
-                });
-              }
-            }
-            setPopup(null);
-          }}
-        />
+      {adding && (
+        <PointMenu at={adding} label="Add a step" onClose={() => setAdding(null)} className="w-72">
+          <StepKinds onPick={(tool) => { onAddTask(tool, adding.after); setAdding(null); }} />
+        </PointMenu>
       )}
-    </EdgePopupContext.Provider>
-  );
-}
-
-// `icon` is decorative and aria-hidden; `label` is the accessible name. The
-// labels used to be strings like "↖ select", which put the glyph inside the
-// name — a screen reader announced "north west arrow, select".
-function ToolbarButton({
-  icon,
-  label,
-  onClick,
-  active,
-}: {
-  icon?: ReactNode;
-  label: string;
-  onClick: () => void;
-  active?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={
-        "flex h-11 min-w-11 items-center justify-center gap-1.5 border px-2.5 font-mono text-mini uppercase tracking-[0.12em] lg:tracking-[0.14em] " +
-        (active
-          ? "border-primary bg-primary/10 text-primary"
-          : "border-border bg-card text-foreground hover:border-primary")
-      }
-    >
-      {icon}
-      {label}
-    </button>
+      {line && (
+        <PointMenu at={line} label="When it runs" onClose={() => setLine(null)} className="w-64">
+          <LineKinds current={kindOf(line)} onPick={pickKind} onRemove={() => { cut(line.source, line.target); setLine(null); }} />
+        </PointMenu>
+      )}
+    </CanvasActions.Provider>
   );
 }

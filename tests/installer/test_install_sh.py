@@ -12,15 +12,16 @@ Covers:
   never reads;
 - SHA-256 verification falls back across ``sha256sum`` / ``shasum`` /
   ``openssl`` rather than being skipped on the platform missing one;
-- release assets are selected by basename even when similar names are present.
+- downloads skip the rate-limited release API, and platforms without a binary are
+  pointed at the Python install.
 """
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import shutil
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -60,23 +61,16 @@ while [ $# -gt 0 ]; do
 done
 url="${args[0]:-}"
 case "$url" in
-    *releases/latest) cat "$FIXTURE_DIR/release.json" ;;
-    */SHA256SUMS)     cp "$FIXTURE_DIR/SHA256SUMS" "$out" ;;
-    */SHA256SUMS-desktop|*-debug) cp "$FIXTURE_DIR/other-asset" "$out" ;;
-    *)               cp "$FIXTURE_DIR/binary" "$out" ;;
+    https://github.com/Andesprit/flow-atelier/releases/latest/download/SHA256SUMS)
+        cp "$FIXTURE_DIR/SHA256SUMS" "$out" ;;
+    https://github.com/Andesprit/flow-atelier/releases/latest/download/atelier-*.tar.gz)
+        [ -f "$FIXTURE_DIR/archive" ] || exit 22
+        cp "$FIXTURE_DIR/archive" "$out" ;;
+    https://github.com/Andesprit/flow-atelier/releases/latest/download/atelier-*)
+        cp "$FIXTURE_DIR/binary" "$out" ;;
+    *) echo "unexpected URL: $url" >&2; exit 22 ;;
 esac
 """
-
-
-def _write_release(fixture: Path, assets: tuple[str, ...]) -> None:
-    release = {
-        "tag_name": "v9.9.9",
-        "assets": [
-            {"name": name, "browser_download_url": f"https://example.invalid/{name}"}
-            for name in assets
-        ],
-    }
-    (fixture / "release.json").write_text(json.dumps(release, indent=2))
 
 
 @pytest.fixture
@@ -92,7 +86,6 @@ def sandbox(tmp_path):
     (fixture / "SHA256SUMS").write_text(
         "".join(f"{DIGEST}  {name}\n" for name in ASSETS)
     )
-    _write_release(fixture, (*ASSETS, "SHA256SUMS"))
 
     stub_dir = tmp_path / "stub"
     stub_dir.mkdir()
@@ -224,6 +217,64 @@ def test_binary_is_installed_and_executable(sandbox) -> None:
     assert "SHA-256 verified." in result.stdout
 
 
+def _publish_archive(env, body: bytes) -> str:
+    """Add an unpacked build to the synthetic release and return its digest.
+
+    :param env: environment from the sandbox fixture.
+    :param body: contents of the ``atelier`` launcher inside the build.
+    """
+    fixture = Path(env["FIXTURE_DIR"])
+    build = fixture / "build" / "atelier"
+    (build / "_internal").mkdir(parents=True, exist_ok=True)
+    (build / "atelier").write_bytes(body)
+    (build / "atelier").chmod(0o755)
+    (build / "_internal" / "lib").write_text("lib")
+    with tarfile.open(fixture / "archive", "w:gz") as archive:
+        archive.add(build, "atelier")
+    digest = hashlib.sha256((fixture / "archive").read_bytes()).hexdigest()
+    (fixture / "SHA256SUMS").write_text(
+        "".join(f"{DIGEST}  {name}\n{digest}  {name}.tar.gz\n" for name in ASSETS)
+    )
+    return digest
+
+
+def test_unpacked_build_is_preferred_and_upgrades_in_place(sandbox) -> None:
+    """The fast build replaces an older single file, then the next build replaces it.
+
+    :param sandbox: isolated home + stubbed curl fixture.
+    """
+    home, env = sandbox
+    launcher = home / ".atelier" / "bin" / "atelier"
+    assert _run(env, SHELL="/bin/zsh").returncode == 0
+    assert not launcher.is_symlink()
+
+    for word in ("one", "two", "again"):
+        if word != "again":
+            said = word
+            digest = _publish_archive(env, f"#!/bin/sh\necho {word}\n".encode())
+        result = _run(env, SHELL="/bin/zsh")
+        assert result.returncode == 0, result.stderr
+        assert launcher.resolve() == (home / ".atelier/app" / digest[:12] / "atelier").resolve()
+        assert subprocess.check_output([launcher], text=True) == f"{said}\n"
+        assert (launcher.resolve().parent / "_internal" / "lib").is_file()
+    # A process started from the first build still has its files.
+    assert len(list((home / ".atelier" / "app").iterdir())) == 2
+
+
+def test_tampered_archive_is_refused(sandbox) -> None:
+    """A bad archive installs nothing, not even the single file.
+
+    :param sandbox: isolated home + stubbed curl fixture.
+    """
+    home, env = sandbox
+    _publish_archive(env, BINARY)
+    Path(env["FIXTURE_DIR"], "archive").write_bytes(b"tampered")
+    result = _run(env, SHELL="/bin/zsh")
+    assert result.returncode != 0
+    assert "SHA-256 mismatch" in result.stderr
+    assert not (home / ".atelier" / "bin" / "atelier").exists()
+
+
 def test_checksum_mismatch_aborts_before_install(sandbox) -> None:
     """Verify a tampered asset is refused and nothing is installed.
 
@@ -237,21 +288,23 @@ def test_checksum_mismatch_aborts_before_install(sandbox) -> None:
     assert not (home / ".atelier" / "bin" / "atelier").exists()
 
 
-@pytest.mark.parametrize(
-    "manifests",
-    [("SHA256SUMS", "SHA256SUMS-desktop"), ("SHA256SUMS-desktop", "SHA256SUMS")],
-    ids=["cli-first", "desktop-first"],
-)
-def test_selects_exact_release_assets(sandbox, manifests) -> None:
+@pytest.mark.parametrize("platform", ["Darwin x86_64", "Linux aarch64"])
+def test_unsupported_platform_names_the_python_install(sandbox, tmp_path, platform) -> None:
+    """Verify a platform without a binary is told how to install with uv.
+
+    :param sandbox: isolated home + stubbed curl fixture.
+    :param tmp_path: pytest temp directory fixture.
+    :param platform: the ``uname -s`` and ``uname -m`` answers.
+    """
     home, env = sandbox
-    fixture = Path(env["FIXTURE_DIR"])
-    (fixture / "other-asset").write_text(f"{DIGEST}  Flow-Atelier.dmg\n")
-    _write_release(fixture, (*(f"{name}-debug" for name in ASSETS), *ASSETS, *manifests))
-
+    system, machine = platform.split()
+    uname = Path(env["PATH"].split(":")[0]) / "uname"
+    uname.write_text(f'#!/bin/sh\n[ "$1" = -s ] && echo {system} || echo {machine}\n')
+    uname.chmod(0o755)
     result = _run(env, SHELL="/bin/zsh")
-
-    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
-    assert (home / ".atelier" / "bin" / "atelier").read_bytes() == BINARY
+    assert result.returncode == 1
+    assert "uv tool install flow-atelier" in result.stderr
+    assert not (home / ".atelier").exists()
 
 
 @pytest.mark.parametrize("available", ["sha256sum", "shasum", "openssl"])

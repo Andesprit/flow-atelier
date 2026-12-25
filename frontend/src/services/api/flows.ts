@@ -121,15 +121,7 @@ function toLogEntries(raw: BackendLogEntry[]): LogEntry[] {
     }
   }
 
-  const last = raw[raw.length - 1];
-  const finalT = parseTs(last.finishedAt) ?? lastT;
-  const allOk = raw.every((e) => e.exitCode === 0);
-  lines.push({
-    t: finalT,
-    text: allOk ? "✓ flow complete" : "✗ flow failed",
-    level: allOk ? "ok" : "err",
-  });
-
+  // How it ended is not in here: a run that waits, or was stopped, has only good steps in its log too.
   return lines;
 }
 

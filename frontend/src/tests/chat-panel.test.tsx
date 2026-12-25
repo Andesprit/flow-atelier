@@ -28,7 +28,7 @@ it("reattaches to the selected harness and waits for a click on the exact previe
   });
   render(<ChatPanel />);
   const click = await screen.findByRole("button", { name: "Confirm action" });
-  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Chat harness" }).value).toBe("harness:two");
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Chat agent" }).value).toBe("harness:two");
   expect(screen.getByRole("region", { name: "Review action" }).textContent).toContain(details);
   expect(vi.mocked(fetchJson).mock.calls.some(([url]) => /\/turn|\/confirm\//.test(url))).toBe(false);
   fireEvent.click(click);

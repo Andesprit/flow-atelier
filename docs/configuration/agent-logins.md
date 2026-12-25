@@ -10,10 +10,16 @@ your provider's current terms before you run agents unattended or on a
 schedule. API keys or business plans are the route providers document for
 automation.
 
-- Anthropic (Claude Code):
-  [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) and
+- Anthropic (Claude Code): check [the integration rules](https://code.claude.com/docs/en/legal-and-compliance)
+  for your use case. Sign in through the provider's own tools. For a
+  third-party service built on Claude, use an authorized API or cloud
+  integration. Keep subscription tokens out of the service. Review the
+  [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) or
   [Commercial Terms](https://www.anthropic.com/legal/commercial-terms).
-- OpenAI (Codex): [Terms of Use](https://openai.com/policies/terms-of-use).
+- OpenAI (Codex): see the [non-interactive guide](https://learn.chatgpt.com/docs/non-interactive-mode)
+  and [Terms of Use](https://openai.com/policies/terms-of-use). A saved
+  login can authorize work. Protect the auth file like a password and
+  check the workspace policy for unattended execution.
 - Google (Gemini CLI):
   [Gemini CLI terms and privacy](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md).
 
@@ -96,16 +102,15 @@ prefer an API key or Vertex AI for a new setup. See
 [Google's notice](https://developers.google.com/gemini-code-assist/docs/deprecations/code-assist-individuals)
 and [Gemini CLI's authentication guide](https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/authentication.mdx).
 
-`npx` spends about a second on every launch resolving a package it has
-already cached, and a conduit launches the agent once per task. Install
-the pinned version once and every launch runs it directly:
+The first launch through `npx` downloads the agent. Later launches run that
+copy directly. To download it ahead of time, into a folder of Atelier's own:
 
 ```bash
 atelier harness install claude-code codex
 ```
 
 After `atelier harness sync` pins a newer version, that agent goes back to
-`npx` until you run `atelier harness install` again; sync says which ones.
+`npx` for its first launch, unless you run `atelier harness install` again; sync says which ones.
 
 ### Picking a model
 

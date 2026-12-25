@@ -1,164 +1,63 @@
-import { useState } from "react";
 import { X } from "lucide-react";
-import type { Conduit, ConduitTask, InputSpec, InteractionPolicy } from "@/types/conduit";
+import type { ReactNode } from "react";
+import type { Conduit, InputSpec, ToolType } from "@/types/conduit";
 import { hintStr } from "@/types/conduit";
+import { Input } from "@/components/ui/input";
+import { IconButton } from "@/features/work/ui";
 import { InteractionSettings } from "./InteractionSettings";
-import { TOOL_META, type ToolMeta } from "@/constants/tools";
+import { Field, TEXT } from "@/components/ui/field";
+import { NewInput } from "./NewInput";
+import { StepKinds } from "./menus";
 
 interface Props {
   conduit: Conduit;
-  conduitInputs: Record<string, string | InputSpec>;
-  onAddTask: (task: ConduitTask) => void;
+  /** It has no file yet, so its name can still change. */
+  isNew: boolean;
+  onChange: (patch: Partial<Conduit>) => void;
+  onAddTask: (tool: ToolType) => void;
   onAddInput: (name: string, hint: string) => void;
   onRemoveInput: (name: string) => void;
-  onInteractionChange: (value: InteractionPolicy | null) => void;
 }
 
-export function ToolPanel({ conduit, conduitInputs, onAddTask, onAddInput, onRemoveInput, onInteractionChange }: Props) {
-  const [isCreatingInput, setIsCreatingInput] = useState(false);
-  const [newInputName, setNewInputName] = useState("");
-  const [newInputHint, setNewInputHint] = useState("");
+const Part = ({ title, about, children }: { title: string; about?: string; children: ReactNode }) => (
+  <section className="border-b border-border px-5 py-5 last:border-b-0">
+    <h2 className="text-item font-semibold">{title}</h2>
+    {about && <p className="mt-0.5 text-label leading-snug text-muted-foreground">{about}</p>}
+    <div className="mt-3">{children}</div>
+  </section>
+);
 
-  const handleAdd = (tool: ToolMeta) => {
-    const task: ConduitTask = {
-      name: "",
-      tool: tool.name,
-      description: "",
-      task: "",
-      dependsOn: [],
-    };
-    onAddTask(task);
-  };
-
-  const handleCreateInput = () => {
-    const name = newInputName.trim();
-    if (!name) return;
-    if (name in conduitInputs) return;
-    onAddInput(name, newInputHint.trim());
-    setNewInputName("");
-    setNewInputHint("");
-    setIsCreatingInput(false);
-  };
-
+/** The workflow as a whole, while no step is chosen. */
+export function ToolPanel({ conduit, isNew, onChange, onAddTask, onAddInput, onRemoveInput }: Props) {
+  const inputs = Object.entries(conduit.inputs) as [string, string | InputSpec][];
   return (
-    <div
-      data-testid="designer-tool-panel"
-      className="overflow-auto bg-background"
-    >
-      <div className="border-b border-border/60 px-5 py-5">
-        <div className="font-mono text-micro uppercase tracking-[0.18em] text-muted-foreground">
-          conduit
-        </div>
-        <h2 className="mt-1 font-display text-panel leading-tight tracking-[-0.01em] text-foreground">
-          {conduit.name || "untitled"}
-        </h2>
-        {conduit.description && (
-          <p className="mt-1 text-label leading-snug text-muted-foreground">
-            {conduit.description}
-          </p>
-        )}
-      </div>
-
-      <InteractionSettings key={conduit.name} value={conduit.interaction} onChange={onInteractionChange} />
-
-      <div className="px-4 py-4">
-        <div className="flex flex-col gap-2">
-          {TOOL_META.map((t) => (
-            <button
-              key={t.name}
-              type="button"
-              onClick={() => handleAdd(t)}
-              className="group w-full rounded-md border border-border/60 bg-background px-3 py-2.5 text-left transition-colors hover:border-border hover:bg-muted/50"
-            >
-              <div
-                className="font-mono text-body leading-tight font-bold"
-                style={{ color: t.color }}
-              >
-                {t.name}
-              </div>
-              <div className="mt-1 text-label leading-snug text-muted-foreground">
-                {t.desc}
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="border-t border-border/60 px-4 py-5">
-        <span className="mb-3 block font-mono text-micro uppercase tracking-[0.18em] text-muted-foreground">
-          inputs
-        </span>
-        {Object.keys(conduitInputs).length > 0 && (
-          <div className="mb-3 flex flex-col gap-1">
-            {Object.entries(conduitInputs).map(([name, hint]) => (
-              <div
-                key={name}
-                className="flex items-start justify-between gap-1 rounded-md border border-border/50 px-2.5 py-2"
-              >
-                <div className="min-w-0">
-                  <div className="font-mono text-label leading-tight text-foreground">
-                    {name}
-                  </div>
-                  {hintStr(hint) && (
-                    <div className="mt-0.5 truncate text-mini text-muted-foreground">
-                      {hintStr(hint)}
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  aria-label={`remove input ${name}`}
-                  onClick={() => onRemoveInput(name)}
-                  className="-mr-1 flex size-6 shrink-0 items-center justify-center text-muted-foreground hover:text-destructive"
-                >
-                  <X className="size-3.5" aria-hidden />
-                </button>
-              </div>
+    <div data-testid="designer-tool-panel">
+      <section className="grid gap-3 border-b border-border px-5 pt-4 pb-5">
+        {isNew && <Field label="Name"><Input value={conduit.name} placeholder="release-check" onChange={(e) => onChange({ name: e.target.value })} /></Field>}
+        <Field label="What it does">
+          <textarea rows={2} value={conduit.description} placeholder="Checks a release and writes its note" onChange={(e) => onChange({ description: e.target.value })} className={TEXT} />
+        </Field>
+      </section>
+      <Part title="Add a step" about="It begins a stream of its own. To go on from a step, press the + under it.">
+        <div className="-mx-2"><StepKinds onPick={onAddTask} /></div>
+      </Part>
+      <Part title="Inputs" about="What a person gives when it starts. Steps use them in their text.">
+        {inputs.length > 0 && (
+          <ul className="mb-2">
+            {inputs.map(([name, hint]) => (
+              <li key={name} className="flex min-h-10 items-center gap-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body font-medium leading-tight">{name}</span>
+                  {hintStr(hint) && <span className="block truncate text-label leading-tight text-muted-foreground">{hintStr(hint)}</span>}
+                </span>
+                <IconButton label={`Remove input ${name}`} onClick={() => onRemoveInput(name)}><X /></IconButton>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
-        {isCreatingInput ? (
-          <div className="space-y-2 border border-border/60 p-2">
-            <label htmlFor="toolpanel-input-name" className="sr-only">input name</label>
-            <input
-              id="toolpanel-input-name"
-              placeholder="name"
-              value={newInputName}
-              onChange={(e) => setNewInputName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleCreateInput();
-              }}
-              className="h-11 w-full border-0 border-b border-border-strong bg-transparent font-mono text-label text-foreground focus:border-primary"
-            />
-            <label htmlFor="toolpanel-input-desc" className="sr-only">input description</label>
-            <input
-              id="toolpanel-input-desc"
-              placeholder="description"
-              value={newInputHint}
-              onChange={(e) => setNewInputHint(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleCreateInput();
-              }}
-              className="h-11 w-full border-0 border-b border-border-strong bg-transparent font-mono text-label text-foreground focus:border-primary"
-            />
-            <button
-              type="button"
-              onClick={handleCreateInput}
-              className="h-11 w-full border border-primary font-mono text-mini uppercase tracking-[0.14em] text-primary hover:bg-primary hover:text-primary-foreground"
-            >
-              create
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setIsCreatingInput(true)}
-            className="flex h-11 items-center gap-1 font-mono text-label text-primary hover:underline"
-          >
-            + add input
-          </button>
-        )}
-      </div>
+        <NewInput taken={conduit.inputs} onAdd={onAddInput} />
+      </Part>
+      <InteractionSettings key={conduit.name} value={conduit.interaction} onChange={(interaction) => onChange({ interaction })} />
     </div>
   );
 }

@@ -1,12 +1,14 @@
+import { useLaunchPreview } from "@/features/dashboard/components/launch-preview";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { PushToggle } from "@/features/dashboard/components/push-toggle";
+import { CHOICE, Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { BASE_URL, fetchJson, forgetToken } from "@/services/client";
 import { inputDefault, inputHint, submittedInputs, type Conduit } from "@/types/conduit";
 
-const selectStyle = "block h-11 w-full rounded-sm border border-border bg-background px-3 text-base";
+const BIG = `${CHOICE} h-11`;
 const get = { method: "GET" };
 
 export default function Launch() {
@@ -23,6 +25,7 @@ export default function Launch() {
   const lastLaunch = useRef({ form: "", id: "" });
   const navigate = useNavigate();
   const conduit = conduits.find((item) => item.name === selected);
+  const preview = useLaunchPreview(conduit, project, false, true);
 
   useEffect(() => {
     let active = true;
@@ -69,7 +72,7 @@ export default function Launch() {
 
   async function launch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!conduit || !online || submitting.current) return;
+    if (!conduit || !online || !preview.ready || submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -77,18 +80,19 @@ export default function Launch() {
     const values = Object.fromEntries(Object.keys(conduit.inputs).map((name) => [name, String(fields.get(name) ?? "")]));
     try {
       const inputs = submittedInputs(conduit, values);
-      const form = JSON.stringify([project, conduit.name, inputs]);
+      const form = JSON.stringify([project, conduit.name, inputs, preview.data?.launchDigest]);
       if (lastLaunch.current.form !== form) {
         const bytes = crypto.getRandomValues(new Uint8Array(16));
         lastLaunch.current = { form, id: Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("") };
       }
       const result = await fetchJson<{ flowId: string }>(`${BASE_URL}/mobile/runs`, {
         conduitName: conduit.name, runPath: project, inputs, launchId: lastLaunch.current.id,
+        launchDigest: preview.data?.launchDigest,
         confirmedFolder: projects.includes(project) ? undefined : project,
       });
       navigate(`/runs/${encodeURIComponent(result.flowId)}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Launch failed");
+      setError(e instanceof Error ? e.message : "It could not start");
       submitting.current = false;
       setBusy(false);
     }
@@ -96,54 +100,61 @@ export default function Launch() {
 
   return (
     <div className="mx-auto grid max-w-xl gap-5 px-4 py-6">
-      <h1 className="font-display text-panel">Launch a conduit</h1>
-      <label>Project folder
-        <select className={selectStyle} disabled={busy || (!project && !projects.length)}
+      <h1 className="text-head font-semibold leading-tight">Run a workflow</h1>
+      <Field label="Project">
+        <select className={BIG} disabled={busy || (!project && !projects.length)}
           value={project} onChange={(e) => chooseProject(e.target.value)}>
           {projects.map((path) => <option key={path}>{path}</option>)}
           {project && !projects.includes(project) && <option>{project}</option>}
           <option value="">Another folder…</option>
         </select>
-      </label>
+      </Field>
       {!project && !loading && (
         <form className="flex items-end gap-2" onSubmit={(e) => {
           e.preventDefault();
           const path = folder.trim();
-          if (path && window.confirm(`Use ${path}? Launching will run this repository’s own recipes on the server.`)) {
+          if (path && window.confirm(`Use ${path}? Its own workflows will run on that computer.`)) {
             chooseProject(path);
           }
         }}>
-          <label className="min-w-0 flex-1">Folder on this server
-            <Input required value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="/path/to/project" />
-          </label>
-          <Button variant="outline">Use folder</Button>
+          <div className="min-w-0 flex-1">
+            <Field label="Folder on that computer">
+              <Input className="h-11" required value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="/path/to/project" />
+            </Field>
+          </div>
+          <Button variant="outline" className="h-11">Use folder</Button>
         </form>
       )}
-      {!online && <p role="status">Offline. Reconnect to launch a run.</p>}
+      {!online && <p role="status">You are offline. Connect again to start a run.</p>}
       {error && <p role="alert" className="break-words text-destructive">{error}</p>}
-      {loading && <p role="status">Loading projects and conduits…</p>}
-      {project && !loading && !error && !conduits.length && <p>No conduits in this project.</p>}
+      {loading && <p role="status" className="text-muted-foreground">Reading the workflows…</p>}
+      {project && !loading && !error && !conduits.length && (
+        <p>
+          This project has no workflows. Run <code>atelier init</code> in its folder for some to begin with, or{" "}
+          <code>atelier create NAME</code> for a new one, then load this page again.
+        </p>
+      )}
       {conduits.length > 0 && (
-        <label>Conduit
-          <select className={selectStyle} value={selected} disabled={busy} onChange={(e) => setSelected(e.target.value)}>
+        <Field label="Workflow">
+          <select className={BIG} value={selected} disabled={busy} onChange={(e) => setSelected(e.target.value)}>
             {conduits.map((item) => <option key={item.name}>{item.name}</option>)}
           </select>
-        </label>
+        </Field>
       )}
       {conduit && (
-        <form key={project + "/" + conduit.name} onSubmit={launch} className="grid gap-4">
-          {conduit.description && <p className="text-muted-foreground">{conduit.description}</p>}
+        <form autoComplete="off" key={conduit.recipeScope ?? (project + "/" + conduit.name)} onSubmit={launch} className="grid gap-5">
+          {conduit.description && <p className="text-body text-muted-foreground">{conduit.description}</p>}
           {Object.entries(conduit.inputs).map(([name, hint]) => (
-            <label key={name}>{name}
-              <Input name={name} required={inputDefault(hint) == null} placeholder={inputHint(hint)} />
-            </label>
+            <Field key={name} label={name} hint={inputHint(hint)}>
+              <Input className="h-11" name={name} required={inputDefault(hint) == null} placeholder={inputDefault(hint)} />
+            </Field>
           ))}
-          <Button type="submit" disabled={!online || busy}>{busy ? "Launching…" : "Launch"}</Button>
+          {preview.panel}
+          <Button type="submit" className="h-11" disabled={!online || busy || !preview.ready}>{busy ? "Starting…" : "Run workflow"}</Button>
         </form>
       )}
       <PushToggle />
-      <Button variant="outline" onClick={() => forgetToken().catch((e) => setError(e.message))}>Forget token</Button>
+      <Button variant="ghost" className="text-muted-foreground" onClick={() => forgetToken().catch((e) => setError(e.message))}>Sign out of this computer</Button>
     </div>
   );
 }
-

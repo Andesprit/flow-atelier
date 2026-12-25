@@ -4,7 +4,8 @@ Once a day, the first command spawns a daemon thread that asks GitHub
 Releases for the latest tag. When a newer version exists, the process says
 so on stderr as it exits. Nothing is downloaded until the user runs
 ``atelier self-update``, which fetches the binary, verifies it and swaps it
-in place.
+in place. ``install.sh`` installs an unpacked build under ``~/.atelier/app``
+and links it; there the update adds a folder and moves the link.
 
 For ``pip``/``uv`` installs (``sys.frozen`` is falsy) the daily check prints
 an upgrade hint instead. Set ``ATELIER_NO_UPDATE_CHECK=1`` to disable the
@@ -21,13 +22,18 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import io
 import json
 import os
 import platform
+import re
+import shutil
 import sys
+import tarfile
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -52,6 +58,18 @@ class UpdateError(RuntimeError):
 def is_frozen_binary() -> bool:
     """Return ``True`` when running inside a PyInstaller bundle."""
     return getattr(sys, "frozen", False)
+
+
+def _installed_link() -> Path | None:
+    """Return the ``bin/atelier`` link to the running unpacked build, if any."""
+    running = Path(sys.executable).resolve()
+    link = running.parent.parent.parent / "bin" / "atelier"
+    return link if link.is_symlink() and link.resolve() == running else None
+
+
+def service_executable() -> str:
+    """Return the path a service must start, which has to survive updates."""
+    return str(_installed_link() or sys.executable)
 
 
 def _parse_version(v: str) -> tuple[int, ...]:
@@ -109,8 +127,31 @@ def _fetch_bytes(url: str) -> bytes:
 
 
 def _latest_release() -> dict[str, Any]:
-    """Return the latest release record from the GitHub API."""
-    return _fetch_json(RELEASES_API)
+    """Pin a single tag even when a shared IP has exhausted the release API."""
+    try:
+        return _fetch_json(RELEASES_API)
+    except urllib.error.HTTPError as exc:
+        if exc.code not in (403, 429):
+            raise
+    base = f"https://github.com/{OWNER}/{REPO}/releases"
+    req = urllib.request.Request(
+        f"{base}/latest", method="HEAD", headers={"User-Agent": "flow-atelier-updater"},
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
+        match = re.fullmatch(re.escape(base) + r"/tag/(v[0-9]+\.[0-9]+\.[0-9]+)", resp.geturl())
+    if not match:
+        raise UpdateError("GitHub did not return a stable release for this repository")
+    tag = match[1]
+    names = ("SHA256SUMS", "atelier-macos-arm64", "atelier-linux-x86_64",
+             "atelier-windows-x86_64.exe", "atelier-macos-arm64.tar.gz",
+             "atelier-linux-x86_64.tar.gz")
+    return {
+        "tag_name": tag,
+        "assets": [
+            {"name": name, "browser_download_url": f"{base}/download/{tag}/{name}"}
+            for name in names
+        ],
+    }
 
 
 def _download_and_verify(
@@ -192,6 +233,35 @@ def _swap_binary(binary: bytes) -> None:
             os.remove(tmp_path)
 
 
+def _install_folder(archive: bytes, link: Path) -> None:
+    """Unpack a verified build beside the running one and point ``link`` at it.
+
+    The running build stays: a scheduler or dashboard may still be using it.
+    It goes with a later update, once it has been replaced for a month.
+
+    :param archive: the verified ``.tar.gz`` holding one ``atelier`` folder.
+    :param link: the ``bin/atelier`` link to move.
+    :raises OSError: when unpacking or linking fails; the old build still runs.
+    :raises tarfile.TarError: when the archive cannot be unpacked safely.
+    """
+    running = Path(sys.executable).resolve().parent
+    target = running.parent / hashlib.sha256(archive).hexdigest()[:12]
+    with tempfile.TemporaryDirectory(dir=running.parent, prefix=".new-") as tmp:
+        if not target.exists():
+            with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+                tar.extractall(tmp, filter="data")
+            os.rename(Path(tmp) / "atelier", target)
+        moved = Path(tmp) / "link"
+        moved.symlink_to(target / "atelier")
+        os.replace(moved, link)
+    for build in (running, target):
+        os.utime(build)
+    month_ago = time.time() - 30 * 24 * 60 * 60
+    for build in running.parent.iterdir():
+        if build not in (running, target) and build.stat().st_mtime < month_ago:
+            shutil.rmtree(build, ignore_errors=True)
+
+
 def self_update() -> str | None:
     """Fetch, verify and install the latest release over the running binary.
 
@@ -207,7 +277,8 @@ def self_update() -> str | None:
     if not tag or not _is_newer(tag):
         return None
 
-    asset_name = _platform_asset_name()
+    link = _installed_link()
+    asset_name = _platform_asset_name() + (".tar.gz" if link else "")
     asset_url: str | None = None
     sums_url: str | None = None
     for asset in release.get("assets", []):
@@ -223,7 +294,10 @@ def self_update() -> str | None:
     if binary is None:
         raise UpdateError("download failed or the SHA-256 checksum did not match")
 
-    _swap_binary(binary)
+    if link:
+        _install_folder(binary, link)
+    else:
+        _swap_binary(binary)
     return tag
 
 

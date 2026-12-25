@@ -9,6 +9,7 @@ server's memory: they end with their run, and the run ends with the server.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -21,6 +22,7 @@ from flow_atelier.schemas.api import InputAnswer, InputField, InputRequest
 from flow_atelier.schemas.conduit import TaskDefinition
 from flow_atelier.schemas.log import ExecutionResult
 from flow_atelier.services.executor.base import ExecutorBase, FlowContext
+from flow_atelier.services.executor.hitl import gate_answers, gate_questions
 
 
 class RunInputs:
@@ -28,6 +30,8 @@ class RunInputs:
 
     def __init__(self) -> None:
         self._waiting: dict[str, tuple[InputRequest, asyncio.Future[Any]]] = {}
+        # Told the run's id each time it starts or stops waiting.
+        self.changed: Callable[[str], None] = lambda flow_id: None
 
     async def ask(self, request: InputRequest) -> Any:
         """Publish ``request`` and wait for its answer.
@@ -40,10 +44,12 @@ class RunInputs:
         """
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._waiting[request.request_id] = (request, future)
+        self.changed(request.flow_id)
         try:
             return await future
         finally:
             self._waiting.pop(request.request_id, None)
+            self.changed(request.flow_id)
 
     def pending(self, flow_id: str | None = None) -> list[InputRequest]:
         """Requests still waiting, oldest first, optionally for one run."""
@@ -82,7 +88,9 @@ class RunScope:
     inputs: RunInputs
     root: str | None = field(default=None)
 
-    def request(self, kind: str, prompt: str, fields: list[InputField]) -> InputRequest:
+    def request(
+        self, kind: str, prompt: str, fields: list[InputField], *, approval: bool = False
+    ) -> InputRequest:
         """Build a request for the task asking right now (child-aware)."""
         asking = current_flow_id(self.root or "")
         root = self.root or asking
@@ -94,6 +102,7 @@ class RunScope:
             kind=kind,  # type: ignore[arg-type]
             prompt=prompt,
             fields=fields,
+            approval=approval,
             asked_at=datetime.now(UTC).isoformat(),
         )
 
@@ -130,9 +139,11 @@ class ServerHitlExecutor(ExecutorBase):
         self, task: TaskDefinition, resolved_command: str, context: FlowContext,
     ) -> ExecutionResult:
         """Publish the step's form, wait for the answers, and save them."""
-        fields = [InputField(name=n, description=d) for n, d in task.inputs.items()]
-        request = self._scope.request("form", resolved_command.strip(), fields)
-        answers: dict[str, Any] = await self._scope.inputs.ask(request)
+        fields = [InputField(name=n, description=d) for n, d in gate_questions(task).items()]
+        request = self._scope.request(
+            "form", resolved_command.strip(), fields, approval=task.approval,
+        )
+        answers = gate_answers(task, await self._scope.inputs.ask(request))
         for name, value in answers.items():
             context.store.append_input(context.flow_id, name, value)
             context.inputs[name] = value

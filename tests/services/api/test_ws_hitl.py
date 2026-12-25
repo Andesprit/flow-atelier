@@ -1,14 +1,18 @@
 """WsHitlExecutor tests."""
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
 import yaml
 
 from flow_atelier.schemas.conduit import TaskDefinition, ToolType
+from flow_atelier.services.api.run_inputs import RunInputs
 from flow_atelier.services.api.ws_hitl import WsHitlExecutor
+from flow_atelier.services.api.ws_manager import WebSocketBroker
 from flow_atelier.services.executor.base import FlowContext
+from flow_atelier.services.executor.hitl import ApprovalRejected
 from flow_atelier.services.store.filesystem import FilesystemStore
 
 
@@ -35,12 +39,11 @@ class _FakeBroker:
 
     def __init__(self, answers: dict[str, Any]) -> None:
         self.answers = answers
-        self.sent: list[dict[str, Any]] = []
+        self.inputs = RunInputs()
+        self.sent = []
 
-    async def send(self, payload: dict[str, Any]) -> None:
-        self.sent.append(payload)
-
-    async def await_hitl_answer(self, flow_id, timeout=None):
+    async def ask(self, request, envelope):
+        self.sent.append(envelope)
         return self.answers
 
 
@@ -95,3 +98,74 @@ async def test_ws_hitl_missing_input_fails_loud(store):
     assert result.output == ""
     # Nothing should have been half-persisted from the incomplete answer set.
     assert "confirm" not in ctx.inputs
+
+
+def _approval(name: str = "approve") -> TaskDefinition:
+    """Build a HITL TaskDefinition that asks for an approval."""
+    return TaskDefinition(
+        name=name, description="d", task="Ship it?", tool=ToolType.hitl,
+        approval=True, inputs={"ok": "deploy to production"},
+    )
+
+
+async def test_ws_approval_accepts_a_yes_and_says_only_yes_continues(store):
+    """The dashboard shows the rule in the question it already displays.
+
+    :param store: filesystem store fixture.
+    """
+    flow_id = store.create_flow("hello", {})
+    ctx = FlowContext(flow_id=flow_id, store=store, inputs={})
+    broker = _FakeBroker({"ok": " YES "})
+
+    result = await WsHitlExecutor(broker, flow_id).execute(_approval(), "Ship it?", ctx)
+
+    assert (result.exit_code, result.output) == (0, "ok: 'yes'")
+    assert ctx.inputs["ok"] == "yes"
+    [field] = broker.sent[0]["inputs"]
+    assert field["name"] == "ok"
+    assert field["description"].startswith("Ship it?\n\ndeploy to production")
+    assert "y or yes approves" in field["description"]
+
+
+@pytest.mark.parametrize("answers", [
+    {"ok": "no"}, {"ok": ""}, {}, {"ok": None}, {"ok": True}, {"other": "yes"},
+])
+async def test_ws_approval_rejects_everything_else(store, answers):
+    """Nothing is saved, so a resume cannot read the old answer back.
+
+    :param store: filesystem store fixture.
+    :param answers: the answer map a client sent.
+    """
+    flow_id = store.create_flow("hello", {})
+    ctx = FlowContext(flow_id=flow_id, store=store, inputs={})
+    with pytest.raises(ApprovalRejected, match="^approval rejected: "):
+        await WsHitlExecutor(_FakeBroker(answers), flow_id).execute(_approval(), "Ship it?", ctx)
+    assert ctx.inputs == store.read_input(flow_id) == {}
+
+
+async def test_parallel_approvals_require_the_current_request_id(store):
+    """A stale or unaddressed yes must never approve the other form."""
+    flow_id = store.create_flow("hello", {})
+    broker = WebSocketBroker(RunInputs())
+    executor = WsHitlExecutor(broker, flow_id)
+
+    def start(name: str) -> asyncio.Task:
+        ctx = FlowContext(flow_id=flow_id, store=store, inputs={})
+        return asyncio.create_task(executor.execute(_approval(name), "Ship it?", ctx))
+
+    first, second = start("legal"), start("security")
+    await asyncio.sleep(0)
+    one, two = broker.inputs.pending(flow_id)
+    assert all("y or yes approves" in req.fields[0].description for req in (one, two))
+    with pytest.raises(ValueError, match="several"):
+        broker.answer_form(flow_id, None, {"ok": "yes"})
+    broker.answer_form(flow_id, one.request_id, {"ok": "yes"})
+    assert (await first).exit_code == 0
+    with pytest.raises(KeyError):
+        broker.answer_form(flow_id, one.request_id, {"ok": "yes"})
+    with pytest.raises(ValueError, match="approval requires"):
+        broker.answer_form(flow_id, None, {"ok": "yes"})
+    assert not second.done()
+    broker.answer_form(flow_id, two.request_id, {"ok": "no"})
+    with pytest.raises(ApprovalRejected):
+        await second

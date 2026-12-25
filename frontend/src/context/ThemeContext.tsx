@@ -1,55 +1,20 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
-
-type Theme = "dark" | "light";
-const STORAGE_KEY = "atelier.theme";
-
-interface ThemeCtx {
-  theme: Theme;
-  setTheme: (t: Theme) => void;
-  toggle: () => void;
-}
-
-const ThemeContext = createContext<ThemeCtx | null>(null);
-
-function readInitial(): Theme {
-  if (typeof window === "undefined") return "dark";
-  const stored = window.localStorage.getItem(STORAGE_KEY);
-  if (stored === "dark" || stored === "light") return stored;
-  return "dark";
-}
+import { useLayoutEffect, type ReactNode } from "react";
+import { startLook, useLook, useWorn } from "@/theme/look";
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(readInitial);
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-    window.localStorage.setItem(STORAGE_KEY, theme);
-  }, [theme]);
-
-  const setTheme = useCallback((t: Theme) => setThemeState(t), []);
-  const toggle = useCallback(
-    () => setThemeState((t) => (t === "dark" ? "light" : "dark")),
-    [],
-  );
-
-  const value = useMemo(
-    () => ({ theme, setTheme, toggle }),
-    [theme, setTheme, toggle],
-  );
-
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+  // Before the first picture, or the page would change its colours in front of the person.
+  useLayoutEffect(startLook, []);
+  return children;
 }
 
+/** Whether the page is dark or light now, for what cannot take its colours from the styles. */
 export function useTheme() {
-  const ctx = useContext(ThemeContext);
-  if (!ctx) throw new Error("useTheme must be used within ThemeProvider");
-  return ctx;
+  const { theme: worn, dark, night } = useWorn();
+  return {
+    theme: night ? "dark" as const : "light" as const,
+    /** Which of the theme's two sets of colours is on. */
+    dark,
+    worn,
+    toggle: () => useLook.setState({ tone: dark ? "light" : "dark" }),
+  };
 }

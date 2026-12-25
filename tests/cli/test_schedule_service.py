@@ -82,7 +82,7 @@ def test_install_status_and_uninstall(tmp_path, monkeypatch):
     monkeypatch.setenv("ATELIER_GLOBAL_ATELIER_DIR", str(store))
     monkeypatch.setenv("PATH", "/agents/bin:/usr/bin")
     agent = Launchd(tmp_path / "home", FakeLaunchctl(), uid=501)
-    monkeypatch.setattr("flow_atelier.cli.commands.scheduler.scheduler_service", lambda: agent)
+    monkeypatch.setattr("flow_atelier.cli.commands.scheduler.login_service", lambda kind: agent)
     runner = CliRunner()
 
     installed = runner.invoke(app, ["schedule", "service", "install"])
@@ -155,10 +155,10 @@ def test_lease_owner_names_a_scheduler_that_outlives_the_service(tmp_path):
 
 
 def test_unsupported_platform_fails_with_guidance(monkeypatch):
-    def unsupported():
+    def unsupported(kind):
         raise ServiceError("supported on macOS and Linux")
 
-    monkeypatch.setattr("flow_atelier.cli.commands.scheduler.scheduler_service", unsupported)
+    monkeypatch.setattr("flow_atelier.cli.commands.scheduler.login_service", unsupported)
     for command in ("install", "status", "uninstall"):
         result = CliRunner().invoke(app, ["schedule", "service", command])
         assert result.exit_code == 1

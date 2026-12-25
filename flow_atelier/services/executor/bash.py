@@ -15,7 +15,12 @@ from pathlib import Path
 
 from flow_atelier.schemas.conduit import TaskDefinition
 from flow_atelier.schemas.log import ExecutionResult, IntermediateStep, StepKind
-from flow_atelier.services.executor.base import ExecutorBase, FlowContext, child_environ
+from flow_atelier.services.executor.base import (
+    ExecutorBase,
+    FlowContext,
+    child_environ,
+    close_output_pipes,
+)
 from flow_atelier.services.executor.cloud_sandbox import cloud_sandbox, product_git_guard
 
 logger = logging.getLogger(__name__)
@@ -243,6 +248,9 @@ class BashExecutor(ExecutorBase):
     forms), and ``"$INPUT_X"`` is never parsed, so scripts should read those.
     """
 
+    def __init__(self, *, inherit_stdin: bool = True) -> None:
+        self.inherit_stdin = inherit_stdin
+
     @staticmethod
     def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
         """Kill ``proc`` and every process it started.
@@ -305,7 +313,12 @@ class BashExecutor(ExecutorBase):
             # the step.
             for p in pumps:
                 p.cancel()
-            await asyncio.gather(*pumps, return_exceptions=True)
+            try:
+                await asyncio.gather(*pumps, return_exceptions=True)
+            finally:
+                # Cancelling a read does not close its pipe. The runner's
+                # event loop can shut down immediately after this returns.
+                close_output_pipes(proc)
 
     async def execute(
         self,
@@ -319,7 +332,7 @@ class BashExecutor(ExecutorBase):
         directory that is removed when the step ends. The command runs as
         ``bash -c`` up to :data:`INLINE_BYTES`; a bigger one, which an
         argument cannot carry, runs from a script file in that directory.
-        Either way stdin stays free for the commands it runs.
+        Local commands keep stdin by default. Unattended runners supply EOF.
 
         :param task: the task definition (unused beyond contract compliance)
         :param resolved_command: the shell command with templates resolved
@@ -396,6 +409,7 @@ class BashExecutor(ExecutorBase):
             argv, env = cloud_sandbox(argv, env, context.working_dir or Path.cwd(), scratch)
         spawn = asyncio.ensure_future(asyncio.create_subprocess_exec(
             *argv,
+            stdin=None if self.inherit_stdin else asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=str(context.working_dir) if context.working_dir else None,

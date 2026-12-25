@@ -11,6 +11,7 @@ import yaml
 from pydantic import ValidationError
 from yaml.nodes import MappingNode, Node, SequenceNode
 
+from flow_atelier.cli.rendering.render import format_conduit_error
 from flow_atelier.modules.templating import env_var_name, extract_template_refs
 from flow_atelier.schemas.conduit import Conduit, TaskDefinition, ToolType
 
@@ -223,6 +224,50 @@ def semantic_error(message: str, source: RecipeSource, harnesses: list[str] | No
                     f"{key}: '{{{{{key}.output}}}}' and read {{{{inputs.{key}}}}} in the body"
                 )
     return source.prefix(line, task_path) + message
+
+
+def load_source(path: str | None, name: str) -> RecipeSource | None:
+    """Read source positions when a real, parseable recipe file is available."""
+    if path is None:
+        return None
+    try:
+        return RecipeSource(path, name)
+    except (OSError, UnicodeDecodeError, ValueError, yaml.YAMLError):
+        return None
+
+
+def diagnostic(e: Exception, where: str) -> str:
+    """Render one expected failure as the text a conduit author has to act on.
+
+    :param e: the caught failure.
+    :param where: file path (or name) to blame for an I/O failure.
+    :returns: a non-empty one-line-or-more diagnostic.
+    """
+    if isinstance(e, ValidationError):
+        # The shared renderer, which prefixes the field path (`tasks[1].foo`).
+        # Without it a rejected unknown field reads only as "Extra inputs are
+        # not permitted" — true, and useless for finding the typo in `path`.
+        # A failure always carries text: `or type(e).__name__` is the last
+        # resort, because a blank diagnostic reads like a checker bug.
+        return format_conduit_error(e) or "ValidationError"
+    if isinstance(e, OSError | UnicodeDecodeError):
+        return f"cannot read {where} — {e}"
+    return str(e) or type(e).__name__
+
+
+def recipe_error(e: Exception, source: RecipeSource | None, where: str) -> str:
+    """Render a recipe's failure to load the way ``atelier check`` reports it.
+
+    :param e: the caught failure.
+    :param source: the recipe's source positions, when it could be parsed.
+    :param where: file path (or name) to blame for an I/O failure.
+    :returns: a non-empty diagnostic, one line per problem.
+    """
+    if source is None:
+        return diagnostic(e, where)
+    if isinstance(e, ValidationError):
+        return "\n".join(validation_errors(e, source))
+    return semantic_error(diagnostic(e, where), source)
 
 
 def unforwarded_inputs(child: Conduit, task: TaskDefinition, source: RecipeSource) -> list[str]:

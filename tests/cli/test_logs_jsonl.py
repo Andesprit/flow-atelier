@@ -150,3 +150,17 @@ def test_jsonl_errors_on_stderr(flow, flags, code, exit_code):
     assert result.exit_code == exit_code
     assert result.stdout == ""
     assert json.loads(result.stderr)["error"]["code"] == code
+
+
+def test_what_an_agent_said_is_printed_once(flow):
+    store, fid = flow
+    saying = _step("active", "I will look first", "message")
+    asyncio.run(store.append_step(fid, saying))
+    store.write_progress(fid, Progress(status=FlowStatus.stopped))
+    cut_short = CliRunner().invoke(app, ["logs", fid])
+    assert "I will look first" in cut_short.output
+    entry = _entry(saying)
+    entry.steps, entry.output = [], "I will look first"
+    asyncio.run(store.append_log(fid, entry))
+    done = CliRunner().invoke(app, ["logs", fid])
+    assert done.output.count("I will look first") == 1

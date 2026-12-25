@@ -7,6 +7,7 @@ discovery, with a warning, when the manifest is absent).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -36,7 +37,7 @@ class PackageSource:
     :param raw: the original source string the user passed.
     :param is_git: True for a git URL / shorthand, False for a local path.
     :param location: the git URL or absolute local path to fetch from.
-    :param cache_name: directory name to use under the cache root.
+    :param cache_name: path to use under the cache root.
     """
 
     raw: str
@@ -50,8 +51,30 @@ def _git_basename(url: str) -> str:
 
     :param url: git URL or scp-like address.
     """
-    tail = url.rstrip("/").split("/")[-1]
+    # Handle Windows drives and UNC paths even when validating on Unix.
+    # A one-component scp-style URL can also end in host:repo.git.
+    tail = url.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if url.startswith("git@"):
+        tail = tail.rsplit(":", 1)[-1]
     return tail[:-4] if tail.endswith(".git") else tail
+
+
+def _git_source(raw: str, url: str) -> PackageSource:
+    """Return a git source cached per URL, so same-named repos never share a clone.
+
+    The cache path still ends in the repo name, which names packages that have
+    no manifest.
+
+    :param raw: the source string the user passed.
+    :param url: the git URL to fetch.
+    """
+    name = _git_basename(url)
+    if name in ("", ".", "..") or ":" in name:
+        raise PackageError("expected a repository name in the git URL")
+    digest = hashlib.sha256(url.encode()).hexdigest()[:16]
+    return PackageSource(
+        raw=raw, is_git=True, location=url, cache_name=f"{digest}/{name}"
+    )
 
 
 def resolve_source(raw: str) -> PackageSource:
@@ -63,7 +86,7 @@ def resolve_source(raw: str) -> PackageSource:
     """
     s = raw.strip()
     if s.startswith(("https://", "http://", "git@", "ssh://")) or s.endswith(".git"):
-        return PackageSource(raw=raw, is_git=True, location=s, cache_name=_git_basename(s))
+        return _git_source(raw, s)
     path = Path(s).expanduser()
     if path.exists():
         resolved = path.resolve()
@@ -71,13 +94,7 @@ def resolve_source(raw: str) -> PackageSource:
             raw=raw, is_git=False, location=str(resolved), cache_name=resolved.name
         )
     if _OWNER_REPO_RE.match(s):
-        owner, repo = s.split("/")
-        return PackageSource(
-            raw=raw,
-            is_git=True,
-            location=f"https://github.com/{owner}/{repo}.git",
-            cache_name=repo,
-        )
+        return _git_source(raw, f"https://github.com/{s}.git")
     raise PackageError(
         f"cannot resolve source: {raw!r} "
         "(expected a git URL, owner/repo, or an existing path)"
@@ -94,26 +111,24 @@ def _git_fetch(url: str, dest: Path, ref: str | None) -> None:
     """
     if shutil.which("git") is None:
         raise PackageError("git is required to install from a remote source")
+    if ref is not None and (not ref or ref.startswith("-") or ":" in ref):
+        raise PackageError("expected one git branch, tag or commit ID")
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(dest), *args], check=True,
+                       capture_output=True, text=True)
+
     try:
-        if (dest / ".git").exists():
-            subprocess.run(
-                ["git", "-C", str(dest), "fetch", "--depth", "1", "origin",
-                 *( [ref] if ref else [] )],
-                check=True, capture_output=True, text=True,
-            )
-            target = ref or "FETCH_HEAD"
-            subprocess.run(
-                ["git", "-C", str(dest), "reset", "--hard", target],
-                check=True, capture_output=True, text=True,
-            )
-        else:
-            if dest.exists():
-                shutil.rmtree(dest)
-            cmd = ["git", "clone", "--depth", "1"]
-            if ref:
-                cmd += ["--branch", ref]
-            cmd += [url, str(dest)]
-            subprocess.run(cmd, check=True, capture_output=True, text=True)
+        if not (dest / ".git").exists():
+            dest.mkdir(parents=True, exist_ok=True)
+            if any(dest.iterdir()):
+                raise PackageError("unexpected files in the package cache")
+            git("init", "--quiet")
+            git("remote", "add", "origin", url)
+        # Clone --branch cannot accept a commit ID. Use the same explicit
+        # fetch on first install and refresh, including when a branch moved.
+        git("fetch", "--depth", "1", "--", "origin", ref or "HEAD")
+        git("reset", "--hard", "FETCH_HEAD")
     except subprocess.CalledProcessError as e:
         raise PackageError(f"git failed: {e.stderr.strip() or e}") from e
 
@@ -248,7 +263,19 @@ class RemoveReport:
     """What an uninstall actually deleted."""
 
     name: str
+    conduit_root: Path
     conduits_removed: list[str] = field(default_factory=list)
+
+
+def package_key(name: str, root: str) -> str:
+    """Return the lockfile key of ``name`` installed into one project.
+
+    Global installs use the plain package name.
+
+    :param name: package name.
+    :param root: the project's resolved ``conduits/`` directory.
+    """
+    return f"{name}@{root}"
 
 
 def read_lockfile(path: Path) -> dict:
@@ -269,7 +296,7 @@ def write_lockfile(path: Path, name: str, entry: dict) -> None:
     """Record (or replace) ``name``'s entry in the lockfile at ``path``.
 
     :param path: path to ``installed.json``.
-    :param name: package name (lockfile key).
+    :param name: lockfile key: a package name or a :func:`package_key`.
     :param entry: the package's recorded install metadata.
     """
     data = read_lockfile(path)
@@ -282,7 +309,7 @@ def delete_lockfile_entry(path: Path, name: str) -> dict | None:
     """Remove and return ``name``'s lockfile entry, or None if absent.
 
     :param path: path to ``installed.json``.
-    :param name: package name (lockfile key).
+    :param name: lockfile key: a package name or a :func:`package_key`.
     """
     data = read_lockfile(path)
     entry = data.pop(name, None)

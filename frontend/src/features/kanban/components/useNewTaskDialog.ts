@@ -1,3 +1,4 @@
+import { useLaunchPreview } from "@/features/dashboard/components/launch-preview";
 import { useState, useEffect } from "react";
 import { useConduits, getConduitSync } from "@/services/ConduitProvider";
 import { useTaskStore } from "@/runner";
@@ -5,6 +6,7 @@ import { createTask, updateTaskData } from "@/runner/engine";
 import { loadProjects } from "@/services/storage/projects";
 import { submittedInputs, type ConduitTask, type ToolType } from "@/types/conduit";
 import type { Task } from "@/types/task";
+import { toolLabel } from "@/constants/tools";
 
 export type Step = "pick" | "conduit-select" | "conduit-inputs" | "task-nodes" | "node-detail" | "run-task";
 
@@ -27,6 +29,10 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
   const conduit = getConduitSync(selectedConduit, conduits) ?? conduits[0];
   const [values, setValues] = useState<Record<string, string>>({});
   const [runPath, setRunPath] = useState("");
+  const current = step === "run-task" && editTask ? getConduitSync(editTask.name, conduits) : conduit;
+  const preview = useLaunchPreview(
+    open && (step === "run-task" || step === "conduit-inputs") ? current : undefined, runPath,
+  );
   const [selectedProjectId, setSelectedProjectId] = useState(projectId);
   const [runPrompt, setRunPrompt] = useState("");
   const [nodes, setNodes] = useState<ConduitTask[]>([]);
@@ -45,9 +51,10 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
     if (isEditing && editTask) {
       setStep("run-task");
       setSelectedConduit(editTask.name);
-      setValues({ ...(editTask.inputs ?? {}) });
       const c = getConduitSync(editTask.name, conduits);
-      setRunPath(editTask.runPath ?? editTask.inputs?.runPath ?? c?.runPath ?? "");
+      const changed = editTask.recipeScope !== c?.recipeScope;
+      setValues(changed ? {} : { ...(editTask.inputs ?? {}) });
+      setRunPath(changed ? c?.runPath ?? "" : editTask.runPath ?? c?.runPath ?? "");
       setRunPrompt(editTask.prompt ?? "");
       setSelectedProjectId(editTask.projectId);
     } else {
@@ -78,7 +85,9 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
       name: conduit.name,
       projectId: selectedProjectId,
       inputs: submittedInputs(conduit, values),
-      runPath: runPath || undefined,
+      runPath: (preview.data?.runPath ?? runPath) || undefined,
+      recipeScope: conduit.recipeScope,
+      launchDigest: preview.data?.launchDigest,
     });
     onOpenChange(false);
     reset();
@@ -91,7 +100,10 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
     updateTaskData(editTask.name, {
       inputs: editConduit ? submittedInputs(editConduit, values) : undefined,
       prompt: isCustom ? runPrompt || undefined : undefined,
-      runPath: runPath || undefined,
+      runPath: (preview.data?.runPath ?? runPath) || undefined,
+      recipeScope: editConduit?.recipeScope,
+      launchDigest: preview.data?.launchDigest,
+      needsReview: false,
     });
     // Delegate the run to the kanban layer so the "run" button follows the
     // exact same path as dragging into "in progress" (startTask + conduitRun).
@@ -109,8 +121,8 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
 
   const saveNode = () => {
     const errors: Record<string, string> = {};
-    if (!nodeForm.name.trim()) errors.name = "Name is required";
-    if (!nodeForm.description.trim()) errors.description = "Description is required";
+    if (!nodeForm.name.trim()) errors.name = "It needs a name";
+    if (!nodeForm.description.trim()) errors.description = "It needs a description";
     if (Object.keys(errors).length) { setFieldErrors(errors); return; }
     setFieldErrors({});
 
@@ -174,16 +186,16 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
 
   const stepTitle = () => {
     if (isEditing) return editTask!.name;
-    return step === "pick" ? "new task" : step === "node-detail" ? "configure task" : "new task";
+    return step === "conduit-inputs" ? conduit.name : step === "node-detail" ? toolLabel(selectedTool) : "Add to the board";
   };
 
   const stepDesc = () => {
-    if (step === "pick") return "choose type";
-    if (step === "conduit-select") return "pick a conduit";
-    if (step === "conduit-inputs") return `fill inputs · ${conduit.name}`;
-    if (step === "task-nodes") return "add nodes to build your task";
-    if (step === "node-detail") return "configure this task";
-    if (step === "run-task") return "configure & run";
+    if (step === "pick") return "It waits in To do until you start it.";
+    if (step === "conduit-select") return "Which workflow?";
+    if (step === "conduit-inputs") return conduit.description || "What it needs to start.";
+    if (step === "task-nodes") return "What does it?";
+    if (step === "node-detail") return "Say what it has to do.";
+    if (step === "run-task") return editTask?.description || "Check it, then run it.";
     return "";
   };
 
@@ -201,6 +213,7 @@ export function useNewTaskDialog({ open, onOpenChange, editTask, projectId, onRu
   };
 
   return {
+    preview,
     step,
     setStep,
     fieldErrors,

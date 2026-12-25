@@ -1,9 +1,14 @@
 """ACP agent registry — snapshot loading and launch-command derivation."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from flow_atelier.services.executor.acp_registry import (
     SNAPSHOT_PATH,
@@ -12,6 +17,7 @@ from flow_atelier.services.executor.acp_registry import (
     load_registry,
     platform_key,
     trim_registry,
+    without_npx,
     write_snapshot,
 )
 
@@ -300,6 +306,43 @@ class TestInstalledAdapters:
         )
         assert spec.kind == "npx"
         assert spec.argv[:2] == ("npx", "-y")
+
+    @pytest.mark.skipif(shutil.which("npx") is None, reason="needs npx")
+    def test_a_package_that_npx_has_runs_without_it(self, tmp_path, monkeypatch) -> None:
+        """Real npx puts a local package where this looks for it, and both run the same."""
+        source = tmp_path / "source"
+        source.mkdir()
+        (source / "package.json").write_text(json.dumps(
+            {"name": "demo-acp", "version": "1.2.3", "bin": "run.js"}))
+        (source / "run.js").write_text(
+            "#!/usr/bin/env node\nconsole.log('ran', process.argv.slice(2).join())\n")
+        npm = "npm.cmd" if os.name == "nt" else "npm"
+        monkeypatch.setenv("npm_config_cache", str(tmp_path / "cache"))
+        packed = subprocess.run([npm, "pack", str(source)], cwd=tmp_path, check=True,
+                                capture_output=True, text=True).stdout.strip()
+        command = ["npx", "-y", "demo-acp@1.2.3", "--acp"]
+        assert without_npx(command) == command
+        # npx names a folder by what it was asked for, and here that is a file.
+        subprocess.run([shutil.which("npx"), "-y", "--package", str(tmp_path / packed),
+                        "demo-acp"], check=True, capture_output=True)
+        [folder] = (tmp_path / "cache/_npx").iterdir()
+        named = folder.with_name(hashlib.sha512(b"demo-acp@1.2.3").hexdigest()[:16])
+        folder.rename(named)
+        direct = without_npx(command)
+        assert Path(direct[0]).parent == named / "node_modules/.bin"
+        assert subprocess.run(direct, check=True, capture_output=True,
+                              text=True).stdout.strip() == "ran --acp"
+        # A download that is not over yet.
+        (named / "node_modules/.package-lock.json").unlink()
+        assert without_npx(command) == command
+
+    @pytest.mark.parametrize("command", [
+        ["npx", "-y"], ["npx", "-y", "demo"], ["npx", "-y", "demo@latest"],
+        ["npx", "-y", "@scope/demo"], ["npx", "demo@1.2.3"], ["demo", "--acp"], ["demo"],
+    ])
+    def test_other_commands_stay_as_they_are(self, command) -> None:
+        """Only an exact version is known to be the one npx would run."""
+        assert without_npx(command) == command
 
     def test_install_reports_a_failing_npm(self, tmp_path, monkeypatch) -> None:
         """A failed npm install raises with npm's own explanation."""

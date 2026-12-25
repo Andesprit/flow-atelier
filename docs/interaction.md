@@ -123,7 +123,10 @@ atelier ask "Help me choose a test strategy" --path . --harness codex --json
 ```
 
 A finished turn returns `{"flow_id":"…","status":"completed","answer":"…"}`.
-A follow-up returns `{"flow_id":"…","status":"needs_input","question":"…","request_id":"…"}`.
+A follow-up returns `{"flow_id":"…","status":"needs_input","question":"…","request_id":"…","permissions":"…"}`,
+with the permission level the answer turn will use. Both also carry what the
+flow recorded for its last turn: `harness`, `duration_seconds`, and `usage` when
+the agent reports it.
 Read the turn again or answer it in a later process from the same project store.
 
 ```sh
@@ -141,6 +144,23 @@ or load for follow-ups. If it cannot restore that session, the command reports
 an error on stderr before sending the reply. Starting an answer turn consumes
 the pending question. If the session is unavailable or the adapter crashes,
 you cannot retry that reply.
+
+`--json` never reads stdin. Without `--json` and without a terminal, each line
+piped in answers one question, as before. When the next line is not there,
+because stdin is closed, is `/dev/null`, or has ended, the question is saved
+instead of failing the turn. Atelier prints its `flow_id:`, its `request_id:` and
+the command that answers it, and exits with 0. Every other ending has the exit
+code `--json` gives it, and a turn refused for usage fails at once. A pipe that
+stays open but sends nothing cannot be told from an answer still being written,
+so the turn waits for it. Redirect stdin from `/dev/null`, or use `--json`.
+
+```sh
+atelier ask "Help me choose a test strategy" --path . --harness codex < /dev/null
+```
+
+To let one agent hand work to another this way, install the
+`delegate-via-atelier` skill from
+[flow-atelier-skills](https://github.com/Andesprit/flow-atelier-skills).
 
 A pending question has no deadline and holds no runner process. Cancel it with
 `atelier ask "$flow_id" --cancel --json`. During an active turn, use

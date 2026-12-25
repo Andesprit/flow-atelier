@@ -7,14 +7,10 @@ import { cn } from "@lib/cn";
 
 /**
  * Opt in to desktop notifications for runs. The browser's permission prompt
- * only ever appears from this click, never from a run or a page load. Absent
- * where the Notification API is missing (iOS Safari outside a home-screen
- * app, a page served over plain http on a LAN address).
+ * only ever appears from `toggle`, on a click, never from a run or a page load.
  */
-export function NotifyToggle({ className }: { className?: string }) {
+export function useNotify() {
   const [on, setOn] = useState(notificationsOn);
-  if (typeof Notification === "undefined") return null;
-
   const toggle = async () => {
     if (on) {
       // Only the local choice; the browser permission is the person's to keep.
@@ -35,6 +31,17 @@ export function NotifyToggle({ className }: { className?: string }) {
     }
     // A dismissed prompt leaves the permission undecided: stay off, say nothing.
   };
+  return {
+    // Missing in iOS Safari outside a home-screen app, and on a page served over plain http on a LAN address.
+    supported: typeof Notification !== "undefined",
+    on,
+    toggle,
+  };
+}
+
+export function NotifyToggle({ className }: { className?: string }) {
+  const { supported, on, toggle } = useNotify();
+  if (!supported) return null;
 
   const label = on
     ? "Turn off run notifications"
@@ -49,7 +56,7 @@ export function NotifyToggle({ className }: { className?: string }) {
       title={label}
       data-testid="notify-toggle"
       className={cn(
-        "inline-flex size-11 shrink-0 items-center justify-center rounded-sm border border-border text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary",
+        "inline-flex size-11 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:size-8 pointer-coarse:size-11 focus-visible:outline-2 focus-visible:outline-primary",
         on && "text-primary",
         className,
       )}

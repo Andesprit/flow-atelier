@@ -3,7 +3,6 @@ import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-libra
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import RunPage, { defaultTask } from "@/pages/Run";
 import { applyTaskLogUpdate } from "@/features/run/feed";
-import { hereBox, layoutRunMap, NODE_W } from "@/features/run/layout";
 import type { RunFeedHandlers } from "@/services/api/runs";
 import type { RunTask, RunView, TaskLog } from "@/types/run";
 
@@ -226,12 +225,12 @@ describe("run page", () => {
 
   it("opens the sub-run a conduit round started", async () => {
     renderAt(`/runs/${VIEW.flowId}?task=nest`);
-    const links = await screen.findAllByText("Open sub-run →");
+    const links = await screen.findAllByText("Open this run →");
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
       "/runs/20260925_aaaaaaaa_child",
       "/runs/20260925_bbbbbbbb_child",
     ]);
-    expect(screen.getByText("Running as a sub-run. Open it to follow each step.")).toBeTruthy();
+    expect(screen.getByText("Running as a run of its own. Open it to follow each step.")).toBeTruthy();
 
     fireEvent.click(links[1]);
 
@@ -257,6 +256,19 @@ describe("run page", () => {
     renderAt(`/runs/${VIEW.flowId}`);
     expect(await screen.findByText("44 passed")).toBeTruthy();
     expect(feeds[0].watched).toEqual(["run_tests"]);
+  });
+});
+
+describe("a run that asks", () => {
+  it("says so in its heading and on its drawing", async () => {
+    onOpen = (feed) => feed.handlers.onFlow({
+      ...VIEW, status: "running", currentTasks: ["ok"],
+      tasks: [task({ name: "build", status: "completed" }), task({ name: "ok", tool: "tool:hitl", status: "running", dependsOn: ["build"] })],
+    });
+    renderAt(`/runs/${VIEW.flowId}`);
+    expect((await screen.findByTestId("run-status")).textContent).toContain("Needs you");
+    expect(screen.getByTestId("run-map-node-ok").textContent).toContain("Needs you");
+    expect(screen.getByTestId("run-map-node-build").textContent).toContain("Done");
   });
 });
 
@@ -295,31 +307,5 @@ describe("defaultTask", () => {
     expect(defaultTask({ ...VIEW, tasks, currentTasks: ["c"] })).toBe("c");
     expect(defaultTask({ ...VIEW, tasks, currentTasks: [] })).toBe("b");
     expect(defaultTask({ ...VIEW, tasks: [task({ name: "a" })], currentTasks: [] })).toBe("a");
-  });
-});
-
-describe("layoutRunMap", () => {
-  it("puts each task one column right of its deepest dependency", () => {
-    const layout = layoutRunMap([
-      task({ name: "a" }),
-      task({ name: "b", dependsOn: ["a"] }),
-      task({ name: "c", dependsOn: ["a"] }),
-      task({ name: "d", dependsOn: ["b", "c"] }),
-    ]);
-    const x = Object.fromEntries(layout.nodes.map((n) => [n.name, n.x]));
-    expect(x.b).toBe(x.c);
-    expect(x.b).toBeGreaterThan(x.a);
-    expect(x.d).toBeGreaterThan(x.b);
-    expect(layout.edges.map((e) => `${e.from}->${e.to}`)).toEqual(["a->b", "a->c", "b->d", "c->d"]);
-    expect(layout.width).toBeGreaterThanOrEqual(x.d + NODE_W);
-  });
-
-  it("frames only the tasks running now", () => {
-    const { nodes } = layoutRunMap([task({ name: "a" }), task({ name: "b", dependsOn: ["a"] })]);
-    const box = hereBox(nodes, ["b"])!;
-    const b = nodes.find((n) => n.name === "b")!;
-    expect(box.x).toBeLessThan(b.x);
-    expect(box.x + box.width).toBeGreaterThan(b.x + NODE_W);
-    expect(hereBox(nodes, [])).toBeUndefined();
   });
 });

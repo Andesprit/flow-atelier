@@ -8,6 +8,11 @@ from tests.cli.test_agent_binding_workflow import Project
 
 def _project(tmp_path):
     project = Project(tmp_path)
+    project.extras["claude-code"] = {"modes": {
+        "current": "default",
+        "available": [{"id": m, "name": m} for m in ("default", "plan", "bypassPermissions")],
+    }}
+    project.apply_agents()
     created = project.cli("create", "ship", "--template", "fix-loop")
     assert created.returncode == 0, created.stdout + created.stderr
     (project.work / "check.sh").write_text(

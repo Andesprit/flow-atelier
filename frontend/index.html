@@ -1,32 +1,40 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="theme-color" content="#1a1611" />
+    <meta name="theme-color" content="#f1f4f1" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/pwa/icon-192.png" />
     <!-- Fonts are bundled by the app entry (src/main.tsx), not fetched from a
          CDN — this UI must render offline. -->
-    <title>flow-atelier</title>
-    <!-- Applies the stored theme before first paint. ThemeContext also sets
-         this, but it does so in an effect, so a light-theme reader used to get
-         a full dark flash on every load. Kept inline and tiny on purpose: as an
-         external module it would not run before paint either. -->
+    <title>Flow Atelier</title>
+    <!-- Puts the theme on before the first picture, as src/theme/look.ts left it here. Without it
+         a page in dark colours would begin with a white flash. Kept inline and small on purpose:
+         a module would not run before that picture either. -->
     <script>
-      try {
-        var t = localStorage.getItem("atelier.theme");
-        if (t === "light" || t === "dark") {
-          document.documentElement.setAttribute("data-theme", t);
-        }
-      } catch (e) {
-        /* storage blocked; the dark default in the html tag stands */
-      }
+      (function () {
+        var root = document.documentElement, paint;
+        try { paint = JSON.parse(localStorage.getItem("atelier.paint")); } catch (e) { /* storage blocked */ }
+        var tone = paint && paint.tone;
+        var dark = tone === "dark" || (tone !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        root.setAttribute("data-theme", dark ? "dark" : "light");
+        var worn = paint && paint[dark ? "dark" : "light"];
+        if (!worn) return;
+        root.setAttribute("data-theme", worn.night ? "dark" : "light");
+        root.setAttribute("data-picture", worn.picture);
+        document.querySelector("meta[name=theme-color]").content = worn.side;
+        var sheet = document.createElement("style");
+        sheet.id = "look";
+        sheet.textContent = worn.css;
+        document.head.appendChild(sheet);
+      })();
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Until the app takes this place. The styles are here before it. -->
+    <div id="root"><p style="position:fixed;inset:0;display:grid;place-items:center;margin:0;color:var(--color-muted-foreground)">Opening Atelier…</p></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -162,6 +162,8 @@ def _render_step(step: IntermediateStep, task: str = "") -> Text:
         t.append("  ")
     if step.kind == StepKind.interaction:
         t.append(step.text)
+    elif step.kind == StepKind.message:
+        t.append(_redact(step.text.strip()))
     elif step.kind == StepKind.thinking:
         truncated = step.text[:120] + ("..." if len(step.text) > 120 else "")
         t.append("💭 ", style="dim italic")
@@ -572,7 +574,7 @@ def render_run_footer(events: list[TaskEvent], console: Console) -> None:
         parts.append(f"[yellow]⚠{unmet} condition not met[/yellow]")
     summary = "  ".join(parts) if parts else "—"
     console.print(
-        f"[dim]{summary}  ·  total {_format_duration_seconds(total_dur)}[/dim]"
+        f"[dim]{summary}  ·  summed task time {_format_duration_seconds(total_dur)}[/dim]"
     )
 
 
@@ -700,6 +702,8 @@ def _render_planned_task(task: PlannedTask, console: Console, indent: str = "") 
         head.append(f"  ⇄ --agent (recipe: {task.recipe_tool})", style="cyan")
     if task.permissions:
         head.append(f"  permissions: {task.permissions}", style="dim")
+    if task.approval:
+        head.append("  approval: only yes continues", style="yellow")
     if task.isolated:
         head.append("  ⌂ --worktree (own checkout)", style="green")
     if task.is_loop and task.loop_text:

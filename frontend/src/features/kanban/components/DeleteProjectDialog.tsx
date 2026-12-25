@@ -42,18 +42,18 @@ export function DeleteProjectDialog({ open, onOpenChange, projectName, hasHistor
           <>
             <DialogHeader>
               <DialogTitle>
-                delete <em className="text-primary not-italic">{projectName}</em>?
+                Delete {projectName}?
               </DialogTitle>
               <DialogDescription>
-                Are you sure you want to delete this project?
+                Its cards go with it.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-                cancel
+                Cancel
               </Button>
               <Button type="button" variant="destructive" size="sm" onClick={handleFirstConfirm}>
-                delete
+                Delete
               </Button>
             </DialogFooter>
           </>
@@ -61,15 +61,15 @@ export function DeleteProjectDialog({ open, onOpenChange, projectName, hasHistor
           <>
             <DialogHeader>
               <DialogTitle>
-                this cannot be <em className="text-destructive not-italic">undone</em>
+                This cannot be undone
               </DialogTitle>
               <DialogDescription>
-                Your completed flows will be removed if you delete this project.
+                The cards of what is done go too. The records of the runs stay on this computer.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-                cancel
+                Cancel
               </Button>
               <Button
                 type="button"
@@ -80,7 +80,7 @@ export function DeleteProjectDialog({ open, onOpenChange, projectName, hasHistor
                   onOpenChange(false);
                 }}
               >
-                permanently delete
+                Permanently delete
               </Button>
             </DialogFooter>
           </>

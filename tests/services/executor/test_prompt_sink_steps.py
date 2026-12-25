@@ -61,6 +61,22 @@ class TestDisplayStep:
 
         assert output.index("used 1 tool") < output.index("now I can summarize")
 
+    async def test_tool_lines_never_share_a_line_with_streamed_text(self) -> None:
+        """An interactive agent talks, works, then talks: three separate lines."""
+        sink, buf = _make_sink()
+        await sink.display("I will ")
+        await sink.display("check.")
+        await sink.display_step(
+            IntermediateStep(kind=StepKind.tool_call, tool_name="Bash")
+        )
+        await sink.display("It passed.")
+        lines = [line for line in buf.getvalue().splitlines() if line.strip()]
+
+        assert lines[0] == "I will check."
+        assert "using tools" in lines[1]
+        assert "used 1 tool" in lines[2]
+        assert lines[3] == "It passed."
+
     async def test_failed_tool_result_still_surfaces(self) -> None:
         """Failures must not be swallowed by the burst collapsing."""
         sink, buf = _make_sink()

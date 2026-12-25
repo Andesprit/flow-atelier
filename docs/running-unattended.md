@@ -6,6 +6,14 @@ checkout to work in, and somewhere to keep the run's history. This guide
 sets up all three as a Cloud Run job. The image and entry point it uses are
 in [`examples/cloud-run/`](https://github.com/Andesprit/flow-atelier/tree/main/docs/examples/cloud-run).
 
+This is an advanced, self-managed deployment with your own credentials.
+Flow Atelier Remote runs approved workflows on a paired computer and does
+not need this Cloud Run setup. For a shared or commercial integration, check
+[Anthropic's integration rules](https://code.claude.com/docs/en/legal-and-compliance)
+and [Codex authentication](https://learn.chatgpt.com/docs/non-interactive-mode)
+before deploying. Keep personal sessions out of shared jobs. Use credentials
+your provider supports for the workload.
+
 ## How the pieces fit
 
 | Piece | Where it comes from |
@@ -120,6 +128,8 @@ Use `atelier run --json` in a job script to capture the exact flow it started.
 Progress and recovery hints stream to stderr. Stdout contains one JSON object
 with `flow_id` and `status`, including when a task fails. A completed run
 exits 0, a failed run exits 1, and a run stopped by `atelier stop` exits 143.
+With no one to answer, an [approval](reference/conduit-yaml.md#asking-for-approval)
+is rejected: the run fails and the object adds `"reason":"approval_rejected"`.
 If the command rejects the request before execution starts, stdout is empty
 and stderr carries a JSON error.
 

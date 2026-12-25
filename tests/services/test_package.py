@@ -1,4 +1,7 @@
 """Package service tests (source resolution, fetch, manifest parse)."""
+import subprocess
+from pathlib import Path
+
 import pytest
 
 from flow_atelier.schemas.package import PackageManifest
@@ -64,7 +67,7 @@ def test_resolve_owner_repo_to_github_url():
     assert src.location == (
         "https://github.com/goldenguille/autonomous-projects.git"
     )
-    assert src.cache_name == "autonomous-projects"
+    assert Path(src.cache_name).name == "autonomous-projects"
 
 
 def test_resolve_git_url_keeps_url_and_derives_cache_name():
@@ -72,7 +75,7 @@ def test_resolve_git_url_keeps_url_and_derives_cache_name():
     src = resolve_source("https://github.com/owner/repo.git")
     assert src.is_git is True
     assert src.location == "https://github.com/owner/repo.git"
-    assert src.cache_name == "repo"
+    assert Path(src.cache_name).name == "repo"
 
 
 def test_resolve_local_path(tmp_path):
@@ -118,6 +121,38 @@ def test_fetch_git_without_git_on_path_raises(tmp_path, monkeypatch):
     src = resolve_source("owner/repo")
     with pytest.raises(PackageError, match="git is required"):
         fetch_source(src, tmp_path / "cache")
+
+
+@pytest.mark.parametrize("url", [
+    r"C:\projects\alice\tools.git",
+    r"\\server\share\alice\tools.git",
+    "git@example.test:tools.git",
+])
+def test_cache_name_preserves_only_the_repo_leaf_on_all_platforms(url):
+    from pathlib import PureWindowsPath
+
+    src = resolve_source(url)
+    assert src.location == url
+    cache = PureWindowsPath(src.cache_name)
+    assert len(cache.parts) == 2 and not cache.drive and cache.name == "tools"
+
+
+def test_same_named_git_repos_do_not_share_a_cache(tmp_path):
+    """Fetching bob/tools after alice/tools returns Bob's files, not Alice's clone."""
+    cache = tmp_path / "cache"
+    for owner in ("alice", "bob", "alice"):
+        repo = tmp_path / owner / "tools.git"
+        if not repo.exists():
+            repo.mkdir(parents=True)
+            (repo / "OWNER").write_text(owner)
+            for args in (
+                ["init", "-q"], ["add", "."],
+                ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "x"],
+            ):
+                subprocess.run(["git", "-C", str(repo), *args], check=True)
+        dest = fetch_source(resolve_source(str(repo)), cache)
+        assert (dest / "OWNER").read_text() == owner
+        assert dest.name == "tools"
 
 
 def test_read_package_declared_manifest(tmp_path):
@@ -185,3 +220,34 @@ def test_delete_lockfile_entry_removes_and_returns(tmp_path):
     assert entry == {"source": "x"}
     assert read_lockfile(path) == {"other": {"source": "y"}}
     assert delete_lockfile_entry(path, "missing") is None
+
+
+def test_install_exact_commit_then_refresh_a_moving_branch(tmp_path):
+    repo = tmp_path / "example.git"
+    repo.mkdir()
+
+    def git(*args):
+        return subprocess.check_output([
+            "git", "-C", str(repo), "-c", "user.name=T",
+            "-c", "user.email=t@example.invalid", *args,
+        ], text=True).strip()
+
+    git("init", "-q", "-b", "main")
+    source = resolve_source(str(repo))
+    cache = tmp_path / "cache"
+    (repo / "example.txt").write_text("one")
+    git("add", ".")
+    git("commit", "-qm", "one")
+    revision = git("rev-parse", "HEAD")
+    git("tag", "v1")
+    (repo / "example.txt").write_text("two")
+    git("commit", "-qam", "two")
+    for ref, expected in ((revision, "one"), ("main", "two"), ("v1", "one"), (None, "two")):
+        dest = fetch_source(source, cache, ref=ref)
+        assert (dest / "example.txt").read_text() == expected
+    (repo / "example.txt").write_text("three")
+    git("commit", "-qam", "three")
+    assert (fetch_source(source, cache, ref="main") / "example.txt").read_text() == "three"
+    with pytest.raises(PackageError):
+        fetch_source(source, cache, ref="missing")
+    assert (dest / "example.txt").read_text() == "three"

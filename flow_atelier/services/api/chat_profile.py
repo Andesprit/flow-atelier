@@ -13,7 +13,10 @@ from flow_atelier.services.api.chat_cli import sandbox
 from flow_atelier.services.executor.acp_registry import INSTALL_DIRNAME, installed_executable
 from flow_atelier.services.executor.login_files import replace_private, write_back_login
 
-PACKAGES = ("@agentclientprotocol/claude-agent-acp@0.62.0", "@agentclientprotocol/codex-acp@1.1.7")
+PACKAGES = (
+    "@agentclientprotocol/claude-agent-acp@0.119.0",
+    "@agentclientprotocol/codex-acp@2.16.1",
+)
 
 
 def supported(atelier, executor) -> bool:

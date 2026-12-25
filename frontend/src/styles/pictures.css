@@ -1,0 +1,258 @@
+/* What a theme draws under the list and beside a flow (`picture` in src/theme/themes.ts).
+   A shape in a colour of the theme is a mask over that colour. The rest has colours of its own.
+   A file is only read when its theme is on. */
+
+.flow-hills::before,
+.flow-hills::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+:root[data-picture="hills"] {
+  .flow-hills::before {
+    background: var(--color-hill-far);
+    mask: url("../assets/pictures/hills-far.svg?no-inline") center bottom / cover no-repeat;
+  }
+  .flow-hills::after {
+    background: var(--color-hill-near);
+    mask: url("../assets/pictures/hills-near.svg?no-inline") center bottom / cover no-repeat;
+  }
+}
+
+:root[data-picture="valley"] {
+  --trees: url("../assets/pictures/valley-trees.svg?no-inline");
+  --wood: url("../assets/pictures/valley-wood.svg?no-inline");
+  --far: url("../assets/pictures/valley-far.svg?no-inline");
+  --meadow: url("../assets/pictures/valley-meadow.svg?no-inline");
+  --sky: url("../assets/pictures/valley-sky.svg?no-inline");
+  --houses: url("../assets/pictures/valley-houses.svg?no-inline");
+  --edge: url("../assets/pictures/valley-edge.svg?no-inline");
+  --bank: color-mix(in srgb, var(--color-land) 78%, var(--color-ok));
+  --bed: color-mix(in srgb, var(--color-land) 45%, var(--color-background));
+  --air: #cfe9f2;
+  --lake: 64px;
+
+  .flow-hills {
+    background: var(--far) center bottom / cover no-repeat;
+  }
+  .flow-hills::before {
+    background: var(--color-land);
+    mask: url("../assets/pictures/valley-ground.svg?no-inline") center bottom / cover no-repeat;
+  }
+  .flow-hills::after {
+    background: var(--wood) center bottom / cover no-repeat;
+  }
+  @media (min-height: 760.1px) {
+    .flow-list {
+      padding-bottom: 88px;
+    }
+  }
+  .flow-ground {
+    background: var(--color-land);
+    border-color: transparent;
+    --color-muted: var(--bank);
+    --color-muted-foreground: var(--color-foreground);
+  }
+
+  /* A flow in the list is a tree. The colour of its dot still says how it is doing. */
+  .flow-shape {
+    width: 30px;
+    height: 43.2px;
+    margin: -5px -3px;
+    background: var(--trees) calc(var(--state, var(--tree)) * -30px) 0 / 300px 43.2px no-repeat;
+  }
+  .flow-shape path {
+    display: none;
+  }
+  .flow-shape:is([data-shape="failed"], [data-shape="stopped"]) {
+    --state: 8;
+  }
+  .flow-shape[data-shape="new"] {
+    --state: 9;
+  }
+  .flow-shape circle {
+    transform: translate(18px, 28px);
+    cx: 0;
+    cy: 0;
+  }
+
+  .flow-sky {
+    height: 6.5rem;
+    padding-bottom: 3rem;
+    /* For what lies over the tabs that do not fit. */
+    --color-background: var(--air);
+    border-color: transparent;
+    background: var(--sky) center bottom / auto 6.5rem no-repeat border-box var(--air);
+  }
+
+  /* The meadow scrolls with what is said. */
+  .flow-room {
+    position: relative;
+  }
+  .flow-room,
+  .flow-foot {
+    --room: 154px;
+    --main: 46px;
+    --side: 92px;
+    --meadow-width: 138px;
+    --river: 15px;
+  }
+  .flow-room::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: var(--meadow-width);
+    background: var(--meadow) 0 0 / var(--meadow-width) auto repeat-y var(--color-land);
+    mask: var(--edge) 0 0 / var(--meadow-width) auto repeat-y;
+  }
+  /* Its shore, above what is not said yet. */
+  .flow-foot::before {
+    content: "";
+    position: absolute;
+    top: -9px;
+    left: 0;
+    width: 100%;
+    max-width: calc(var(--meadow-width) + 4px);
+    height: 18px;
+    border-radius: 50% 50% 0 0 / 60% 40% 0 0;
+    background: var(--color-background);
+  }
+
+  .flow-room .flow-row::before,
+  .flow-foot .flow-row::before {
+    left: calc(var(--main) - var(--room) - var(--river) / 2 - 3px);
+    width: calc(var(--river) + 6px);
+    border-inline: 3px solid var(--bank);
+    background-color: var(--color-water);
+    background-clip: padding-box;
+  }
+  .flow-room .flow-row[data-line="half"]::before,
+  .flow-foot .flow-row[data-line="half"]::before {
+    background: linear-gradient(var(--color-water) var(--at), var(--bed) var(--at)) padding-box;
+  }
+  .flow-room .flow-row[data-line="wait"]::before,
+  .flow-foot .flow-row[data-line="wait"]::before {
+    background-color: var(--bed);
+  }
+  .flow-foot .flow-row::before {
+    top: -12px;
+    border-color: transparent;
+  }
+  .flow-room .flow-row[data-line="from"]::before {
+    border-radius: 99px 99px 0 0;
+  }
+  /* It is over: the river comes to a lake. */
+  .flow-room .flow-row[data-line="end"] {
+    padding-bottom: 14px;
+  }
+  .flow-room .flow-row[data-line="end"]::before {
+    bottom: 20px;
+    border-radius: 0;
+    background: var(--color-water) padding-box;
+  }
+  .flow-room .flow-row[data-line="end"]::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: calc(var(--main) - var(--room) - var(--lake) / 2);
+    width: var(--lake);
+    height: calc(var(--lake) * 0.4);
+    border: 3px solid var(--bank);
+    border-top-color: transparent;
+    border-radius: 50%;
+    background: var(--color-water);
+  }
+  .flow-side::after {
+    left: calc(var(--side) - var(--room) - 4px);
+    width: 8px;
+    background: var(--color-water);
+  }
+  .flow-bend path {
+    stroke: var(--color-water);
+    stroke-width: 8;
+  }
+
+  /* What is done is a house on the bank. */
+  .flow-mark {
+    box-shadow: none;
+  }
+  .flow-mark[data-mark="done"] {
+    left: calc(var(--main) - var(--room) + 44px);
+    width: 48px;
+    height: 48px;
+    margin-top: -9px;
+    border-radius: 0;
+    background: var(--houses) 0 0 / 96px 48px no-repeat;
+  }
+  .flow-mark[data-mark="done"][data-beside] {
+    left: calc(var(--side) - var(--room) + 28px);
+    width: 40px;
+    height: 40px;
+    background: var(--houses) -40px 0 / 80px 40px no-repeat;
+  }
+  .flow-mark[data-mark="done"] svg {
+    display: none;
+  }
+  .flow-mark[data-mark="wait"] {
+    border-color: var(--bank);
+  }
+  .flow-mark:is([data-mark="you"], [data-mark="dot"]) {
+    background: var(--color-background);
+    border: 4px solid var(--color-flow);
+  }
+}
+
+:root[data-picture="valley"][data-theme="dark"] {
+  --trees: url("../assets/pictures/valley-trees-dark.svg?no-inline");
+  --wood: url("../assets/pictures/valley-wood-dark.svg?no-inline");
+  --far: url("../assets/pictures/valley-far-dark.svg?no-inline");
+  --meadow: url("../assets/pictures/valley-meadow-dark.svg?no-inline");
+  --sky: url("../assets/pictures/valley-sky-dark.svg?no-inline");
+  --houses: url("../assets/pictures/valley-houses-dark.svg?no-inline");
+  --air: #152a3a;
+}
+
+@container flow (max-width: 700px) {
+  :root[data-picture="valley"] {
+    .flow-room,
+    .flow-foot {
+      --room: 74px;
+      --main: 20px;
+      --side: 48px;
+      --meadow-width: 62px;
+      --river: 11px;
+    }
+    .flow-room {
+      --lake: 40px;
+    }
+    .flow-room .flow-row[data-line="end"]::before {
+      bottom: 12px;
+    }
+    /* No place for trees between the water and the words. */
+    .flow-room::before {
+      background-image: none;
+    }
+    .flow-mark[data-mark="done"] {
+      left: calc(var(--main) - var(--room) + 24px);
+      width: 32px;
+      height: 32px;
+      margin-top: -4px;
+      background: var(--houses) 0 0 / 64px 32px no-repeat;
+    }
+    .flow-mark[data-mark="done"][data-beside] {
+      left: calc(var(--side) - var(--room));
+      width: 28px;
+      height: 28px;
+      background: var(--houses) -28px 0 / 56px 28px no-repeat;
+    }
+  }
+}
+@media (max-width: 700px) {
+  :root[data-picture="valley"] .flow-sky {
+    height: 5.5rem;
+    padding-bottom: 2rem;
+    background-size: auto 3.75rem;
+  }
+}

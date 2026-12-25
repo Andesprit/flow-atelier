@@ -36,8 +36,8 @@ def test_ws_subscribes_to_scheduler_bus_when_attached(env):
     with TestClient(app, base_url="http://127.0.0.1", headers={"host": "127.0.0.1"}) as client:
         with client.websocket_connect("/ws/run-conduit") as ws:
             # Broadcast a fake scheduled-run envelope through the bus.
-            asyncio.run(
-                bus.broadcast({"type": "scheduled_run_started", "flow_id": "F1"})
+            client.portal.call(
+                bus.broadcast, {"type": "scheduled_run_started", "flow_id": "F1"}
             )
             envelope = json.loads(ws.receive_text())
             assert envelope == {"type": "scheduled_run_started", "flow_id": "F1"}

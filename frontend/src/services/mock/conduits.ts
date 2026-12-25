@@ -22,7 +22,6 @@ export const conduits: Conduit[] = [
         description: "git log between refs",
         task: "git log --pretty=format:'%h %s' $from..$to",
         dependsOn: [],
-        position: { x: 80, y: 120 },
       },
       {
         name: "draft_notes",
@@ -30,7 +29,6 @@ export const conduits: Conduit[] = [
         description: "Draft user-facing notes grouped by area",
         task: "Summarise each commit under Features / Fixes / Internal.",
         dependsOn: ["collect_commits"],
-        position: { x: 320, y: 120 },
       },
       {
         name: "polish_notes",
@@ -38,7 +36,6 @@ export const conduits: Conduit[] = [
         description: "Tighten tone, strip AI scaffolding",
         task: "Rewrite to sound human. Strip em-dashes. Keep under 400 words.",
         dependsOn: ["draft_notes"],
-        position: { x: 560, y: 120 },
       },
       {
         name: "write_file",
@@ -46,7 +43,6 @@ export const conduits: Conduit[] = [
         description: "Write CHANGELOG.md",
         task: "printf '%s' \"$polish_notes\" > CHANGELOG.md",
         dependsOn: ["polish_notes"],
-        position: { x: 800, y: 120 },
       },
     ],
   },
@@ -66,7 +62,6 @@ export const conduits: Conduit[] = [
         description: "Build the service",
         task: "bun run build",
         dependsOn: [],
-        position: { x: 80, y: 160 },
       },
       {
         name: "code_review",
@@ -74,7 +69,6 @@ export const conduits: Conduit[] = [
         description: "Automated review of the diff since last deploy",
         task: "Review the diff. Output APPROVE or BLOCK with rationale.",
         dependsOn: ["build"],
-        position: { x: 320, y: 160 },
       },
       {
         name: "smoke_tests",
@@ -83,7 +77,6 @@ export const conduits: Conduit[] = [
         task: "bun test --smoke",
         dependsOn: ["code_review"],
         conditions: { "code_review": { kind: "match", pattern: "APPROVE" } },
-        position: { x: 560, y: 80 },
       },
       {
         name: "block_and_alert",
@@ -92,7 +85,6 @@ export const conduits: Conduit[] = [
         task: "bash scripts/alert.sh '$service blocked by review'",
         dependsOn: ["code_review"],
         conditions: { "code_review": { kind: "not_match", pattern: "APPROVE" } },
-        position: { x: 560, y: 260 },
       },
       {
         name: "deploy",
@@ -100,7 +92,6 @@ export const conduits: Conduit[] = [
         description: "Push to prod",
         task: "bun run deploy $service $ref",
         dependsOn: ["smoke_tests"],
-        position: { x: 800, y: 80 },
       },
     ],
   },
@@ -120,7 +111,6 @@ export const conduits: Conduit[] = [
         description: "Shallow clone",
         task: "git clone --depth 1 $url /tmp/repo",
         dependsOn: [],
-        position: { x: 80, y: 140 },
       },
       {
         name: "explore",
@@ -128,7 +118,6 @@ export const conduits: Conduit[] = [
         description: "Walk the tree and identify key modules",
         task: "Read the repo. List the 10 most important files with one-line rationale.",
         dependsOn: ["clone"],
-        position: { x: 320, y: 140 },
       },
       {
         name: "review_gate",
@@ -137,7 +126,6 @@ export const conduits: Conduit[] = [
         task: "Is the proposed outline correct for the target audience?",
         dependsOn: ["explore"],
         interactive: true,
-        position: { x: 560, y: 140 },
       },
       {
         name: "write_onboarding",
@@ -145,7 +133,6 @@ export const conduits: Conduit[] = [
         description: "Produce ONBOARDING.md",
         task: "Write ONBOARDING.md based on the confirmed outline.",
         dependsOn: ["review_gate"],
-        position: { x: 800, y: 140 },
       },
     ],
   },
@@ -164,7 +151,6 @@ export const conduits: Conduit[] = [
         description: "Pull open issues",
         task: "linear issues --project $project --state open",
         dependsOn: [],
-        position: { x: 80, y: 120 },
       },
       {
         name: "classify",
@@ -172,7 +158,6 @@ export const conduits: Conduit[] = [
         description: "Classify each issue",
         task: "For each issue, return one of: bug, feature, question, noise.",
         dependsOn: ["fetch_issues"],
-        position: { x: 320, y: 120 },
       },
       {
         name: "apply_labels",
@@ -180,7 +165,6 @@ export const conduits: Conduit[] = [
         description: "Apply labels via API",
         task: "linear label apply $classified",
         dependsOn: ["classify"],
-        position: { x: 560, y: 120 },
       },
     ],
   },
@@ -199,7 +183,6 @@ export const conduits: Conduit[] = [
         description: "pg_dump the main db",
         task: "pg_dump -Fc atelier > /tmp/snap.dump",
         dependsOn: [],
-        position: { x: 80, y: 140 },
       },
       {
         name: "upload",
@@ -207,7 +190,6 @@ export const conduits: Conduit[] = [
         description: "Push to cold storage",
         task: "rclone copy /tmp/snap.dump $bucket:",
         dependsOn: ["snapshot"],
-        position: { x: 320, y: 140 },
       },
       {
         name: "verify",
@@ -215,7 +197,6 @@ export const conduits: Conduit[] = [
         description: "Cross-check checksums and report",
         task: "Compare local and remote sha256. Flag any drift.",
         dependsOn: ["upload"],
-        position: { x: 560, y: 140 },
       },
     ],
   },
@@ -235,7 +216,6 @@ export const conduits: Conduit[] = [
         description: "Switch branches",
         task: "git checkout $branch",
         dependsOn: [],
-        position: { x: 80, y: 140 },
       },
       {
         name: "run_bench",
@@ -244,7 +224,6 @@ export const conduits: Conduit[] = [
         task: "./bench/run.sh --iters $iters",
         dependsOn: ["checkout"],
         repeat: 5,
-        position: { x: 320, y: 140 },
       },
       {
         name: "analyze",
@@ -252,7 +231,6 @@ export const conduits: Conduit[] = [
         description: "Hand off to the analysis conduit",
         task: "bench_analysis",
         dependsOn: ["run_bench"],
-        position: { x: 560, y: 140 },
       },
     ],
   },

@@ -337,11 +337,10 @@ def harness_install_cmd(
 ) -> None:
     """Install npx adapters so each agent task starts without ``npx``.
 
-    ``npx`` spends about a second per launch resolving a package it already
-    cached. This installs the exact version the registry pins into the
-    global atelier dir; every later launch runs that copy directly. Re-run
-    it after ``atelier harness sync`` pins a newer version, or launches fall
-    back to ``npx``. Logging into the agent stays yours.
+    ``npx`` downloads an agent when it is first used. This installs the exact
+    version the registry pins into the global atelier dir ahead of that, and
+    every launch runs that copy. Re-run it after ``atelier harness sync`` pins
+    a newer version, or the next launch goes through ``npx``. Logging into the agent stays yours.
 
     :param names: harness names, with or without the ``harness:`` prefix.
     """

@@ -6,6 +6,7 @@ import pytest
 from flow_atelier.core.atelier import Atelier
 from flow_atelier.schemas.log import ExecutionResult
 from flow_atelier.services.executor.base import ExecutorBase
+from flow_atelier.services.executor.hitl import ApprovalRejected
 
 PHRASE = "Build a reading list"
 PRD = "# Reading list PRD\n\nReaders can save a title.\n\nA saved title survives restart."
@@ -62,7 +63,7 @@ def workflow(tmp_path, monkeypatch):
     sender.chmod(0o755)
     monkeypatch.setenv("PATH", str(bindir) + os.pathsep + os.environ["PATH"])
 
-    async def run(idea=PHRASE, answer="APPROVE", *, overrides=None, agents=None):
+    async def run(idea=PHRASE, answer="yes", *, overrides=None, agents=None):
         async def respond(*_args, **_kwargs):
             return answer
         monkeypatch.setattr("flow_atelier.cli.rendering.multiline_input.multiline_input", respond)
@@ -75,8 +76,8 @@ def workflow(tmp_path, monkeypatch):
 
 async def test_rejected_phrase_leaves_target_untouched(workflow, capsys):
     run, target, planner, builder, _ = workflow
-    with pytest.raises(RuntimeError, match="approval"):
-        await run(answer="decline", overrides={"decision": "APPROVE"})
+    with pytest.raises(ApprovalRejected, match="approval rejected"):
+        await run(answer="decline", overrides={"decision": "yes"})
     assert PHRASE in planner.calls[0][1]
     assert "Acceptance criteria" in planner.calls[0][1]
     prompt = capsys.readouterr().out

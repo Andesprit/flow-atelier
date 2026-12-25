@@ -82,8 +82,13 @@ from flow_atelier.schemas.progress import (
     TaskStatus,
     Workspaces,
 )
-from flow_atelier.services.executor.base import ExecutorBase, FlowContext
+from flow_atelier.services.executor.base import (
+    ExecutorBase,
+    FlowContext,
+    check_delegation_depth,
+)
 from flow_atelier.services.executor.bash import to_bash_path
+from flow_atelier.services.executor.hitl import ApprovalRejected
 from flow_atelier.services.executor.prompt_sink import AskQuestion
 from flow_atelier.services.store.base import StoreBase
 
@@ -592,6 +597,7 @@ class Engine:
         task_agents: Mapping[str, str] | None = None,
         workspaces: Workspaces | None = None,
         session_scope: str | None = None,
+        stop_event: asyncio.Event | None = None,
     ) -> str:
         """Execute a conduit to completion, returning the flow id.
 
@@ -618,6 +624,7 @@ class Engine:
         :param ancestor_conduits: names of the conduits already on the nested
             ``tool:conduit`` call stack above this run; used to detect cycles
             and bound recursion depth. Empty for a top-level run.
+        :param stop_event: a cooperative stop request from a local worker.
         :param stoppable: when True and this is a top-level run, install a
             ``SIGTERM`` handler that gracefully cancels the run and finalizes
             it as ``stopped`` (the ``atelier stop`` path). Off by default so
@@ -642,7 +649,9 @@ class Engine:
         :returns: the new flow id on success
         :raises ConduitValidationError: DAG is invalid (cycle, unknown dep, bad regex)
         :raises ConduitCycleError: nested conduits form a cycle or exceed depth
+        :raises DelegationLimitError: this process is inside too many other runs
         :raises ValueError: required inputs are missing
+        :raises ApprovalRejected: a person did not approve a step
         :raises Exception: first task failure propagates after fail-fast cancel
         """
         with contextlib.ExitStack() as locks:
@@ -650,7 +659,7 @@ class Engine:
                 conduit, inputs, parent_flow_id, on_task_event, on_flow_started,
                 on_task_starting, show_steps, working_dir, flow_id, resume_from,
                 ancestor_conduits, stoppable, invoking_task, task_agents,
-                workspaces, session_scope, locks=locks,
+                workspaces, session_scope, locks=locks, stop_event=stop_event,
             )
 
     async def _run(
@@ -673,7 +682,10 @@ class Engine:
         session_scope: str | None = None,
         *,
         locks: contextlib.ExitStack,
+        stop_event: asyncio.Event | None = None,
     ) -> str:
+        if not ancestor_conduits:
+            check_delegation_depth()
         # Guard nested tool:conduit recursion before any flow dir is created:
         # a self- or mutually-referential conduit would otherwise recurse
         # until the host exhausts the stack or the disk fills.
@@ -1300,6 +1312,7 @@ class Engine:
                             # attempt, should it fail for good, as a try.
                             countable = not is_hitl
                             nested = None
+                            rejected = False
                             try:
                                 # Grace margin: executors that self-enforce
                                 # ctx.timeout (bash, harness) return a graceful
@@ -1321,6 +1334,7 @@ class Engine:
                                     stderr=f"engine timeout after {effective_timeout}s",
                                 )
                             except Exception as exc:  # noqa: BLE001
+                                rejected = isinstance(exc, ApprovalRejected)
                                 nested = (
                                     latest_nested_failure(
                                         self.store, flow_id, t.name, since=started
@@ -1333,7 +1347,7 @@ class Engine:
                                 # is a recipe error, and a tool:hitl step in
                                 # it is a human's answer: neither is a try.
                                 if t.tool == ToolType.conduit and (
-                                    nested is None or nested.hitl
+                                    nested is None or nested.hitl or rejected
                                 ):
                                     countable = False
                                 result = ExecutionResult(
@@ -1341,6 +1355,7 @@ class Engine:
                                     stdout=nested.output if nested else "",
                                     stderr=(
                                         nested.summary if nested else
+                                        str(exc) if rejected else
                                         f"{type(exc).__name__}: {exc}"
                                     ),
                                     child_flow_id=nested.flow_id if nested else None,
@@ -1384,6 +1399,8 @@ class Engine:
                             if nested is not None and nested.hitl:
                                 # So a loop that calls this run sees it too.
                                 attempt_extra = {**attempt_extra, "hitl_failed": True}
+                            if rejected:
+                                attempt_extra = {**attempt_extra, "approval_rejected": True}
                             await self.store.append_log(
                                 flow_id,
                                 LogEntry(
@@ -1451,23 +1468,24 @@ class Engine:
                                 )
                                 continue
                             emit_event(t, iteration, result, duration)
-                            if attempt < max_attempts:
+                            # A rejected approval is an answer: retrying the
+                            # call around it would only ask again.
+                            if attempt < max_attempts and not rejected:
                                 await asyncio.sleep(t.retry_backoff)
                                 continue
                             if failed_try:
                                 break
-                            reason = (
-                                f"exit={result.exit_code} "
-                                f"stderr={result.stderr.strip()[:200]}"
-                            )
+                            reason = result.stderr.strip()[:200]
+                            if not rejected:
+                                reason = f"exit={result.exit_code} stderr={reason}"
                             if result.usage_limit is not None and not ancestor_conduits:
                                 reason = _usage_limit_reason(result, limit_waited)
                             mark_failed(t.name, reason)
                             if not failed:
                                 failed = True
-                                failure_error = RuntimeError(
-                                    f"task {t.name!r} failed: {reason}"
-                                )
+                                failure_error = (
+                                    ApprovalRejected if rejected else RuntimeError
+                                )(f"task {t.name!r} failed: {reason}")
                             return
                         previous_output = last_output
                         last_output = _try_text(result, iteration, t.repeat)
@@ -1593,21 +1611,28 @@ class Engine:
         stop_requested = False
         sigterm_installed = False
         active_run_task = asyncio.current_task()
+        def _request_stop() -> None:
+            nonlocal stop_requested
+            if not stop_requested and active_run_task is not None:
+                stop_requested = True
+                active_run_task.cancel()
+
+        async def listen(event: asyncio.Event) -> None:
+            await event.wait()
+            _request_stop()
+
+        listener = asyncio.create_task(listen(stop_event)) if stop_event is not None else None
         if install_stop_handler:
             loop = asyncio.get_running_loop()
-
-            def _request_stop() -> None:
-                nonlocal stop_requested
-                stop_requested = True
-                if active_run_task is not None:
-                    active_run_task.cancel()
-
             try:
                 loop.add_signal_handler(signal.SIGTERM, _request_stop)
                 sigterm_installed = True
             except (NotImplementedError, RuntimeError):
                 sigterm_installed = False
         try:
+            if stop_event is not None and stop_event.is_set():
+                stop_requested = True
+                raise asyncio.CancelledError
             while True:
                 # Evaluate all pending tasks; launch satisfied, skip unsatisfiable.
                 for name, t in task_map.items():
@@ -1734,6 +1759,9 @@ class Engine:
             self.store.write_progress(flow_id, progress)
             raise
         finally:
+            if listener is not None:
+                listener.cancel()
+                await asyncio.gather(listener, return_exceptions=True)
             if sigterm_installed:
                 with contextlib.suppress(NotImplementedError, RuntimeError):
                     loop.remove_signal_handler(signal.SIGTERM)

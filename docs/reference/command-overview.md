@@ -1,6 +1,9 @@
 # Commands
 
 ```
+# start here
+atelier demo [--open]                                  # a real run with simulated agents; needs no login
+
 # authoring
 atelier init
 atelier create <name> [--description <text>] [--template hello|code-review|fix-loop]
@@ -19,9 +22,11 @@ atelier schema                                         # print the conduit.yaml 
 # <flow_id> below accepts a unique prefix, or 'latest' for the most recently started flow
 # running
 atelier run <conduit> [--input key=value ...] [--input-file key=path ...]
-                      [--show-steps/--hide-steps] [--json]
+                      [--show-steps/--hide-steps] [--json] [--open]
                                                        # --input-file loads a UTF-8 text file into one input
+                                                       # --open shows the run in your browser
 atelier ask <query> --path <directory> [--harness <name>] [--permissions <level>]   # interactive agent session (default: claude-code)
+                                                       # no terminal: piped lines answer; a question left over is saved
 atelier ask <query> --path <directory> --json [--timeout <seconds>]   # one bounded turn
 atelier ask <flow_id> --json [--answer <text> --request-id <id> | --cancel]
 atelier run --resume <flow_id>                         # resume a failed/crashed flow
@@ -61,7 +66,7 @@ atelier schedule service status
 atelier schedule service uninstall
 
 # HTTP + WebSocket server
-atelier serve [--host 127.0.0.1] [--port 8000] \
+atelier serve [--host 127.0.0.1] [--port 8000] [--open] \
               [--reload-interval 30] [--cors-origin URL]* \
               [--log-level INFO] [--idle-exit MINUTES] [--no-scheduler]
 

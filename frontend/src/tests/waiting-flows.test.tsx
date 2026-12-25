@@ -70,13 +70,13 @@ describe("waitingFlowIds", () => {
 describe("recent flows list", () => {
   afterEach(cleanup);
 
-  it("says waiting, not live, for a run parked on a question, in the row and in the drawer", async () => {
+  it("says that it needs the person, not that it runs, for a run parked on a question, in the row and in the drawer", async () => {
     render(<FlowHistory liveRuns={[run({ flowId: "a", agentRequests: ask("a") })]} />);
     const row = await screen.findByTestId("hist-row-running");
-    expect(row.textContent).toContain("waiting");
-    expect(row.textContent).not.toContain("live");
+    expect(row.textContent).toContain("Needs you");
+    expect(row.textContent).not.toContain("Running");
     fireEvent.click(row);
-    expect(screen.getByTestId("flow-drawer-badge").textContent).toBe("waiting");
+    expect(screen.getByTestId("flow-drawer-badge").textContent).toBe("Needs you");
   });
 
   it("filters runs by the exact project and restores global history", async () => {
@@ -94,10 +94,10 @@ describe("recent flows list", () => {
     expect(screen.getByText("first")).toBeTruthy();
   });
 
-  it("still says live for a run that is simply busy", async () => {
+  it("still says that it runs for a run that is simply busy", async () => {
     render(<FlowHistory liveRuns={[run({ flowId: "a" })]} />);
     const row = await screen.findByTestId("hist-row-running");
-    expect(row.textContent).toContain("live");
-    expect(row.textContent).not.toContain("waiting");
+    expect(row.textContent).toContain("Running");
+    expect(row.textContent).not.toContain("Needs you");
   });
 });

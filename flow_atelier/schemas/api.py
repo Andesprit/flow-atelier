@@ -20,6 +20,26 @@ from flow_atelier.schemas.log import LogEntry
 _HHMM_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 
 
+class PreviewRequest(BaseModel):
+    """Preview a run or a scheduler fire using the displayed recipe."""
+
+    model_config = ConfigDict(extra="forbid")
+    recipe_scope: str
+    run_path: str
+    schedule: bool = False
+
+
+class LaunchPreview(BaseModel):
+    """Resolved launch target and access for the local dashboard."""
+
+    run_path: str
+    source: Literal["project", "global"]
+    recipe_path: str
+    effects: list[str]
+    launch_digest: str
+    timezone: str
+
+
 class CreateConduitInput(Conduit):
     """Body for ``POST /conduits``: a full conduit definition."""
 
@@ -30,6 +50,7 @@ class CreateConduitInput(Conduit):
     # break that round trip for nothing. `create_conduit` excludes it before
     # the definition is built, so it still never reaches conduit.yaml.
     run_path: str = ""
+    recipe_scope: str | None = Field(default=None, exclude=True)
 
 
 class UpdateConduitInput(BaseModel):
@@ -37,6 +58,7 @@ class UpdateConduitInput(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    recipe_scope: str | None = Field(default=None, exclude=True)
     name: str | None = None
     description: str | None = None
     timeout: int | None = None
@@ -59,16 +81,28 @@ class ConduitDTO(Conduit):
     # was started, so it hands the UI a default instead of leaving an empty box
     # the user must hand-type an absolute path into.
     run_path: str = ""
+    recipe_scope: str = ""
 
     @classmethod
-    def from_conduit(cls, conduit: Conduit, run_path: str) -> ConduitDTO:
+    def from_conduit(cls, conduit: Conduit, run_path: str, recipe_scope: str = "") -> ConduitDTO:
         """Build a DTO from a stored conduit plus the server's default run path.
 
         :param conduit: the conduit as read from disk.
         :param run_path: working directory a run should default to.
+        :param recipe_scope: opaque project and resolved recipe identifier.
         :returns: the populated :class:`ConduitDTO`.
         """
-        return cls.model_validate({**conduit.model_dump(), "run_path": run_path})
+        return cls.model_validate({
+            **conduit.model_dump(), "run_path": run_path, "recipe_scope": recipe_scope,
+        })
+
+
+class BrokenConduitDTO(BaseModel):
+    """A conduit whose file does not load, as ``GET /conduits?broken=true`` lists it."""
+
+    name: str
+    #: what ``atelier check`` says about the file
+    error: str
 
 
 class OpenPathInput(BaseModel):
@@ -430,6 +464,7 @@ class CreateScheduleInput(BaseModel):
     conduit_name: str
     inputs: dict[str, Any] = Field(default_factory=dict)
     run_path: str
+    launch_digest: str | None = Field(default=None, exclude_if=lambda value: value is None)
     schedule: ScheduleConfig
 
     @model_validator(mode="after")
@@ -479,6 +514,7 @@ class ScheduledJob(BaseModel):
     conduit_name: str
     inputs: dict[str, Any] = Field(default_factory=dict)
     run_path: str
+    launch_digest: str | None = Field(default=None, exclude_if=lambda value: value is None)
     schedule: ScheduleConfig
     created_at: int
     runs_completed: int = 0
@@ -523,6 +559,7 @@ class InputRequest(BaseModel):
     prompt: str
     fields: list[InputField] = Field(default_factory=list)
     asked_at: str
+    approval: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class InputAnswer(BaseModel):

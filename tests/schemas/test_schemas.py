@@ -5,7 +5,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from flow_atelier.schemas.conduit import Conduit, ToolType
+from flow_atelier.schemas.conduit import Conduit, TaskDefinition, ToolType
 from flow_atelier.schemas.flow import FLOW_ID_RE, new_flow_id, parse_flow_id
 from flow_atelier.schemas.log import LogEntry
 from flow_atelier.schemas.progress import FlowStatus, Progress, TaskProgress, TaskStatus
@@ -808,3 +808,38 @@ def test_a_conduit_still_round_trips_through_its_own_dump():
     original = Conduit.model_validate(_task_with_while())
     assert Conduit.model_validate(original.model_dump()) == original
     assert Conduit.model_validate(original.model_dump(by_alias=True)) == original
+
+
+def _gate(**fields):
+    """Build one task, a human gate with one question unless told otherwise."""
+    return TaskDefinition.model_validate({
+        "name": "approve", "description": "d", "task": "Ship it?", "tool": "tool:hitl",
+        "inputs": {"ok": "Ship it?"}, **fields,
+    })
+
+
+def test_approval_is_off_by_default_and_accepted_on_a_hitl_task():
+    """A gate only collects values unless it asks for an approval."""
+    assert _gate().approval is False
+    assert _gate(approval=True).approval is True
+
+
+@pytest.mark.parametrize("tool", ["tool:bash", "tool:conduit", "harness:codex"])
+def test_approval_is_only_for_hitl(tool):
+    """Nothing else asks a person, but the saved default is fine anywhere.
+
+    :param tool: a tool that is not ``tool:hitl``.
+    """
+    with pytest.raises(ValidationError, match="approval requires tool:hitl"):
+        _gate(tool=tool, approval=True)
+    assert _gate(tool=tool, approval=False).approval is False
+
+
+@pytest.mark.parametrize("inputs", [{}, {"ok": "Ship it?", "notes": "Why?"}])
+def test_approval_asks_exactly_one_question(inputs):
+    """With none or several it would be unclear which answer approves.
+
+    :param inputs: an input map that is not one question.
+    """
+    with pytest.raises(ValidationError, match="approval requires exactly one input"):
+        _gate(approval=True, inputs=inputs)

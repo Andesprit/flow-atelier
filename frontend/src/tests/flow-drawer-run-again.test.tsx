@@ -12,6 +12,11 @@ const priorFlow = {
   status: "done" as const,
 };
 
+vi.mock("@/services/ConduitProvider", () => ({
+  useConduits: () => ({ conduits: [{ name: "goal_loop", tasks: [] }] }),
+  getConduitSync: (name: string, list: { name: string }[]) => list.find(c => c.name === name),
+}));
+
 vi.mock("@/services/conduits", () => ({
   fetchFlows: () => Promise.resolve([priorFlow]),
   fetchFlowLogs: () =>
@@ -49,7 +54,7 @@ function run(over: Partial<LiveRun> & Pick<LiveRun, "flowId">): LiveRun {
 describe("FlowDrawer started-with block", () => {
   afterEach(cleanup);
 
-  it("lists the working directory and every input, selectable", () => {
+  it("lists the folder and every input, selectable", () => {
     render(
       <FlowDrawer
         open
@@ -60,7 +65,7 @@ describe("FlowDrawer started-with block", () => {
       />,
     );
     const block = screen.getByTestId("flow-drawer-started-with");
-    expect(block.textContent).toContain("working directory");
+    expect(block.textContent).toContain("Folder");
     expect(block.textContent).toContain("/srv/app");
     expect(block.textContent).toContain("ticket");
     expect(block.textContent).toContain("ABC-123");

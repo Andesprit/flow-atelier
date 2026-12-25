@@ -68,6 +68,10 @@ atelier schedule service uninstall   # stop it and remove it from login
 `uninstall` warns when a scheduler still holds the lease afterwards, for
 example a running `atelier serve`.
 
+To have the web page at login too, for planned messages or
+[your phone](phone.md), run `atelier service install`. That server fires the
+schedules as well. When both are installed, only one of them does at a time.
+
 To register a schedule, write a YAML file like the one below and run
 `atelier schedule add <file>`:
 

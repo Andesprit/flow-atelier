@@ -16,7 +16,7 @@ export const SheetOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "anim-overlay fixed inset-0 z-overlay bg-background/70 backdrop-blur-[2px]",
+      "anim-overlay fixed inset-0 z-overlay bg-black/50",
       className,
     )}
     {...props}
@@ -29,7 +29,7 @@ SheetOverlay.displayName = "SheetOverlay";
 // classes were tailwindcss-animate utilities, and that package was never a
 // dependency here, so every one of them compiled to nothing.
 const sheetVariants = cva(
-  "anim-sheet fixed z-modal gap-4 bg-card text-foreground shadow-lg border-border",
+  "anim-sheet fixed z-modal gap-4 border-border bg-card text-foreground shadow-xl",
   {
     variants: {
       side: {
@@ -96,7 +96,7 @@ export function SheetDescription({
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>) {
   return (
     <DialogPrimitive.Description
-      className={cn("font-mono text-xs text-muted-foreground", className)}
+      className={cn("text-body text-pretty text-muted-foreground", className)}
       {...props}
     />
   );

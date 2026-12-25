@@ -112,16 +112,17 @@ def test_init_keeps_edited_v0141_starter_and_warns(workdir, monkeypatch, name):
     assert f"atelier run {name}" not in result.output
 
 
-def _fake_clis(tmp_path, monkeypatch, *names):
+def _fake_clis(tmp_path, monkeypatch, *names, launcher="npx"):
     """Put executables named ``names`` on an otherwise empty PATH.
 
     :param tmp_path: pytest temp directory fixture.
     :param monkeypatch: pytest monkeypatch fixture.
     :param names: CLI names to provide.
+    :param launcher: the program that starts the agents, or None to leave it out.
     """
     bin_dir = tmp_path / f"bin-{'-'.join(names)}"
     bin_dir.mkdir()
-    for name in names:
+    for name in filter(None, (*names, launcher)):
         # The .cmd twin is what PATH lookup finds on Windows.
         for exe in (bin_dir / name, bin_dir / f"{name}.cmd"):
             exe.write_text("#!/bin/sh\n")
@@ -157,7 +158,7 @@ def test_init_writes_one_read_only_look(workdir, monkeypatch, clis, reader):
     look, = conduit.tasks
     assert (look.name, look.tool, look.permissions) == ("look", f"harness:{reader}", "read-only")
     assert "atelier run explain" in result.stdout
-    assert "atelier serve --no-scheduler" in result.stdout
+    assert "atelier run explain --open" in result.stdout
 
 
 def test_init_adds_explain_to_an_existing_setup(workdir, monkeypatch):
@@ -213,3 +214,13 @@ def test_unsupported_agents_report_missing_read_only_harness(workdir, monkeypatc
         assert "No installed harness can enforce read-only" in result.stdout
         assert "install Claude Code or Codex" in result.stdout
         assert [p.name for p in _conduit_file(workdir).parents[1].iterdir()] == ["hello"]
+
+
+def test_init_says_when_the_agent_launcher_is_missing(workdir, monkeypatch):
+    """Claude Code without npx is reported instead of offering a run that cannot start."""
+    _fake_clis(workdir, monkeypatch, "claude", launcher=None)
+    result = CliRunner().invoke(app, ["init"])
+    assert result.exit_code == 0
+    assert "claude-code cannot start yet" in result.stdout
+    assert "install Node.js" in result.stdout
+    assert "atelier run explain" not in result.stdout
